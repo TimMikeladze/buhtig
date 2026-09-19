@@ -41,6 +41,7 @@ export async function createUser(db: Database, input: NewUser): Promise<User> {
     throw new ServiceError("invalid", `password must be at least ${MIN_PASSWORD_LENGTH} characters`);
   }
   if (getUserByUsername(db, input.username)) throw new ServiceError("conflict", `username ${input.username} is taken`);
+  if (db.query("SELECT 1 FROM orgs WHERE name = ?").get(input.username)) throw new ServiceError("conflict", `username ${input.username} is taken`);
   if (db.query("SELECT 1 FROM users WHERE email = ?").get(input.email)) {
     throw new ServiceError("conflict", `email ${input.email} is already in use`);
   }
