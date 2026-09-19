@@ -336,6 +336,14 @@ export function updateIssue(db: Database, repo: Repo, actor: Actor, number: numb
   if ((input.labels !== undefined || input.assignees !== undefined) && !canTriage(actor)) {
     throw new ServiceError("forbidden", "write access required to set labels or assignees");
   }
+  if (
+    row.kind === "pull" &&
+    input.state === "open" &&
+    row.state === "closed" &&
+    db.query<{ merged: number }, [number]>("SELECT merged FROM pulls WHERE issue_id = ?").get(row.id)?.merged
+  ) {
+    throw new ServiceError("conflict", "a merged pull request cannot be reopened");
+  }
   const title = input.title === undefined ? row.title : checkTitle(input.title);
   const body = input.body === undefined ? row.body : checkBody(input.body);
   const newUsers = input.assignees === undefined ? null : assigneesFor(db, repo, input.assignees);

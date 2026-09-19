@@ -158,6 +158,31 @@ CREATE TABLE comments (
 CREATE INDEX comments_issue_id ON comments(issue_id);
 `;
 
+const M009_PULLS = `
+CREATE TABLE pulls (
+  issue_id INTEGER PRIMARY KEY REFERENCES issues(id) ON DELETE CASCADE,
+  head_ref TEXT NOT NULL,
+  base_ref TEXT NOT NULL,
+  head_sha TEXT NOT NULL,
+  base_sha TEXT NOT NULL,
+  merged INTEGER NOT NULL DEFAULT 0,
+  merged_at TEXT,
+  merged_by INTEGER REFERENCES users(id),
+  merge_method TEXT CHECK (merge_method IN ('merge', 'squash')),
+  merge_commit_sha TEXT
+);
+CREATE TABLE pull_reviews (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  issue_id INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+  author_id INTEGER NOT NULL REFERENCES users(id),
+  state TEXT NOT NULL CHECK (state IN ('APPROVED', 'CHANGES_REQUESTED', 'COMMENTED')),
+  body TEXT NOT NULL DEFAULT '',
+  commit_sha TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX pull_reviews_issue_id ON pull_reviews(issue_id);
+`;
+
 export const migrations: Migration[] = [
   { id: 1, name: "settings", sql: M001_SETTINGS },
   { id: 2, name: "users", sql: M002_USERS },
@@ -167,4 +192,5 @@ export const migrations: Migration[] = [
   { id: 6, name: "teams", sql: M006_TEAMS },
   { id: 7, name: "collaborators", sql: M007_COLLABORATORS },
   { id: 8, name: "issues", sql: M008_ISSUES },
+  { id: 9, name: "pulls", sql: M009_PULLS },
 ];
