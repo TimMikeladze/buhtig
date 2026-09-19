@@ -75,6 +75,19 @@ function clearFailures(key: string): void {
 }
 
 export const sessionRouter = new Hono<AppEnv>();
+export const sessionUnauthRouter = new Hono<AppEnv>();
+
+sessionUnauthRouter.get("/session", async (c) => {
+  const cookieHeader = c.req.header("cookie");
+  const cookie = getCookieValue(cookieHeader, "bunhub_session");
+  if (!cookie) return c.json(null);
+
+  const { db } = c.get("ctx");
+  const user = await getSessionUser(db, cookie);
+  if (!user) return c.json(null);
+
+  return c.json({ id: user.id, username: user.username, email: user.email, is_admin: user.is_admin, created_at: user.created_at });
+});
 
 sessionRouter.post("/session", async (c) => {
   const origin = c.req.header("origin");
@@ -137,18 +150,6 @@ sessionRouter.delete("/session", async (c) => {
   await deleteSession(db, cookie);
   c.header("Set-Cookie", "bunhub_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
   return c.body(null, 204);
-});
-
-sessionRouter.get("/session", async (c) => {
-  const cookieHeader = c.req.header("cookie");
-  const cookie = getCookieValue(cookieHeader, "bunhub_session");
-  if (!cookie) throw unauthorized();
-
-  const { db } = c.get("ctx");
-  const user = await getSessionUser(db, cookie);
-  if (!user) throw unauthorized();
-
-  return c.json({ id: user.id, username: user.username, email: user.email, is_admin: user.is_admin, created_at: user.created_at });
 });
 
 sessionRouter.get("/admin/users", (c) => {

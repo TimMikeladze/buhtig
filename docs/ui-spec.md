@@ -43,7 +43,9 @@ the binary but git. Everything in `docs/spec.md` still holds; this adds to it.
   `sessions` table (migration), `HttpOnly`, `SameSite=Lax`, `Path=/`,
   `Secure` when the request came over https (or `X-Forwarded-Proto: https`),
   30-day expiry. `DELETE /api/v1/session` deletes it. `GET /api/v1/session`
-  returns the user or 401.
+  returns the user, or `200 null` when there is no valid session (never a
+  401: the UI asks on every page load, and on `/login` a 401 is a browser
+  console error).
 - The API accepts a Bearer token **or** the session cookie. Git endpoints
   never accept the cookie.
 - **CSRF.** A cookie-authenticated `POST/PUT/PATCH/DELETE` must carry an
