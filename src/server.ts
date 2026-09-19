@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { handleError } from "./api/errors.ts";
+import { gitRouter } from "./api/git.ts";
 import { orgsRouter } from "./api/orgs.ts";
 import { reposRouter } from "./api/repos.ts";
 import { teamsRouter } from "./api/teams.ts";
@@ -34,6 +35,8 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   app.get("/healthz", health);
   app.get("/api/v1/healthz", health);
 
+  app.route("/", gitRouter);
+
   const api = new Hono<AppEnv>();
   api.use("*", authenticate());
   api.route("/", usersRouter);
@@ -64,13 +67,15 @@ export interface RunningServer {
 }
 
 const MAX_PORT_TRIES = 20;
+/** Pushes arrive as request bodies; git packs can be large. */
+const MAX_BODY_BYTES = 4 * 1024 * 1024 * 1024;
 
 function listen(app: Hono<AppEnv>, host: string, port: number, explicit: boolean): Bun.Server<undefined> {
   const tries = explicit || port === 0 ? 1 : MAX_PORT_TRIES;
   let lastErr: unknown;
   for (let i = 0; i < tries && port + i <= 65535; i++) {
     try {
-      return Bun.serve({ hostname: host, port: port + i, idleTimeout: 120, fetch: app.fetch });
+      return Bun.serve({ hostname: host, port: port + i, idleTimeout: 120, maxRequestBodySize: MAX_BODY_BYTES, fetch: app.fetch });
     } catch (err) {
       lastErr = err;
       if ((err as { code?: string }).code !== "EADDRINUSE") throw err;

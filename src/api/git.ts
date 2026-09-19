@@ -1,0 +1,83 @@
+import { Hono } from "hono";
+import { authenticate } from "../auth/middleware.ts";
+import { advertiseRefs, isGitService, runRpc, type GitService } from "../git/http.ts";
+import { atLeast } from "../perm.ts";
+import type { AppContext, AppEnv } from "../server.ts";
+import { getRepo, permissionFor, repoDir, type Repo } from "../services/repos.ts";
+import { recordPush } from "../services/pushes.ts";
+import { callerOf, ctxOf } from "./access.ts";
+import { ApiError, forbidden, notFound, unauthorized } from "./errors.ts";
+
+const CHALLENGE = 'Basic realm="bunhub"';
+const gitAuth = authenticate({ allowPassword: true, challenge: CHALLENGE });
+
+export const gitRouter = new Hono<AppEnv>();
+
+const REPO_PARAM = ":repo{[^/]+\\.git}";
+
+/** Env every git child of the server gets: where the pre-receive hook calls back and the secret it presents. */
+export function hookEnv(ctx: AppContext, repo: Repo, pusher: string | null): Record<string, string> {
+  return {
+    BUNHUB_URL: ctx.url,
+    BUNHUB_INTERNAL_SECRET: ctx.internalSecret,
+    BUNHUB_REPO_ID: String(repo.id),
+    BUNHUB_REPO: `${repo.owner}/${repo.name}`,
+    BUNHUB_PUSHER: pusher ?? "",
+  };
+}
+
+/**
+ * Loads the repo and checks the caller's permission through perm.ts.
+ * Anonymous callers who lack access get a Basic challenge (so git asks for credentials and nothing leaks
+ * about which repos exist); signed-in callers who can't read get 404, and readers who can't write get 403.
+ */
+function authorizeGit(c: Parameters<typeof callerOf>[0], owner: string, repoParam: string, service: GitService): Repo {
+  const { db } = ctxOf(c);
+  const user = callerOf(c);
+  const name = repoParam.slice(0, -".git".length);
+  const repo = getRepo(db, owner, name);
+  const permission = repo ? permissionFor(db, user, repo) : "none";
+  const need = service === "git-receive-pack" ? "write" : "read";
+  if (repo && atLeast(permission, need)) return repo;
+  if (!user) throw unauthorized(undefined, CHALLENGE);
+  if (!repo || permission === "none") throw notFound("Repository not found");
+  throw forbidden(`${need} access required`);
+}
+
+const NO_CACHE = { "Cache-Control": "no-cache, max-age=0, must-revalidate", Pragma: "no-cache", Expires: "Fri, 01 Jan 1980 00:00:00 GMT" };
+
+gitRouter.get(`/:owner/${REPO_PARAM}/info/refs`, gitAuth, async (c) => {
+  const service = c.req.query("service");
+  if (!isGitService(service)) throw new ApiError(403, "forbidden", "The dumb HTTP protocol is not supported; use a git client with smart HTTP");
+  const repo = authorizeGit(c, c.req.param("owner"), c.req.param("repo"), service);
+  const ctx = ctxOf(c);
+  const body = await advertiseRefs(service, repoDir(ctx.dataDir, repo), c.req.header("git-protocol") ?? null, hookEnv(ctx, repo, callerOf(c)?.username ?? null));
+  return new Response(body, { headers: { "Content-Type": `application/x-${service}-advertisement`, ...NO_CACHE } });
+});
+
+for (const service of ["git-upload-pack", "git-receive-pack"] as const) {
+  gitRouter.post(`/:owner/${REPO_PARAM}/${service}`, gitAuth, (c) => {
+    const repo = authorizeGit(c, c.req.param("owner"), c.req.param("repo"), service);
+    if (c.req.header("content-type") !== `application/x-${service}-request`) {
+      throw new ApiError(400, "unsupported_media_type", `Content-Type must be application/x-${service}-request`);
+    }
+    const encoding = (c.req.header("content-encoding") ?? "identity").toLowerCase();
+    if (encoding !== "gzip" && encoding !== "x-gzip" && encoding !== "identity") {
+      throw new ApiError(400, "unsupported_encoding", `Content-Encoding ${encoding} is not supported`);
+    }
+    const ctx = ctxOf(c);
+    const pusher = callerOf(c);
+    const stream = runRpc({
+      service,
+      repoDir: repoDir(ctx.dataDir, repo),
+      body: c.req.raw.body,
+      gzip: encoding !== "identity",
+      protocolHeader: c.req.header("git-protocol") ?? null,
+      env: hookEnv(ctx, repo, pusher?.username ?? null),
+      onPush: async (updates) => {
+        if (pusher) await recordPush(ctx, { repo, pusher, updates });
+      },
+    });
+    return new Response(stream, { headers: { "Content-Type": `application/x-${service}-result`, ...NO_CACHE } });
+  });
+}

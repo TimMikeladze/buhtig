@@ -70,6 +70,17 @@ export async function git(args: string[], opts: GitOptions = {}): Promise<GitRes
   return { code, stdout, stderr };
 }
 
+/** Starts git with an argument array and piped stdin/stdout/stderr, for streaming (smart HTTP). The caller owns the process. */
+export function spawnGit(args: string[], opts: { cwd?: string; env?: Record<string, string> } = {}) {
+  return Bun.spawn(["git", ...args], {
+    cwd: opts.cwd,
+    env: gitEnv(opts.env),
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+}
+
 /** Like git() but returns trimmed stdout and throws on a non-zero exit. */
 export async function gitOk(args: string[], opts: GitOptions = {}): Promise<string> {
   const r = await git(args, opts);
