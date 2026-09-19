@@ -101,7 +101,9 @@ describe("session auth", () => {
     const check = await srv.fetch("/api/v1/session", {
       headers: { cookie: `bunhub_session=${token}` },
     });
-    expect(check.status).toBe(401);
+    expect(check.status).toBe(200);
+    const body = await check.json();
+    expect(body).toBe(null);
   });
 
   test("CSRF check rejects cookie-authenticated POST without Origin", async () => {
@@ -240,7 +242,9 @@ describe("session auth", () => {
     const res = await srv.fetch("/api/v1/session", {
       headers: { cookie: `bunhub_session=${token}` },
     });
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toBe(null);
   });
 
   test("POST /session rejects cross-origin requests with 403", async () => {
