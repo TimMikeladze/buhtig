@@ -4,7 +4,8 @@ import { useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { Token, NewToken } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
-import { EmptyState } from "@/components/empty-state";
+import { btn, btnPrimary, btnSm, btnSmPrimary, input } from "@/components/controls";
+import { Box, BoxHeader, Pill } from "@/components/repo/bits";
 import { RelativeTime } from "@/components/relative-time";
 import { Copy, Trash2 } from "lucide-react";
 
@@ -115,41 +116,38 @@ function TokensPage() {
         title="Personal access tokens"
         description="Create and manage your personal access tokens for API authentication"
       />
-      <div className="max-w-2xl mx-auto p-3.5">
+      <div className="p-2.5 md:p-3.5">
         {newToken && (
-          <div className="mb-4 bg-[var(--acb)] border border-[var(--bd)] rounded p-3">
-            <p className="text-xs text-[var(--tx)] font-semibold mb-2">Token created successfully</p>
-            <p className="text-xs text-[var(--mu)] mb-3">Save this token now. You won't be able to see it again.</p>
-            <div className="flex items-center gap-2 bg-[var(--bg)] border border-[var(--bd)] rounded p-2 mb-3">
-              <code ref={tokenRef} className="flex-1 text-xs font-mono text-[var(--tx)] break-all">{newToken}</code>
-              <button
-                onClick={handleCopyToken}
-                className="flex-shrink-0 p-1 text-[var(--mu)] hover:text-[var(--tx)] transition-colors"
-                title="Copy token"
-              >
-                <Copy size={13} />
+          <Box className="border-[var(--ac)]">
+            <BoxHeader>
+              <b className="font-semibold text-[var(--tx)]">Token created</b>
+              <span className="truncate">Save it now: it won't be shown again.</span>
+              <button type="button" onClick={handleDismissToken} className={`${btnSm} ml-auto`}>
+                Dismiss
+              </button>
+            </BoxHeader>
+            <div className="flex items-center gap-2 p-2.5">
+              <code ref={tokenRef} className="min-w-0 flex-1 break-all rounded-[2px] bg-[var(--hd)] px-1.5 py-0.5 text-xs text-[var(--tx)]">{newToken}</code>
+              <button type="button" onClick={handleCopyToken} className={btn} title="Copy token">
+                <Copy size={13} strokeWidth={1.5} />
+                copy
               </button>
             </div>
-            {copiedState === "copied" && (
-              <p className="text-xs text-[var(--ok)] mb-2">Copied to clipboard</p>
-            )}
+            {copiedState === "copied" && <p className="px-2.5 pb-2 text-xs text-[var(--ok)]">Copied to clipboard</p>}
             {copiedState === "failed" && (
-              <p className="text-xs text-[var(--wn)] mb-2">Couldn't copy automatically. The token is selected: press Ctrl/Cmd+C.</p>
+              <p className="px-2.5 pb-2 text-xs text-[var(--wn)]">Couldn't copy automatically. The token is selected: press Ctrl/Cmd+C.</p>
             )}
-            <button
-              onClick={handleDismissToken}
-              className="px-2 py-1 text-xs font-semibold border border-[var(--bd)] text-[var(--tx)] rounded hover:bg-[var(--hd)] transition-colors"
-            >
-              Dismiss
-            </button>
-          </div>
+          </Box>
         )}
 
-        {showNewForm ? (
-          <div className="mb-6 border border-[var(--bd)] rounded p-3 bg-[var(--pn)]">
-            <form onSubmit={handleCreateToken} className="space-y-3">
-              <div>
-                <label htmlFor="token-name" className="block text-xs font-semibold text-[var(--tx)] mb-1">
+        {showNewForm && (
+          <Box>
+            <BoxHeader>
+              <b className="font-semibold text-[var(--tx)]">New token</b>
+            </BoxHeader>
+            <form onSubmit={handleCreateToken} className="flex flex-col gap-2 p-2.5">
+              <div className="max-w-[320px]">
+                <label htmlFor="token-name" className="mb-0.5 block text-[10px] font-semibold uppercase tracking-[.06em] text-[var(--mu)]">
                   Token name
                 </label>
                 <input
@@ -159,110 +157,90 @@ function TokensPage() {
                   onChange={(e) => setTokenName(e.target.value)}
                   placeholder="e.g., CI/CD"
                   disabled={createMutation.isPending}
-                  className="w-full px-3 py-2 text-xs border border-[var(--bd)] rounded bg-[var(--bg)] text-[var(--tx)] placeholder-[var(--mu)] focus:outline-none focus:ring-1 focus:ring-[var(--ac)]"
+                  className={input}
                   required
                   autoFocus
                 />
               </div>
-
               {createMutation.isError && (
-                <div className="text-xs text-[var(--er)] bg-[var(--pn)] border border-[var(--bd)] px-3 py-2 rounded" role="alert">
+                <p className="text-xs text-[var(--er)]" role="alert">
                   {getCreateErrorMessage()}
-                </div>
+                </p>
               )}
-
               <div className="flex gap-2">
-                <button
-                  type="submit"
-                  disabled={createMutation.isPending || !tokenName.trim()}
-                  className="px-3 py-1 text-xs font-semibold bg-[var(--ac)] text-[var(--bg)] rounded hover:opacity-90 disabled:opacity-50 transition-opacity"
-                >
-                  {createMutation.isPending ? "Creating..." : "Create token"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowNewForm(false)}
-                  disabled={createMutation.isPending}
-                  className="px-3 py-1 text-xs font-semibold border border-[var(--bd)] text-[var(--tx)] rounded hover:bg-[var(--hd)] disabled:opacity-50 transition-colors"
-                >
+                <button type="button" onClick={() => setShowNewForm(false)} disabled={createMutation.isPending} className={btn}>
                   Cancel
+                </button>
+                <button type="submit" disabled={createMutation.isPending || !tokenName.trim()} className={btnPrimary}>
+                  {createMutation.isPending ? "Creating..." : "Create token"}
                 </button>
               </div>
             </form>
-          </div>
-        ) : (
-          <div className="mb-6">
-            <button
-              onClick={() => setShowNewForm(true)}
-              className="px-3 py-1 text-xs font-semibold bg-[var(--ac)] text-[var(--bg)] rounded hover:opacity-90 transition-opacity"
-            >
-              New token
-            </button>
-          </div>
+          </Box>
         )}
 
         {deleteMutation.isError && (
-          <div className="mb-4 text-xs text-[var(--er)] bg-[var(--pn)] border border-[var(--bd)] px-3 py-2 rounded" role="alert">
+          <p className="mb-3 text-xs text-[var(--er)]" role="alert">
             {getRevokeErrorMessage()}
-          </div>
+          </p>
         )}
 
-        {tokensError ? (
-          <div className="text-xs text-[var(--er)] bg-[var(--pn)] border border-[var(--bd)] px-3 py-2 rounded">
-            Failed to load tokens
-          </div>
-        ) : tokens && tokens.length > 0 ? (
-          <div className="border border-[var(--bd)] rounded-sm overflow-hidden">
-            {tokens.map((token, index) => (
+        <Box>
+          <BoxHeader>
+            <b className="font-semibold text-[var(--tx)]">Tokens</b>
+            {tokens && <Pill>{tokens.length}</Pill>}
+            {!showNewForm && (
+              <button type="button" onClick={() => setShowNewForm(true)} className={`${btnSmPrimary} ml-auto`}>
+                New token
+              </button>
+            )}
+          </BoxHeader>
+          {tokensError ? (
+            <p className="px-2.5 py-2 text-[var(--er)]">Failed to load tokens</p>
+          ) : !tokens ? (
+            <p className="px-2.5 py-2 text-[var(--mu)]">Loading…</p>
+          ) : tokens.length === 0 ? (
+            <p className="px-2.5 py-3 text-[var(--mu)]">No tokens yet. Create a personal access token to use the API.</p>
+          ) : (
+            tokens.map((token) => (
               <div
                 key={token.id}
-                className={`flex items-center justify-between px-3 py-2 text-xs ${index !== tokens.length - 1 ? "border-b border-[var(--bd)]" : ""} ${token.revoked_at ? "opacity-60" : "hover:bg-[var(--hd)]"}`}
+                className={`flex min-h-[24px] items-center justify-between gap-2 border-b border-[var(--bd)] px-2.5 py-[3px] last:border-b-0 ${token.revoked_at ? "opacity-60" : "hover:bg-[var(--hd)]"}`}
               >
-                <div className="flex-1">
-                  <div className="text-[var(--tx)] font-semibold">{token.name}</div>
-                  <div className="text-[var(--mu)] text-xs mt-1">
+                <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
+                  <span className="truncate font-semibold text-[var(--tx)]">{token.name}</span>
+                  <span className="text-[11px] text-[var(--mu)]">
                     Created <RelativeTime date={token.created_at} />
                     {token.last_used_at && (
                       <>
-                        {" • "}
+                        {" · "}
                         Last used <RelativeTime date={token.last_used_at} />
                       </>
                     )}
                     {token.revoked_at && (
                       <>
-                        {" • "}
+                        {" · "}
                         <span className="text-[var(--er)]">Revoked</span>
                       </>
                     )}
-                  </div>
+                  </span>
                 </div>
                 {!token.revoked_at && (
                   <button
+                    type="button"
                     onClick={() => handleRevokeToken(token.id)}
                     disabled={revokeInProgress === token.id}
-                    className="ml-2 p-1 text-[var(--mu)] hover:text-[var(--er)] disabled:opacity-50 transition-colors"
+                    className="shrink-0 text-[var(--mu)] hover:text-[var(--er)] disabled:opacity-50"
                     title="Revoke token"
+                    aria-label={`Revoke ${token.name}`}
                   >
-                    <Trash2 size={13} />
+                    <Trash2 size={13} strokeWidth={1.5} />
                   </button>
                 )}
               </div>
-            ))}
-          </div>
-        ) : (
-          <EmptyState
-            title="No tokens yet"
-            description="Create a personal access token to use the API"
-            action={
-              <button
-                onClick={() => setShowNewForm(true)}
-                className="text-xs text-[var(--ac)] hover:underline font-semibold"
-              >
-                Create token
-              </button>
-            }
-          />
-        )}
+            ))
+          )}
+        </Box>
       </div>
     </>
   );
