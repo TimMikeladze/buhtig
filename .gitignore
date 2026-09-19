@@ -12,3 +12,5 @@ dist-web/
 bunhub-data/
 bunhub-test-*/
 *.tmp-bunhub/
+
+.ship-api/live/
