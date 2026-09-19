@@ -203,3 +203,24 @@ describe("demo sign-in", () => {
     expect(cookieOf(await plain.fetch("/", { headers: HTML }))).toBeNull();
   });
 });
+
+describe("demo readiness", () => {
+  test("requests wait until the server is ready", async () => {
+    let open!: () => void;
+    const ready = new Promise<void>((resolve) => (open = resolve));
+    const srv = await startTestServer({ ready });
+    try {
+      let answered = false;
+      const res = srv.fetch("/healthz").then((r) => {
+        answered = true;
+        return r;
+      });
+      await Bun.sleep(100);
+      expect(answered).toBe(false);
+      open();
+      expect((await res).status).toBe(200);
+    } finally {
+      await srv.cleanup();
+    }
+  });
+});
