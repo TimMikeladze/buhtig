@@ -47,7 +47,7 @@ function CommitPage() {
               </span>
             ))}
             <span>
-              · <span className="text-[var(--ok)]">+{data.stats.additions}</span> <span className="text-[var(--er)]">−{data.stats.deletions}</span> in {data.files.length} {data.files.length === 1 ? "file" : "files"}
+              · <span className="text-[var(--ok)]">+{data.stats.additions}</span> <span className="text-[var(--er)]">-{data.stats.deletions}</span> in {data.files.length} {data.files.length === 1 ? "file" : "files"}
             </span>
             <AppLink href={treeHref(owner, repo, data.sha)} className="ml-auto text-[var(--mu)] hover:text-[var(--tx)]">
               browse files
