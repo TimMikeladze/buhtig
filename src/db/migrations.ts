@@ -197,6 +197,45 @@ CREATE TABLE branch_protections (
 );
 `;
 
+const M011_WEBHOOKS = `
+CREATE TABLE webhooks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  url TEXT NOT NULL,
+  secret TEXT NOT NULL DEFAULT '',
+  events TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX webhooks_repo_id ON webhooks(repo_id);
+CREATE TABLE webhook_deliveries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  hook_id INTEGER NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE,
+  guid TEXT NOT NULL UNIQUE,
+  event TEXT NOT NULL,
+  action TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'success', 'failed')),
+  redelivery_of INTEGER,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  completed_at TEXT
+);
+CREATE INDEX webhook_deliveries_hook_id ON webhook_deliveries(hook_id, id);
+CREATE TABLE webhook_attempts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  delivery_id INTEGER NOT NULL REFERENCES webhook_deliveries(id) ON DELETE CASCADE,
+  attempt INTEGER NOT NULL,
+  request_headers TEXT NOT NULL,
+  status_code INTEGER,
+  response_snippet TEXT NOT NULL DEFAULT '',
+  error TEXT,
+  duration_ms INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX webhook_attempts_delivery_id ON webhook_attempts(delivery_id, id);
+`;
+
 export const migrations: Migration[] = [
   { id: 1, name: "settings", sql: M001_SETTINGS },
   { id: 2, name: "users", sql: M002_USERS },
@@ -208,4 +247,5 @@ export const migrations: Migration[] = [
   { id: 8, name: "issues", sql: M008_ISSUES },
   { id: 9, name: "pulls", sql: M009_PULLS },
   { id: 10, name: "branch_protections", sql: M010_BRANCH_PROTECTIONS },
+  { id: 11, name: "webhooks", sql: M011_WEBHOOKS },
 ];

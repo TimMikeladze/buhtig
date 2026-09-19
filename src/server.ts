@@ -8,6 +8,7 @@ import { gitRouter } from "./api/git.ts";
 import { internalRouter } from "./api/internal.ts";
 import { issuesRouter } from "./api/issues.ts";
 import { orgsRouter } from "./api/orgs.ts";
+import { webhooksRouter } from "./api/webhooks.ts";
 import { protectionsRouter } from "./api/protections.ts";
 import { pullsRouter } from "./api/pulls.ts";
 import { reposRouter } from "./api/repos.ts";
@@ -16,6 +17,7 @@ import { usersRouter } from "./api/users.ts";
 import { authenticate, type AuthInfo } from "./auth/middleware.ts";
 import { openDb } from "./db/index.ts";
 import { checkGit } from "./git/exec.ts";
+import { WebhookDispatcher, type DispatcherOptions } from "./services/webhooks.ts";
 
 /** Shared, HTTP-free state handed to routers and services. */
 export interface AppContext {
@@ -25,6 +27,8 @@ export interface AppContext {
   internalSecret: string;
   /** Base URL of the running server; set once it is listening. */
   url: string;
+  /** Turns domain events into signed webhook deliveries. */
+  webhooks: WebhookDispatcher;
 }
 
 export type AppEnv = { Variables: { ctx: AppContext; auth: AuthInfo | null } };
@@ -53,6 +57,7 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   api.route("/", issuesRouter);
   api.route("/", pullsRouter);
   api.route("/", protectionsRouter);
+  api.route("/", webhooksRouter);
   app.route("/api/v1", api);
 
   app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found" } }, 404));
@@ -67,6 +72,8 @@ export interface StartOptions {
   host?: string;
   /** When false and the port is busy, try the next ports. Default true. */
   portExplicit?: boolean;
+  /** Webhook delivery timeout and retry schedule (tests shorten them). */
+  webhooks?: Partial<DispatcherOptions>;
 }
 
 export interface RunningServer {
@@ -107,7 +114,9 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     dataDir: opts.dataDir,
     internalSecret: crypto.randomUUID() + crypto.randomUUID(),
     url: "",
+    webhooks: undefined as unknown as WebhookDispatcher,
   };
+  ctx.webhooks = new WebhookDispatcher(ctx, opts.webhooks);
   const host = opts.host ?? "127.0.0.1";
   let server: Bun.Server<undefined>;
   try {
@@ -116,6 +125,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     db.close();
     throw err;
   }
+  ctx.webhooks.start();
   const port = server.port as number;
   const urlHost = host === "0.0.0.0" || host === "::" ? "localhost" : host;
   ctx.url = `http://${urlHost}:${port}`;
@@ -125,6 +135,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     ctx,
     async stop() {
       await server.stop(true);
+      await ctx.webhooks.stop();
       db.close();
     },
   };
