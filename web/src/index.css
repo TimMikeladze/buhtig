@@ -107,8 +107,8 @@
 }
 
 @theme inline {
-  --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans: -apple-system, "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -142,6 +142,45 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground font-sans antialiased;
+    @apply bg-background text-foreground font-mono text-xs antialiased;
+    line-height: 1.4;
   }
 }
+
+/* Rendered markdown: the only place sans-serif is used (design system: Prose) */
+.prose-md {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--tx);
+  overflow-wrap: anywhere;
+}
+.prose-md h1 { font-size: 20px; font-weight: 600; margin: 0 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--bd); }
+.prose-md h2 { font-size: 15px; font-weight: 600; margin: 12px 0 4px; }
+.prose-md h3, .prose-md h4 { font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
+.prose-md p { margin: 4px 0; }
+.prose-md ul, .prose-md ol { margin: 4px 0 4px 20px; }
+.prose-md ul { list-style: disc; }
+.prose-md ol { list-style: decimal; }
+.prose-md a { color: var(--lk); }
+.prose-md blockquote { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--bd); color: var(--mu); }
+.prose-md code { font-family: var(--font-mono); font-size: 12px; background: var(--hd); padding: 0 4px; border-radius: 2px; }
+.prose-md pre { font-family: var(--font-mono); font-size: 12px; line-height: 1.5; background: var(--hd); border: 1px solid var(--bd); border-radius: 3px; padding: 8px 10px; margin: 6px 0; overflow-x: auto; }
+.prose-md pre code { background: none; padding: 0; }
+.prose-md table { border-collapse: collapse; margin: 6px 0; display: block; overflow-x: auto; }
+.prose-md th, .prose-md td { border: 1px solid var(--bd); padding: 2px 8px; text-align: left; }
+.prose-md th { background: var(--hd); font-weight: 600; }
+.prose-md img { max-width: 100%; }
+.prose-md hr { border: 0; border-top: 1px solid var(--bd); margin: 10px 0; }
+
+/* Syntax highlighting: highlight.js classes mapped to the design system's syntax tokens */
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-doctag, .hljs-meta .hljs-keyword { color: var(--kw); }
+.hljs-string, .hljs-regexp, .hljs-template-string, .hljs-addition, .hljs-selector-attr, .hljs-selector-pseudo { color: var(--st); }
+.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-link { color: var(--nu); }
+.hljs-comment, .hljs-quote { color: var(--cm); font-style: italic; }
+.hljs-title.function_, .hljs-function .hljs-title, .hljs-attr, .hljs-attribute, .hljs-property, .hljs-section { color: var(--fn); }
+.hljs-title.class_, .hljs-type, .hljs-built_in, .hljs-class .hljs-title, .hljs-name, .hljs-selector-class, .hljs-selector-id { color: var(--ty); }
+.hljs-deletion { color: var(--er); }
+.hljs-meta { color: var(--mu); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 600; }
