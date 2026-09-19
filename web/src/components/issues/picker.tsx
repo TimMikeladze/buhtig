@@ -86,7 +86,7 @@ export function SideSection({ title, action, children }: { title: string; action
 
 /** The gear that opens a sidebar picker. */
 export function GearIcon() {
-  return <Settings size={12} strokeWidth={1.5} />;
+  return <Settings size={13} strokeWidth={1.5} />;
 }
 
-export const gearButton = "inline-flex size-4 items-center justify-center rounded-[3px] text-[var(--mu)] hover:bg-[var(--hd)] hover:text-[var(--tx)]";
+export const gearButton = "inline-flex size-4 items-center justify-center rounded-[3px] text-[var(--tx)] hover:bg-[var(--hd)] hover:text-[var(--tx)]";

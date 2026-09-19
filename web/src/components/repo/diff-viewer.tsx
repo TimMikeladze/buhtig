@@ -21,7 +21,7 @@ function Counts({ additions, deletions }: { additions: number; deletions: number
     <span className="whitespace-nowrap">
       {additions > 0 && <span className="text-[var(--ok)]">+{additions}</span>}
       {additions > 0 && deletions > 0 && " "}
-      {deletions > 0 && <span className="text-[var(--er)]">−{deletions}</span>}
+      {deletions > 0 && <span className="text-[var(--er)]">-{deletions}</span>}
     </span>
   );
 }
@@ -30,7 +30,7 @@ function ChangeBar({ additions, deletions }: { additions: number; deletions: num
   return (
     <span className="inline-flex gap-px" aria-hidden>
       {changeBar(additions, deletions).map((s, i) => (
-        <i key={i} className={cn("size-[7px]", s === "add" ? "bg-[var(--ok)]" : s === "del" ? "bg-[var(--er)]" : "bg-[var(--bd)]")} />
+        <i key={i} className={cn("size-[7px]", s === "add" ? "bg-[var(--ok)]" : s === "del" ? "bg-[var(--er)]" : "bg-[var(--mu)] opacity-30")} />
       ))}
     </span>
   );
@@ -74,7 +74,7 @@ function useHunkHighlight(filename: string, hunks: Hunk[]): (string | null)[][] 
   return state?.hunks === hunks ? state.html : null;
 }
 
-const MARKER = { add: "+", del: "−", ctx: " ", meta: "" } as const;
+const MARKER = { add: "+", del: "-", ctx: " ", meta: "" } as const;
 
 function FileDiff({ file, id, blob }: { file: DiffFile; id: string; blob?: DiffViewerProps["blob"] }) {
   const hunks = useMemo(() => (file.patch ? parsePatch(file.patch) : []), [file.patch]);
@@ -122,7 +122,7 @@ function FileDiff({ file, id, blob }: { file: DiffFile; id: string; blob?: DiffV
                       <span className={cn("w-6 shrink-0 select-none pr-1.5 text-right text-[var(--mu)] opacity-75 md:w-[38px]", l.type === "del" && "bg-[var(--dew)]")}>{l.oldNo ?? ""}</span>
                       <span className={cn("w-6 shrink-0 select-none pr-1.5 text-right text-[var(--mu)] opacity-75 md:w-[38px]", l.type === "add" && "bg-[var(--adw)]")}>{l.newNo ?? ""}</span>
                       <code className="flex-1 whitespace-pre pl-1.5 pr-3">
-                        <span className="select-none">{MARKER[l.type]}</span>
+                        <span className="inline-block w-3 select-none">{MARKER[l.type]}</span>
                         {rendered ? (
                           // highlight.js output: text is HTML-escaped, spans carry only `hljs-*` classes
                           <span dangerouslySetInnerHTML={{ __html: rendered }} />
@@ -142,7 +142,7 @@ function FileDiff({ file, id, blob }: { file: DiffFile; id: string; blob?: DiffV
   );
 }
 
-/** A changed-files summary (names, +/− counts, change bars) followed by one diff per file. Used by commits, compare and pull requests. */
+/** A changed-files summary (names, +/- counts, change bars) followed by one diff per file. Used by commits, compare and pull requests. */
 export function DiffViewer({ files, blob, className }: DiffViewerProps) {
   const additions = files.reduce((n, f) => n + f.additions, 0);
   const deletions = files.reduce((n, f) => n + f.deletions, 0);

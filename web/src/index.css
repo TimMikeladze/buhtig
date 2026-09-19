@@ -149,7 +149,7 @@
 
 /* Rendered markdown: the only place sans-serif is used (design system: Prose) */
 .prose-md {
-  font-family: var(--font-sans);
+  font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
   font-size: 13px;
   line-height: 1.55;
   color: var(--tx);

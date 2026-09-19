@@ -37,7 +37,7 @@ export function LabelsSection({ labels, all, canEdit, onToggle, manageHref, chip
       }
     >
       {labels.length === 0 ? (
-        <p className="text-[var(--mu)]">
+        <p className="font-mono text-[var(--mu)]">
           None yet
           {canEdit && manageHref && (
             <>
@@ -89,7 +89,7 @@ export function AssigneesSection({ assignees, candidates, canEdit, onToggle, tit
       }
     >
       {assignees.length === 0 ? (
-        <p className="text-[var(--mu)]">Nobody</p>
+        <p className="font-mono text-[var(--mu)]">None yet</p>
       ) : (
         assignees.map((u) => (
           <div key={u.id} className="flex items-center gap-1.5 py-[2px]">
