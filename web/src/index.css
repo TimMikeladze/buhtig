@@ -3,56 +3,107 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Design tokens. Every color in the UI comes from these variables. */
+/* Design tokens from .ship/design.md (design system v1) */
 :root {
-  --radius: 0.5rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.45 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --success: oklch(0.55 0.15 150);
-  --warning: oklch(0.7 0.15 75);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
+  --bg: #faf9f5;
+  --pn: #ffffff;
+  --hd: #f3f1ea;
+  --bd: #e2dfd4;
+  --tx: #1d1b16;
+  --mu: #736e61;
+  --ac: #b45309;
+  --acb: #fdf0dc;
+  --lk: #0b5cad;
+  --ok: #2a9d4a;
+  --wn: #d98a00;
+  --er: #d23b30;
+  --ad: #e7f6e9;
+  --adw: #c6ebcd;
+  --de: #fdeceb;
+  --dew: #f7cbc6;
+  --kw: #b0306b;
+  --st: #2a7a3b;
+  --nu: #b45309;
+  --cm: #8b8677;
+  --fn: #1f5fbf;
+  --ty: #7a4bb8;
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --success: oklch(0.72 0.17 150);
-  --warning: oklch(0.8 0.15 80);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
+  --bg: #0f0e0c;
+  --pn: #151411;
+  --hd: #1b1a16;
+  --bd: #2b2924;
+  --tx: #e6e2d6;
+  --mu: #8d877a;
+  --ac: #f5b556;
+  --acb: #2a2114;
+  --lk: #6cb0ff;
+  --ok: #4cc26e;
+  --wn: #f0b429;
+  --er: #ff6b5e;
+  --ad: #0f2617;
+  --adw: #17442a;
+  --de: #2c1413;
+  --dew: #4e1f1c;
+  --kw: #ff7eb0;
+  --st: #8fd18f;
+  --nu: #f5b556;
+  --cm: #6c675c;
+  --fn: #7db4ff;
+  --ty: #c3a3ff;
+}
+
+/* Map design tokens to Tailwind CSS variables for compatibility with shadcn/ui components */
+:root {
+  --radius: 0.5rem;
+  --background: var(--bg);
+  --foreground: var(--tx);
+  --card: var(--pn);
+  --card-foreground: var(--tx);
+  --popover: var(--pn);
+  --popover-foreground: var(--tx);
+  --primary: var(--ac);
+  --primary-foreground: var(--bg);
+  --secondary: var(--pn);
+  --secondary-foreground: var(--tx);
+  --muted: var(--hd);
+  --muted-foreground: var(--mu);
+  --accent: var(--ac);
+  --accent-foreground: var(--bg);
+  --destructive: var(--er);
+  --border: var(--bd);
+  --input: var(--bg);
+  --ring: var(--ac);
+  --success: var(--ok);
+  --warning: var(--wn);
+  --sidebar: var(--pn);
+  --sidebar-foreground: var(--tx);
+}
+
+.dark {
+  --background: var(--bg);
+  --foreground: var(--tx);
+  --card: var(--pn);
+  --card-foreground: var(--tx);
+  --popover: var(--pn);
+  --popover-foreground: var(--tx);
+  --primary: var(--ac);
+  --primary-foreground: var(--bg);
+  --secondary: var(--pn);
+  --secondary-foreground: var(--tx);
+  --muted: var(--hd);
+  --muted-foreground: var(--mu);
+  --accent: var(--ac);
+  --accent-foreground: var(--bg);
+  --destructive: var(--er);
+  --border: var(--bd);
+  --input: var(--bg);
+  --ring: var(--ac);
+  --success: var(--ok);
+  --warning: var(--wn);
+  --sidebar: var(--pn);
+  --sidebar-foreground: var(--tx);
 }
 
 @theme inline {
