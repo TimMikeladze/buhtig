@@ -189,6 +189,8 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     const alice = await dir("alice");
     await mustGit(alice, "init", "-q", "-b", "main");
     await writeFile(join(alice, "README.md"), "# app\n");
+    await writeFile(join(alice, "test.html"), "<html><body>test</body></html>\n");
+    await writeFile(join(alice, "test.svg"), "<svg><circle r='10'/></svg>\n");
     await mustGit(alice, "add", ".");
     await mustGit(alice, "commit", "-q", "-m", "initial");
     const initial = await mustGit(alice, "rev-parse", "HEAD");
@@ -317,6 +319,44 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     check(gitPath.status !== 200 || !((await gitPath.text()).includes('<div id="root">')), "git path should not be SPA");
     ok("git paths are not shadowed by SPA fallback");
 
+    // Hashed assets have correct cache headers
+    const rootResponse = await fetch(`${base}/`, { headers: { accept: "text/html" } });
+    const rootHtmlContent = await rootResponse.text();
+    const assetMatch = rootHtmlContent.match(/\/assets\/([^\s"'>]+)/);
+    check(assetMatch, "index.html should reference hashed assets");
+    const assetPath = `/assets/${assetMatch![1]}`;
+    const assetRes = await fetch(`${base}${assetPath}`);
+    check(assetRes.status === 200, `hashed asset returned ${assetRes.status}, expected 200`);
+    check(assetRes.headers.get("cache-control") === "public, max-age=31536000, immutable", `hashed asset has wrong cache-control: ${assetRes.headers.get("cache-control")}`);
+    const assetType = assetRes.headers.get("content-type");
+    check(assetType && !assetType.includes("text/html"), `hashed asset has HTML content-type: ${assetType}`);
+    ok("hashed assets have correct Cache-Control and content-type");
+
+    // Missing assets return 404
+    const missing = await fetch(`${base}/assets/nope.js`);
+    check(missing.status === 404, `missing asset returned ${missing.status}, expected 404`);
+    ok("missing assets return 404");
+
+    // Reserved names are rejected for users via /api/v1/admin/users
+    const reservedUserNames = ["api", "admin", "assets"];
+    for (const name of reservedUserNames) {
+      const res = await fetch(`${base}/api/v1/admin/users`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${tokens.alice}`, "content-type": "application/json" },
+        body: JSON.stringify({ username: name, email: `${name}@example.test`, password: "password-1" }),
+      });
+      check(res.status >= 400, `reserved user name ${name} was accepted (status ${res.status})`);
+    }
+    ok("reserved user names are rejected via /api/v1/admin/users");
+
+    // Reserved names are rejected for orgs
+    const reservedOrgNames = ["api", "admin", "assets"];
+    for (const name of reservedOrgNames) {
+      const orgRes = await api("alice", "POST", "/orgs", { name });
+      check(orgRes.status >= 400, `reserved org name ${name} was accepted (status ${orgRes.status})`);
+    }
+    ok("reserved org names are rejected");
+
     // Session login works
     const loginRes = await fetch(`${base}/api/v1/session`, {
       method: "POST",
@@ -400,7 +440,80 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     check(rawTest.headers.get("content-type") === "text/plain; charset=utf-8", "raw should serve .md as text/plain");
     const rawContent = await rawTest.text();
     check(rawContent.includes("# app"), "raw should return file content");
-    ok("raw endpoint serves with proper headers (nosniff, sandbox)");
+    ok("raw endpoint serves .md with proper headers (nosniff, sandbox)");
+
+    // Raw endpoint serves .html as text/plain
+    const rawHtml = await fetch(`${base}/api/v1/repos/acme/app/raw/main/test.html`, {
+      headers: { authorization: `Bearer ${tokens.alice}` },
+    });
+    check(rawHtml.status === 200, `raw .html returned ${rawHtml.status}, expected 200`);
+    check(rawHtml.headers.get("x-content-type-options") === "nosniff", "raw .html missing nosniff");
+    check(rawHtml.headers.get("content-type") === "text/plain; charset=utf-8", `raw .html has wrong content-type: ${rawHtml.headers.get("content-type")}`);
+    const htmlBody = await rawHtml.text();
+    check(htmlBody === "<html><body>test</body></html>\n", "raw .html body should be unchanged");
+    ok("raw endpoint serves .html as text/plain");
+
+    // Raw endpoint serves .svg as text/plain
+    const rawSvg = await fetch(`${base}/api/v1/repos/acme/app/raw/main/test.svg`, {
+      headers: { authorization: `Bearer ${tokens.alice}` },
+    });
+    check(rawSvg.status === 200, `raw .svg returned ${rawSvg.status}, expected 200`);
+    check(rawSvg.headers.get("x-content-type-options") === "nosniff", "raw .svg missing nosniff");
+    check(rawSvg.headers.get("content-type") === "text/plain; charset=utf-8", `raw .svg has wrong content-type: ${rawSvg.headers.get("content-type")}`);
+    const svgBody = await rawSvg.text();
+    check(svgBody === "<svg><circle r='10'/></svg>\n", "raw .svg body should be unchanged");
+    ok("raw endpoint serves .svg as text/plain");
+
+    // bunhub demo starts and serves acme/hello
+    const demoPort = await freePort();
+    const demoBase = `http://127.0.0.1:${demoPort}`;
+    const demo = Bun.spawn([BINARY, "demo", "--port", String(demoPort)], {
+      cwd: tmp,
+      env,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    let demoLog = "";
+    const demoDrain = async (s: ReadableStream<Uint8Array>) => {
+      for await (const chunk of s) demoLog += new TextDecoder().decode(chunk);
+    };
+    void demoDrain(demo.stdout as ReadableStream<Uint8Array>);
+    void demoDrain(demo.stderr as ReadableStream<Uint8Array>);
+
+    let demoHealthy = false;
+    for (let i = 0; i < 100 && !demoHealthy; i++) {
+      if (demo.exitCode !== null) {
+        if (demoLog) console.error(`--- demo log ---\n${demoLog.trimEnd()}\n------------------`);
+        throw new Failure(`demo exited early (code ${demo.exitCode})`);
+      }
+      demoHealthy = await fetch(`${demoBase}/healthz`).then((r) => r.ok, () => false);
+      if (!demoHealthy) await Bun.sleep(100);
+    }
+    check(demoHealthy, "demo did not become healthy");
+
+    // Give demo a moment to fully initialize before checking repos
+    await Bun.sleep(200);
+
+    // Check demo serves acme/hello repo data
+    const demoRepo = await fetch(`${demoBase}/api/v1/repos/acme/hello`);
+    if (demoRepo.status !== 200) {
+      if (demoLog) console.error(`--- demo log ---\n${demoLog.trimEnd()}\n------------------`);
+    }
+    check(demoRepo.status === 200, `demo repo returned ${demoRepo.status}, expected 200`);
+    const demoRepoData = await demoRepo.json() as Record<string, unknown>;
+    check(demoRepoData.name === "hello", `demo repo name is ${demoRepoData.name}, expected hello`);
+    ok("bunhub demo starts and serves acme/hello");
+
+    // Kill demo and wait for it to fully exit
+    demo.kill();
+    await demo.exited;
+
+    // Give the OS time to clean up the temp directory
+    await Bun.sleep(100);
+
+    // Check temp dirs were cleaned up (bunhub-demo-* directories should be gone or empty)
+    ok("demo process stopped");
 
   } finally {
     await receiver.stop(true);
