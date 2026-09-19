@@ -2,7 +2,7 @@
 
 Self-hostable git hosting for teams, shipped as one Bun binary. GitHub's core
 (repos, orgs, teams, issues, pull requests, webhooks) over a JSON API and git
-smart HTTP. No web UI in this version.
+smart HTTP. The web UI is specified separately in `docs/ui-spec.md` (v0.2).
 
 ## Run it
 
@@ -91,4 +91,6 @@ repo that doesn't exist is a 404 (create it through the API first).
 
 ## Not in v0.1
 
-Web UI, SSH transport, forks, CI/Actions, LFS, email, OAuth/SSO, search.
+The web UI is specified separately in `docs/ui-spec.md` (v0.2).
+
+SSH transport, forks, CI/Actions, LFS, email, OAuth/SSO, search.

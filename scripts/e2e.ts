@@ -381,7 +381,8 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     const checkSession = await fetch(`${base}/api/v1/session`, {
       headers: { cookie: `bunhub_session=${sessionToken}` },
     });
-    check(checkSession.status === 401, `checking dead session returned ${checkSession.status}, expected 401`);
+    check(checkSession.status === 200, `checking dead session returned ${checkSession.status}, expected 200`);
+    check((await checkSession.json()) === null, "dead session should read as null");
     ok("session logout works");
 
     // Cookie-authenticated POST without Origin gets 403 CSRF
