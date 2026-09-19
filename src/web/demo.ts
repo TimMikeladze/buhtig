@@ -9,16 +9,19 @@ const ATTRS = "Path=/; HttpOnly; SameSite=Lax";
 /** One demo session per process, handed to every browser that loads a page, so page loads never pile up session rows. */
 const tokens = new WeakMap<AppContext, Promise<string | null>>();
 
-function demoToken(ctx: AppContext): Promise<string | null> {
-  let token = tokens.get(ctx);
-  if (!token) {
-    token = (async () => {
-      const user = getUserByUsername(ctx.db, "demo");
-      return user ? (await createSession(ctx.db, user.id)).token : null;
-    })();
-    tokens.set(ctx, token);
+async function demoToken(ctx: AppContext): Promise<string | null> {
+  const cached = tokens.get(ctx);
+  if (cached) {
+    const token = await cached;
+    // A logout deletes the shared session: mint a new one rather than hand out a dead token.
+    if (token && (await getSessionUser(ctx.db, token))) return token;
   }
-  return token;
+  const fresh = (async () => {
+    const user = getUserByUsername(ctx.db, "demo");
+    return user ? (await createSession(ctx.db, user.id)).token : null;
+  })();
+  tokens.set(ctx, fresh);
+  return fresh;
 }
 
 /** The demo server listens on 127.0.0.1, but a browser can be pointed at it by another name (DNS rebinding); only loopback Hosts count. */
