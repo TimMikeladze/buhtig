@@ -1,0 +1,52 @@
+{
+  "budgets": {
+    "critic": 1.5,
+    "generate": 1.0,
+    "mine": 1.0,
+    "rules": 0.5
+  },
+  "copy_chars": 4000,
+  "efforts": {
+    "critic": "medium",
+    "generate": "medium",
+    "mine": "low",
+    "rules": "low"
+  },
+  "models": {
+    "critic": "sonnet",
+    "generate": "sonnet",
+    "mine": "sonnet",
+    "rules": "sonnet"
+  },
+  "surfaces": {
+    "code": {
+      "brief": "A web UI for bunhub (v0.2), shipped inside the same Bun binary. bunhub v0.1 already exists in this repository: self-hostable git hosting for teams, one Bun binary, Hono JSON API at /api/v1 plus git smart HTTP (repos, orgs, teams, issues, pull requests, reviews, branch protection, webhooks), specified by docs/spec.md and documented in README.md. It has no UI. Audience: small teams who self-host bunhub and want GitHub's everyday screens without GitHub.\n\nThe UI contract is docs/ui-spec.md (committed). Read it, docs/spec.md and README.md before planning or working. In short:\n1. Vite + React 19 + TypeScript in web/, shadcn/ui on Tailwind v4, TanStack Router and Query, one typed API client. Light and dark mode.\n2. The Hono server serves the built UI (hashed /assets, SPA fallback that never shadows /api, /internal, /healthz or git paths, CSP and nosniff headers), and `bun run build` embeds web/dist into dist/bunhub so the binary still runs alone.\n3. Browser auth added to the server: session cookie login/logout (hashed, HttpOnly, SameSite=Lax), CSRF by Origin check on cookie-authenticated writes, login throttle, reserved user/org names, GET /admin/users.\n4. Untrusted content is safe on the session's origin: the raw endpoint never serves HTML or SVG, markdown has raw HTML off, lazy syntax highlighting.\n5. Screens (URL scheme fixed in docs/ui-spec.md): sign in; dashboard; new repo and new org; tokens; admin users; user and org pages with people and teams; team page; org settings; code browser (tree, file, README, branch/tag switcher, clone URL); commits and commit diff; branches and tags; compare and open PR; issues list/new/detail with comments, labels, assignees; pull request list/conversation/commits/files with reviews, mergeability and merge (merge or squash); labels; repo settings (general, access, branch protections, webhooks with deliveries and redeliver).\n6. `bunhub demo` seeds a temp data dir (org acme, public repo acme/hello with history, branches, a tag, an issue, PRs, protection, a webhook) and serves it on 127.0.0.1, signing page loads in as `demo`. `bun run demo` runs it from the compiled binary on $PORT; the smoke and visual checks use it.\n\nDone means: `bun run typecheck` (server and web), `bun test`, `bun run build` and `bun run e2e` pass (e2e keeps every v0.1 step and adds the UI and session checks in docs/ui-spec.md); every screen in the route table loads from `bun run demo` with no console errors and matches the chosen design system; the README gains a Web UI section (screens, demo mode, dev loop, sessions and CSRF) and its API table lists the new endpoints; docs/spec.md's 'Not in v0.1' no longer claims there's no UI. Every route in docs/ui-spec.md must be named in exactly one task's acceptance list.\n\nThis round designs one screen of the app: Design: code browser. Set the visual direction for the repository code screens: repo header with tabs (Code, Issues, Pull requests, Settings), branch/tag switcher, clone URL box, file tree table with last commit, file view with line numbers and highlighting, rendered README, commits list, and commit diff. Cover light and dark, 1440x900 and 390px wide, and follow .ship/design.md.",
+      "candidates": 3,
+      "references": [
+        "GitHub: the familiar repo vocabulary (Code, Issues, Pull requests, Settings tabs; file tree, diff, review states) so nothing needs learning",
+        "Linear: dense, calm, keyboard-friendly; status as small colored dots, no heavy chrome",
+        "Sourcehut and Gitea: fast, information-dense, works for a self-hoster on a small box"
+      ],
+      "stakes": "high",
+      "viewport": [
+        1440,
+        900
+      ]
+    },
+    "pulls": {
+      "brief": "A web UI for bunhub (v0.2), shipped inside the same Bun binary. bunhub v0.1 already exists in this repository: self-hostable git hosting for teams, one Bun binary, Hono JSON API at /api/v1 plus git smart HTTP (repos, orgs, teams, issues, pull requests, reviews, branch protection, webhooks), specified by docs/spec.md and documented in README.md. It has no UI. Audience: small teams who self-host bunhub and want GitHub's everyday screens without GitHub.\n\nThe UI contract is docs/ui-spec.md (committed). Read it, docs/spec.md and README.md before planning or working. In short:\n1. Vite + React 19 + TypeScript in web/, shadcn/ui on Tailwind v4, TanStack Router and Query, one typed API client. Light and dark mode.\n2. The Hono server serves the built UI (hashed /assets, SPA fallback that never shadows /api, /internal, /healthz or git paths, CSP and nosniff headers), and `bun run build` embeds web/dist into dist/bunhub so the binary still runs alone.\n3. Browser auth added to the server: session cookie login/logout (hashed, HttpOnly, SameSite=Lax), CSRF by Origin check on cookie-authenticated writes, login throttle, reserved user/org names, GET /admin/users.\n4. Untrusted content is safe on the session's origin: the raw endpoint never serves HTML or SVG, markdown has raw HTML off, lazy syntax highlighting.\n5. Screens (URL scheme fixed in docs/ui-spec.md): sign in; dashboard; new repo and new org; tokens; admin users; user and org pages with people and teams; team page; org settings; code browser (tree, file, README, branch/tag switcher, clone URL); commits and commit diff; branches and tags; compare and open PR; issues list/new/detail with comments, labels, assignees; pull request list/conversation/commits/files with reviews, mergeability and merge (merge or squash); labels; repo settings (general, access, branch protections, webhooks with deliveries and redeliver).\n6. `bunhub demo` seeds a temp data dir (org acme, public repo acme/hello with history, branches, a tag, an issue, PRs, protection, a webhook) and serves it on 127.0.0.1, signing page loads in as `demo`. `bun run demo` runs it from the compiled binary on $PORT; the smoke and visual checks use it.\n\nDone means: `bun run typecheck` (server and web), `bun test`, `bun run build` and `bun run e2e` pass (e2e keeps every v0.1 step and adds the UI and session checks in docs/ui-spec.md); every screen in the route table loads from `bun run demo` with no console errors and matches the chosen design system; the README gains a Web UI section (screens, demo mode, dev loop, sessions and CSRF) and its API table lists the new endpoints; docs/spec.md's 'Not in v0.1' no longer claims there's no UI. Every route in docs/ui-spec.md must be named in exactly one task's acceptance list.\n\nThis round designs one screen of the app: Design: pull request conversation and files. Set the visual direction for the pull request and issue screens: list with open/closed filters, conversation timeline with comments, reviews and state badges, the sidebar (labels, assignees, reviewers), mergeability and merge box (merge or squash, protection status), and the files-changed diff with review submission. Issue screens reuse this language. Cover light and dark, 1440x900 and 390px wide, and follow .ship/design.md.",
+      "candidates": 3,
+      "references": [
+        "GitHub: the familiar repo vocabulary (Code, Issues, Pull requests, Settings tabs; file tree, diff, review states) so nothing needs learning",
+        "Linear: dense, calm, keyboard-friendly; status as small colored dots, no heavy chrome",
+        "Sourcehut and Gitea: fast, information-dense, works for a self-hoster on a small box"
+      ],
+      "stakes": "high",
+      "viewport": [
+        1440,
+        900
+      ]
+    }
+  },
+  "version": 1
+}

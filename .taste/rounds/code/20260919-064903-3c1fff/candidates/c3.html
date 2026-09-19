@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>bunhub · code browser · dense</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#26241f;font:12px/1.4 ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;padding:20px;width:1480px}
+.lb{color:#b8b3a6;margin:20px 0 6px;font-size:11px;letter-spacing:.04em;text-transform:uppercase}
+.t-l{--bg:#faf9f5;--pn:#fff;--hd:#f3f1ea;--bd:#e2dfd4;--tx:#1d1b16;--mu:#736e61;--ac:#b45309;--acb:#fdf0dc;--lk:#0b5cad;--ad:#e7f6e9;--adw:#c6ebcd;--de:#fdeceb;--dew:#f7cbc6;--ok:#2a9d4a;--wn:#d98a00;--er:#d23b30;--kw:#b0306b;--st:#2a7a3b;--nu:#b45309;--cm:#8b8677;--fn:#1f5fbf;--ty:#7a4bb8}
+.t-d{--bg:#0f0e0c;--pn:#151411;--hd:#1b1a16;--bd:#2b2924;--tx:#e6e2d6;--mu:#8d877a;--ac:#f5b556;--acb:#2a2114;--lk:#6cb0ff;--ad:#0f2617;--adw:#17442a;--de:#2c1413;--dew:#4e1f1c;--ok:#4cc26e;--wn:#f0b429;--er:#ff6b5e;--kw:#ff7eb0;--st:#8fd18f;--nu:#f5b556;--cm:#6c675c;--fn:#7db4ff;--ty:#c3a3ff}
+.fr{background:var(--bg);color:var(--tx);border:1px solid #000;overflow:hidden}
+.d{width:1440px}.h{width:710px}.m{width:390px;flex:none}
+.row{display:flex;gap:20px;align-items:flex-start}
+a{color:var(--lk);text-decoration:none}
+.mu{color:var(--mu)}.sh{color:var(--ac)}
+svg.i{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.5;vertical-align:-2px}
+.top{display:flex;align-items:center;gap:14px;height:32px;padding:0 14px;background:var(--hd);border-bottom:1px solid var(--bd)}
+.top b{font-size:13px;display:flex;gap:6px;align-items:center}
+.top .s{flex:1;max-width:340px;border:1px solid var(--bd);background:var(--bg);padding:2px 8px;color:var(--mu);border-radius:3px}
+.top .r{margin-left:auto;display:flex;gap:12px;align-items:center;color:var(--mu)}
+.av{display:inline-block;width:14px;height:14px;border-radius:3px;background:var(--ac);vertical-align:-3px;margin-right:5px}
+.av.b{background:#5b8def}.av.c{background:#3aa676}.av.p{background:#c75fa8}
+.rh{padding:10px 14px 0;background:var(--pn);border-bottom:1px solid var(--bd)}
+.rh .t{display:flex;align-items:center;gap:8px;font-size:15px}
+.rh .t b{font-weight:600}
+.pill{border:1px solid var(--bd);border-radius:9px;padding:0 7px;font-size:10px;color:var(--mu)}
+.rh .st{margin-left:auto;display:flex;gap:14px;color:var(--mu);font-size:11px}
+.tabs{display:flex;gap:2px;margin-top:8px;overflow:hidden}
+.tabs a{color:var(--mu);padding:5px 10px;border-bottom:2px solid transparent;white-space:nowrap}
+.tabs a.on{color:var(--tx);border-color:var(--ac);font-weight:600}
+.tabs em{font-style:normal;background:var(--hd);border:1px solid var(--bd);border-radius:8px;padding:0 5px;font-size:10px;margin-left:4px}
+.tabs .sp{flex:1}
+.bar{display:flex;align-items:center;gap:8px;padding:8px 14px;flex-wrap:wrap}
+.btn{border:1px solid var(--bd);background:var(--pn);border-radius:3px;padding:2px 8px;color:var(--tx);display:inline-flex;gap:5px;align-items:center;white-space:nowrap;height:22px}
+.btn.p{background:var(--ac);border-color:var(--ac);color:var(--bg);font-weight:700}
+.crumb{color:var(--mu)}.crumb b{color:var(--tx)}
+kbd{border:1px solid var(--bd);border-radius:2px;padding:0 4px;font:10px ui-monospace,monospace;color:var(--mu);background:var(--hd)}
+.cl{display:flex;height:22px;border:1px solid var(--bd);border-radius:3px;overflow:hidden;background:var(--pn)}
+.cl span{padding:2px 8px;color:var(--mu);border-right:1px solid var(--bd);background:var(--hd)}
+.cl code{padding:2px 8px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cl i{font-style:normal;padding:2px 8px;border-left:1px solid var(--bd);color:var(--mu)}
+.g{display:grid;grid-template-columns:1fr 280px;gap:14px;padding:0 14px 14px}
+.box{border:1px solid var(--bd);background:var(--pn);border-radius:4px;overflow:hidden;margin-bottom:12px}
+.bh{display:flex;gap:8px;align-items:center;padding:4px 10px;background:var(--hd);border-bottom:1px solid var(--bd);color:var(--mu);white-space:nowrap;overflow:hidden}
+.bh b{color:var(--tx);font-weight:600}.bh .r{margin-left:auto;display:flex;gap:10px}
+.tr{display:grid;grid-template-columns:16px 220px 1fr 60px 64px 78px;gap:8px;padding:0 10px;height:22px;align-items:center;border-bottom:1px solid var(--bd);white-space:nowrap}
+.tr:last-child{border:0}.tr:hover{background:var(--hd)}
+.tr .n{color:var(--tx)}.tr .n.dr{color:var(--lk);font-weight:600}
+.tr .c{overflow:hidden;text-overflow:ellipsis;color:var(--mu)}
+.tr .z,.tr .a{text-align:right;color:var(--mu)}
+.i.f{color:var(--mu)}.i.dd{color:var(--ac)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:5px;vertical-align:0}
+.dot.w{background:var(--wn)}.dot.e{background:var(--er)}.dot.m{background:#8a5cf6}
+.md{padding:14px 20px 16px;font:13px/1.55 -apple-system,"Segoe UI",system-ui,sans-serif}
+.md h1{font-size:20px;margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid var(--bd)}
+.md h2{font-size:15px;margin:12px 0 4px}.md p{margin:4px 0}.md ul{margin:4px 0 4px 20px}
+.md code{font:12px ui-monospace,monospace;background:var(--hd);padding:0 4px;border-radius:2px}
+.md pre{font:12px/1.5 ui-monospace,monospace;background:var(--hd);border:1px solid var(--bd);padding:8px 10px;border-radius:3px;margin:6px 0;overflow:hidden}
+.side .box>div{padding:6px 10px;border-bottom:1px solid var(--bd)}.side .box>div:last-child{border:0}
+.side h4{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--mu);font-weight:600;margin-bottom:3px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:1px 12px}.kv span:nth-child(odd){color:var(--mu)}
+.lang{display:flex;height:6px;border-radius:3px;overflow:hidden;margin:4px 0}
+.lang i{display:block}
+.code{display:grid;grid-template-columns:44px 1fr;font:12px/18px ui-monospace,monospace;padding:6px 0}
+.code pre{font:inherit}.code .l{text-align:right;padding-right:10px;color:var(--mu);border-right:1px solid var(--bd);opacity:.8;user-select:none}
+.code .x{padding-left:12px;overflow:hidden}
+.hl{background:var(--acb);display:block;margin-left:-12px;padding-left:9px;border-left:3px solid var(--ac)}
+.k{color:var(--kw)}.s{color:var(--st)}.n2{color:var(--nu)}.cm{color:var(--cm);font-style:italic}.f{color:var(--fn)}.ty{color:var(--ty)}
+.cm2{display:grid;grid-template-columns:1fr auto auto 66px;gap:14px;padding:0 10px;height:24px;align-items:center;border-bottom:1px solid var(--bd);white-space:nowrap}
+.cm2 .m1{overflow:hidden;text-overflow:ellipsis}.cm2:last-child{border:0}
+.dh{padding:5px 10px;background:var(--hd);border-bottom:1px solid var(--bd);border-top:1px solid var(--bd);color:var(--mu);font-size:11px}
+.df{display:grid;grid-template-columns:38px 38px 1fr;font:12px/18px ui-monospace,monospace;white-space:pre}
+.df span:nth-child(3n+1),.df span:nth-child(3n+2){text-align:right;padding-right:6px;color:var(--mu);opacity:.75}
+.df .a{background:var(--ad)}.df .d2{background:var(--de)}
+.df .a.g1{background:var(--adw)}
+.df .hk{color:var(--mu);background:var(--hd);grid-column:1/-1;padding-left:8px}
+.fl{display:grid;grid-template-columns:1fr auto 54px;gap:10px;padding:0 10px;height:20px;align-items:center;border-bottom:1px solid var(--bd)}
+.fl:last-child{border:0}
+.bx{display:inline-flex;gap:1px}.bx i{width:7px;height:7px;background:var(--ok)}.bx i.r{background:var(--er)}.bx i.z{background:var(--bd)}
+.ad2{color:var(--ok)}.rm{color:var(--er)}
+.sw{position:absolute;margin:26px 0 0 14px;width:250px;background:var(--pn);border:1px solid var(--bd);box-shadow:0 8px 24px #0004;border-radius:4px;z-index:3}
+.sw div{padding:3px 10px;display:flex;justify-content:space-between;border-bottom:1px solid var(--bd)}
+.sw div.on{background:var(--acb)}.sw .q{color:var(--mu)}
+.mt{padding:6px 12px}.mtr{display:flex;justify-content:space-between;padding:5px 12px;border-bottom:1px solid var(--bd);gap:10px}
+.mtr span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="fo" viewBox="0 0 16 16"><path fill="currentColor" stroke="none" d="M1.5 3.5h5l1.5 1.5h6.5v7.5h-13z"/></symbol>
+<symbol id="fi" viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/></symbol>
+<symbol id="br" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M4.5 5v6M11.5 7c0 3-7 2-7 4"/></symbol>
+<symbol id="bun" viewBox="0 0 16 16"><ellipse cx="8" cy="9.5" rx="6.5" ry="5" fill="#f5b556" stroke="none"/><circle cx="5.8" cy="9.5" r=".9" fill="#1d1b16" stroke="none"/><circle cx="10.2" cy="9.5" r=".9" fill="#1d1b16" stroke="none"/></symbol>
+</defs></svg>
+
+<div class="lb">1 · Code root · light · 1440×900 — tree, clone box, README, facts sidebar</div>
+<div class="fr d t-l">
+ <div class="top"><b><svg class="i" style="width:18px;height:18px"><use href="#bun"/></svg>bunhub</b><a>Dashboard</a><a>Repositories</a><a>Orgs</a><span class="s">Jump to repo, file, user…  <kbd>/</kbd></span><span class="r"><span>+ New</span><span><span class="av"></span>demo</span></span></div>
+ <div class="rh">
+  <div class="t"><a>acme</a><span class="mu">/</span><b>hello</b><span class="pill">public</span><span class="mu" style="font-size:11px">Greets people over HTTP. Demo service for bunhub.</span>
+   <span class="st"><span>4 branches</span><span>3 tags</span><span>42 commits</span><span>1.4 MB</span></span></div>
+  <div class="tabs"><a class="on">Code</a><a>Issues<em>1</em></a><a>Pull requests<em>2</em></a><a>Commits</a><a>Branches</a><a class="sp"></a><a>Settings</a></div>
+ </div>
+ <div class="bar"><span class="btn"><svg class="i"><use href="#br"/></svg><b>main</b> ▾</span><span class="crumb"><b>hello</b> /</span><span class="btn">Go to file <kbd>t</kbd></span><span class="mu">· <a>4 branches</a> · <a>3 tags</a> · latest <span class="sh">v0.3.1</span></span>
+  <span style="margin-left:auto" class="cl"><span>HTTP</span><code>http://bunhub.acme.dev/acme/hello.git</code><i>copy</i></span><span class="cl"><span>SSH</span><code>n/a — HTTP only</code></span></div>
+ <div class="g">
+  <div>
+   <div class="box"><div class="bh"><span class="av"></span><b>demo</b><span style="color:var(--tx);overflow:hidden;text-overflow:ellipsis">Add /healthz and graceful shutdown on SIGTERM</span><span class="r"><span class="sh">a3f9c21</span><span>2 h ago</span><a>42 commits</a></span></div>
+    <div class="tr"><svg class="i dd"><use href="#fo"/></svg><span class="n dr">docs</span><span class="c">Document the health probe</span><span class="z">—</span><span class="sh">91be0d4</span><span class="a">2 h ago</span></div>
+    <div class="tr"><svg class="i dd"><use href="#fo"/></svg><span class="n dr">src</span><span class="c">Add /healthz and graceful shutdown on SIGTERM</span><span class="z">—</span><span class="sh">a3f9c21</span><span class="a">2 h ago</span></div>
+    <div class="tr"><svg class="i dd"><use href="#fo"/></svg><span class="n dr">test</span><span class="c">Add /healthz and graceful shutdown on SIGTERM</span><span class="z">—</span><span class="sh">a3f9c21</span><span class="a">2 h ago</span></div>
+    <div class="tr"><svg class="i f"><use href="#fi"/></svg><span class="n">.gitignore</span><span class="c">Ignore bun.lockb and .env</span><span class="z">41 B</span><span class="sh">07c2e5a</span><span class="a">3 wk ago</span></div>
+    <div class="tr"><svg class="i f"><use href="#fi"/></svg><span class="n">LICENSE</span><span class="c">Initial commit</span><span class="z">1.1 KB</span><span class="sh">e10ad93</span><span class="a">6 wk ago</span></div>
+    <div class="tr"><svg class="i f"><use href="#fi"/></svg><span class="n">README.md</span><span class="c">Document the health probe</span><span class="z">1.3 KB</span><span class="sh">91be0d4</span><span class="a">2 h ago</span></div>
+    <div class="tr"><svg class="i f"><use href="#fi"/></svg><span class="n">bun.lock</span><span class="c">Bump hono to 4.6.3</span><span class="z">18 KB</span><span class="sh">c58b7f0</span><span class="a">5 d ago</span></div>
+    <div class="tr"><svg class="i f"><use href="#fi"/></svg><span class="n">package.json</span><span class="c">Bump hono to 4.6.3</span><span class="z">612 B</span><span class="sh">c58b7f0</span><span class="a">5 d ago</span></div>
+    <div class="tr"><svg class="i f"><use href="#fi"/></svg><span class="n">tsconfig.json</span><span class="c">Enable strict and noUncheckedIndexedAccess</span><span class="z">388 B</span><span class="sh">5d2a118</span><span class="a">3 wk ago</span></div>
+   </div>
+   <div class="box"><div class="bh"><b>README.md</b><span class="r"><span>raw</span><span>history</span></span></div>
+    <div class="md"><h1>hello</h1><p>A tiny HTTP service that greets people by name. It exists to show what a healthy repo looks like on bunhub: history, branches, a tag, an issue and two open pull requests.</p>
+     <h2>Run it</h2><pre>bun install
+PORT=3000 bun run src/server.ts
+curl localhost:3000/hello/ada   # Hello, Ada!</pre>
+     <h2>Endpoints</h2><ul><li><code>GET /hello/:name</code> — greeting, name capped at 64 chars</li><li><code>GET /healthz</code> — <code>{"ok":true}</code> plus uptime in ms</li></ul></div></div>
+  </div>
+  <div class="side">
+   <div class="box"><div><h4>About</h4>Greets people over HTTP. Demo service for bunhub.</div>
+    <div><h4>Clone</h4><div class="cl" style="margin:2px 0"><code>git clone http://bunhub.acme.dev/acme/hello.git</code></div><span class="mu">Token as password for private repos.</span></div>
+    <div><h4>Repo</h4><div class="kv"><span>default</span><span>main <span class="mu">(protected)</span></span><span>owner</span><span>acme</span><span>visibility</span><span>public</span><span>webhooks</span><span><span class="dot"></span>1 active</span><span>created</span><span>2026-07-30</span></div></div>
+    <div><h4>Languages</h4><div class="lang"><i style="width:78%;background:#3b82f6"></i><i style="width:14%;background:#f5b556"></i><i style="width:8%;background:#8d877a"></i></div><div class="kv"><span>TypeScript</span><span>78.0%</span><span>Markdown</span><span>14.0%</span><span>JSON</span><span>8.0%</span></div></div>
+    <div><h4>Branches</h4><div><span class="dot"></span>main <span class="mu">· default</span></div><div><span class="dot w"></span>feat/greet-lang <span class="mu">· PR #2 · ↑3 ↓0</span></div><div><span class="dot m"></span>fix/trim-name <span class="mu">· PR #3 · ↑1 ↓2</span></div><div class="mu">+ 1 more</div></div>
+    <div><h4>Tags</h4><span class="sh">v0.3.1</span> <span class="mu">a3f9c21 · 2 h ago</span></div></div>
+  </div>
+ </div>
+</div>
+
+<div class="lb">2 · File view · dark · 1440×900 — branch/tag switcher open, line numbers, highlighting, permalink line</div>
+<div class="fr d t-d">
+ <div class="top"><b><svg class="i" style="width:18px;height:18px"><use href="#bun"/></svg>bunhub</b><a>Dashboard</a><a>Repositories</a><a>Orgs</a><span class="s">Jump to repo, file, user…  <kbd>/</kbd></span><span class="r"><span>+ New</span><span><span class="av"></span>demo</span></span></div>
+ <div class="rh"><div class="t"><a>acme</a><span class="mu">/</span><b>hello</b><span class="pill">public</span><span class="st"><span>4 branches</span><span>3 tags</span><span>42 commits</span></span></div>
+  <div class="tabs"><a class="on">Code</a><a>Issues<em>1</em></a><a>Pull requests<em>2</em></a><a>Commits</a><a>Branches</a><a class="sp"></a><a>Settings</a></div></div>
+ <div class="bar"><span class="btn"><svg class="i"><use href="#br"/></svg><b>main</b> ▾</span><span class="crumb"><a>hello</a> / <a>src</a> / <b>server.ts</b></span><span style="margin-left:auto" class="cl"><span>HTTP</span><code>http://bunhub.acme.dev/acme/hello.git</code><i>copy</i></span></div>
+ <div class="sw"><div class="q">Filter branches and tags… </div><div class="on"><span><span class="dot"></span>main</span><span class="mu">default ✓</span></div><div><span>feat/greet-lang</span><span class="mu">3 d</span></div><div><span>fix/trim-name</span><span class="mu">1 d</span></div><div><span>chore/ci-cache</span><span class="mu">2 wk</span></div><div><span class="sh">v0.3.1</span><span class="mu">tag</span></div><div><span class="sh">v0.3.0</span><span class="mu">tag</span></div></div>
+ <div style="padding:0 14px 14px">
+  <div class="box" style="margin-top:0"><div class="bh"><span class="av"></span><b>demo</b><span style="color:var(--tx)">Add /healthz and graceful shutdown on SIGTERM</span><span class="r"><span class="sh">a3f9c21</span><span>2 h ago</span></span></div>
+   <div class="bh"><b>server.ts</b><span>24 lines</span><span>· 702 B</span><span>· TypeScript</span><span class="r"><span>Raw</span><span>History</span><span>Copy path</span><span>Permalink</span><span>y</span></span></div>
+   <div class="code"><pre class="l">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24</pre><pre class="x"><span class="k">import</span> { <span class="f">Hono</span> } <span class="k">from</span> <span class="s">"hono"</span>;
+<span class="k">import</span> { <span class="f">greet</span> } <span class="k">from</span> <span class="s">"./greet"</span>;
+<span class="k">import type</span> { <span class="ty">Server</span> } <span class="k">from</span> <span class="s">"bun"</span>;
+
+<span class="k">const</span> app = <span class="k">new</span> <span class="ty">Hono</span>();
+<span class="k">const</span> started = <span class="ty">Date</span>.<span class="f">now</span>();
+
+<span class="cm">// liveness probe for load balancers</span>
+<span class="hl">app.<span class="f">get</span>(<span class="s">"/healthz"</span>, (c) =&gt; c.<span class="f">json</span>({ ok: <span class="k">true</span>, up: <span class="ty">Date</span>.<span class="f">now</span>() - started }));</span>
+<span class="k"></span>
+app.<span class="f">get</span>(<span class="s">"/hello/:name"</span>, (c) =&gt; {
+  <span class="k">const</span> name = c.req.<span class="f">param</span>(<span class="s">"name"</span>).<span class="f">slice</span>(<span class="n2">0</span>, <span class="n2">64</span>);
+  <span class="k">return</span> c.<span class="f">text</span>(<span class="f">greet</span>(name));
+});
+
+<span class="k">export const</span> server: <span class="ty">Server</span> = <span class="ty">Bun</span>.<span class="f">serve</span>({
+  port: <span class="ty">Number</span>(process.env.<span class="ty">PORT</span> ?? <span class="n2">3000</span>),
+  fetch: app.fetch,
+});
+
+process.<span class="f">on</span>(<span class="s">"SIGTERM"</span>, <span class="k">async</span> () =&gt; {
+  <span class="k">await</span> server.<span class="f">stop</span>();
+  process.<span class="f">exit</span>(<span class="n2">0</span>);
+});</pre></div></div>
+ </div>
+</div>
+
+<div class="row">
+<div>
+<div class="lb">3 · Commits list · dark · grouped by day</div>
+<div class="fr h t-d"><div class="rh"><div class="t"><a>acme</a><span class="mu">/</span><b>hello</b><span class="pill">public</span></div><div class="tabs"><a>Code</a><a>Issues<em>1</em></a><a>Pull requests<em>2</em></a><a class="on">Commits</a><a class="sp"></a><a>Settings</a></div></div>
+ <div class="bar"><span class="btn"><svg class="i"><use href="#br"/></svg><b>main</b> ▾</span><span class="mu">42 commits · 4 authors</span><span class="btn" style="margin-left:auto">Compare</span></div>
+ <div style="padding:0 14px 14px"><div class="box"><div class="bh"><b>Sep 18, 2026</b></div>
+  <div class="cm2"><span class="m1">Add /healthz and graceful shutdown on SIGTERM</span><span class="mu"><span class="av"></span>demo</span><span class="sh">a3f9c21</span><span class="mu">2 h ago</span></div>
+  <div class="cm2"><span class="m1">Document the health probe</span><span class="mu"><span class="av c"></span>mira</span><span class="sh">91be0d4</span><span class="mu">2 h ago</span></div>
+  <div class="bh"><b>Sep 13, 2026</b></div>
+  <div class="cm2"><span class="m1">Bump hono to 4.6.3</span><span class="mu"><span class="av b"></span>jonas</span><span class="sh">c58b7f0</span><span class="mu">5 d ago</span></div>
+  <div class="cm2"><span class="m1">Merge pull request #1 from acme/fix/cors-preflight</span><span class="mu"><span class="av"></span>demo</span><span class="sh">4be7a90</span><span class="mu">5 d ago</span></div>
+  <div class="cm2"><span class="m1">Answer OPTIONS preflight before auth</span><span class="mu"><span class="av p"></span>priya</span><span class="sh">d02f6c3</span><span class="mu">5 d ago</span></div>
+  <div class="bh"><b>Aug 28, 2026</b></div>
+  <div class="cm2"><span class="m1">Enable strict and noUncheckedIndexedAccess</span><span class="mu"><span class="av b"></span>jonas</span><span class="sh">5d2a118</span><span class="mu">3 wk ago</span></div>
+  <div class="cm2"><span class="m1">Ignore bun.lockb and .env</span><span class="mu"><span class="av c"></span>mira</span><span class="sh">07c2e5a</span><span class="mu">3 wk ago</span></div>
+  <div class="cm2"><span class="m1">Initial commit</span><span class="mu"><span class="av"></span>demo</span><span class="sh">e10ad93</span><span class="mu">6 wk ago</span></div>
+ </div><div class="mu" style="text-align:center">Older · Newer  — 20 per page</div></div></div>
+</div>
+<div>
+<div class="lb">4 · Commit diff · light · unified</div>
+<div class="fr h t-l">
+ <div class="rh"><div class="t"><a>acme</a><span class="mu">/</span><b>hello</b><span class="pill">public</span></div><div class="tabs"><a>Code</a><a>Issues<em>1</em></a><a>Pull requests<em>2</em></a><a class="on">Commits</a><a class="sp"></a><a>Settings</a></div></div>
+ <div style="padding:10px 14px 14px"><div class="box">
+  <div class="bh" style="white-space:normal;display:block"><b style="font-size:13px">Add /healthz and graceful shutdown on SIGTERM</b><div><span class="av"></span>demo · 2 h ago · <span class="sh">a3f9c21</span> · parent <a>91be0d4</a> · <span class="ad2">+24</span> <span class="rm">−1</span> in 3 files</div></div>
+  <div class="fl"><a>README.md</a><span><span class="ad2">+3</span></span><span class="bx"><i></i><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i></span></div>
+  <div class="fl"><a>src/server.ts</a><span><span class="ad2">+9</span> <span class="rm">−1</span></span><span class="bx"><i></i><i></i><i class="r"></i><i class="z"></i><i class="z"></i></span></div>
+  <div class="fl"><a>test/health.test.ts</a><span><span class="ad2">+12</span></span><span class="bx"><i></i><i></i><i></i><i></i><i></i></span></div>
+  <div class="dh"><b style="color:var(--tx)">src/server.ts</b></div>
+  <div class="df"><span class="hk">@@ -3,7 +3,15 @@ import type { Server }</span>
+<span>3</span><span>3</span><span> </span>
+<span>4</span><span>4</span><span> const app = new Hono();</span>
+<span></span><span>5</span><span class="a">+const started = Date.now();</span>
+<span></span><span>6</span><span class="a">+</span>
+<span></span><span>7</span><span class="a">+// liveness probe for load balancers</span>
+<span></span><span>8</span><span class="a">+app.get("/healthz", (c) => c.json({ ok: true }));</span>
+<span>5</span><span>9</span><span> </span>
+<span>6</span><span></span><span class="d2">-app.get("/healthz", (c) => c.text("ok"));</span>
+<span>7</span><span>10</span><span> app.get("/hello/:name", (c) => {</span>
+<span class="hk">@@ -14,3 +22,10 @@</span><span></span><span></span>
+<span></span><span>23</span><span class="a">+process.on("SIGTERM", async () => {</span>
+<span></span><span>24</span><span class="a">+  await server.stop();</span>
+<span></span><span>25</span><span class="a">+  process.exit(0);</span>
+<span></span><span>26</span><span class="a">+});</span></div>
+ </div></div></div>
+</div>
+</div>
+
+<div class="lb">5 · Mobile · 390px — light tree · dark file · light diff</div>
+<div class="row">
+<div class="fr m t-l"><div class="top" style="gap:8px"><b><svg class="i" style="width:16px;height:16px"><use href="#bun"/></svg>bunhub</b><span class="r"><span>⌕</span><span><span class="av"></span>demo</span></span></div>
+ <div class="rh" style="padding:8px 10px 0"><div class="t" style="font-size:14px"><a>acme</a>/<b>hello</b><span class="pill">public</span></div><div class="tabs"><a class="on">Code</a><a>Issues<em>1</em></a><a>PRs<em>2</em></a><a>Commits</a><a>Settings</a></div></div>
+ <div class="bar" style="padding:8px 10px"><span class="btn"><svg class="i"><use href="#br"/></svg><b>main</b> ▾</span><span class="btn">Clone ▾</span><span class="mu">4 br · 3 tags</span></div>
+ <div style="padding:0 10px 10px"><div class="cl" style="margin-bottom:8px"><code style="font-size:11px">git clone http://bunhub.acme.dev/acme/hello.git</code><i>copy</i></div>
+ <div class="box"><div class="bh"><span class="av"></span><b>demo</b><span style="color:var(--tx);overflow:hidden;text-overflow:ellipsis">Add /healthz and graceful…</span><span class="r sh">a3f9c21</span></div>
+  <div class="mtr"><span><svg class="i dd" style="color:var(--ac)"><use href="#fo"/></svg> docs</span><span class="mu">2 h</span></div>
+  <div class="mtr"><span><svg class="i dd" style="color:var(--ac)"><use href="#fo"/></svg> src</span><span class="mu">2 h</span></div>
+  <div class="mtr"><span><svg class="i dd" style="color:var(--ac)"><use href="#fo"/></svg> test</span><span class="mu">2 h</span></div>
+  <div class="mtr"><span><svg class="i f"><use href="#fi"/></svg> .gitignore</span><span class="mu">3 wk</span></div>
+  <div class="mtr"><span><svg class="i f"><use href="#fi"/></svg> LICENSE</span><span class="mu">6 wk</span></div>
+  <div class="mtr"><span><svg class="i f"><use href="#fi"/></svg> README.md</span><span class="mu">2 h</span></div>
+  <div class="mtr"><span><svg class="i f"><use href="#fi"/></svg> package.json</span><span class="mu">5 d</span></div></div>
+ <div class="box"><div class="bh"><b>README.md</b></div><div class="md" style="padding:10px 12px"><h1>hello</h1><p>A tiny HTTP service that greets people by name.</p></div></div></div>
+</div>
+
+<div class="fr m t-d"><div class="top" style="gap:8px"><b><svg class="i" style="width:16px;height:16px"><use href="#bun"/></svg>bunhub</b><span class="r"><span>⌕</span><span><span class="av"></span>demo</span></span></div>
+ <div class="rh" style="padding:8px 10px 0"><div class="t" style="font-size:14px"><a>acme</a>/<b>hello</b><span class="pill">public</span></div><div class="tabs"><a class="on">Code</a><a>Issues<em>1</em></a><a>PRs<em>2</em></a><a>Commits</a><a>Settings</a></div></div>
+ <div class="bar" style="padding:8px 10px"><span class="btn"><svg class="i"><use href="#br"/></svg><b>main</b> ▾</span><span class="crumb"><a>src</a> / <b>server.ts</b></span></div>
+ <div style="padding:0 10px 10px"><div class="box"><div class="bh"><b>server.ts</b><span>24 L · 702 B</span><span class="r"><span>Raw</span><span>⋯</span></div>
+ <div class="code" style="grid-template-columns:30px 1fr;font-size:11px"><pre class="l">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12</pre><pre class="x"><span class="k">import</span> { <span class="f">Hono</span> } <span class="k">from</span> <span class="s">"hono"</span>;
+<span class="k">import</span> { <span class="f">greet</span> } <span class="k">from</span> <span class="s">"./greet"</span>;
+<span class="k">import type</span> { <span class="ty">Server</span> }…
+
+<span class="k">const</span> app = <span class="k">new</span> <span class="ty">Hono</span>();
+<span class="k">const</span> started = <span class="ty">Date</span>.<span class="f">now</span>();
+
+<span class="cm">// liveness probe</span>
+<span class="hl">app.<span class="f">get</span>(<span class="s">"/healthz"</span>, …</span>
+
+app.<span class="f">get</span>(<span class="s">"/hello/:name"</span>, …
+  <span class="k">const</span> name = c.req…</pre></div></div>
+ <div class="mu" style="text-align:center">scroll → for long lines</div></div>
+</div>
+
+<div class="fr m t-l"><div class="top" style="gap:8px"><b><svg class="i" style="width:16px;height:16px"><use href="#bun"/></svg>bunhub</b><span class="r"><span>⌕</span><span><span class="av"></span>demo</span></span></div>
+ <div class="rh" style="padding:8px 10px 0"><div class="t" style="font-size:14px"><a>acme</a>/<b>hello</b><span class="pill">public</span></div><div class="tabs"><a>Code</a><a>Issues<em>1</em></a><a>PRs<em>2</em></a><a class="on">Commits</a><a>Settings</a></div></div>
+ <div style="padding:10px"><div class="box"><div class="bh" style="white-space:normal;display:block"><b style="font-size:12px">Add /healthz and graceful shutdown on SIGTERM</b><div><span class="av"></span>demo · 2 h · <span class="sh">a3f9c21</span></div><div><span class="ad2">+24</span> <span class="rm">−1</span> · 3 files</div></div>
+ <div class="fl"><a>src/server.ts</a><span><span class="ad2">+9</span> <span class="rm">−1</span></span><span class="bx"><i></i><i></i><i class="r"></i></span></div>
+ <div class="fl"><a>test/health.test.ts</a><span><span class="ad2">+12</span></span><span class="bx"><i></i><i></i><i></i></span></div>
+ <div class="df" style="grid-template-columns:24px 24px 1fr;font-size:11px"><span class="hk">@@ -3,7 +3,15 @@</span>
+<span>4</span><span>4</span><span> const app = new Hono();</span>
+<span></span><span>5</span><span class="a">+const started = Date.now();</span>
+<span></span><span>8</span><span class="a">+app.get("/healthz", …</span>
+<span>6</span><span></span><span class="d2">-app.get("/healthz", …</span>
+<span>7</span><span>10</span><span> app.get("/hello/:name", …</span></div></div></div>
+</div>
+</div>
+</body></html>

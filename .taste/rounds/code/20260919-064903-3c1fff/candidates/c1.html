@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>bunhub · code browser · warm direction</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:14px/1.5 Nunito,ui-rounded,system-ui,sans-serif;background:#ece3d5;color:#3b2f2a;padding:28px 0 60px}
+.board{width:1376px;margin:0 auto}
+.lab{font:800 12px Nunito,system-ui;letter-spacing:.09em;text-transform:uppercase;color:#8a7767;margin:34px 0 10px}
+.lab:first-child{margin-top:0}
+.row{display:flex;gap:24px;align-items:flex-start}
+.l{--bg:#fdf8f0;--sf:#fffdf9;--sf2:#f7efe2;--line:#eadfce;--ink:#3b2f2a;--mute:#8a7767;--acc:#d4592d;--accbg:#fde6d8;--ok:#4f8a5b;--okbg:#e2f0dc;--del:#b8453a;--delbg:#fbe3df;--addbg:#e6f2dc;--hl:#fff1c2;--k:#b5476b;--s:#4b8a4f;--f:#3d6fb0;--c:#a8998a;--n:#c1701f;--fold:#f0b94d;--sky:#fbe8c8;--hill:#cfe3c0;--hill2:#b5d3a6}
+.d{--bg:#1f1a17;--sf:#27211e;--sf2:#302925;--line:#3d342e;--ink:#f0e6da;--mute:#a4937f;--acc:#f28b5c;--accbg:#4a2d20;--ok:#8cc796;--okbg:#25382a;--del:#f08a7e;--delbg:#43241f;--addbg:#233626;--hl:#4a3f1d;--k:#ef8fb0;--s:#a5d18a;--f:#8cb8f0;--c:#8a7a6a;--n:#f0b36a;--fold:#e9b04a;--sky:#3a2c26;--hill:#3b4a35;--hill2:#2f3d2b}
+.frame{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:20px;overflow:hidden;box-shadow:0 8px 30px #4a341f1f}
+.frame.w{width:1376px}.frame.h{width:676px}.frame.m{width:390px;flex:none}
+a{color:inherit;text-decoration:none}
+svg{display:block}
+.mono,code,pre{font:12.5px/1.65 ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+kbd{font:700 11px ui-monospace,Menlo,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:0 5px;color:var(--mute);background:var(--sf)}
+/* top */
+.top{display:flex;align-items:center;gap:16px;padding:12px 24px;border-bottom:1px solid var(--line);background:var(--sf)}
+.logo{display:flex;align-items:center;gap:8px;font-weight:800;font-size:17px;letter-spacing:-.02em}
+.search{flex:0 1 380px;margin-left:24px;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:5px 8px 5px 14px;color:var(--mute);display:flex;justify-content:space-between}
+.sp{flex:1}
+.av{width:24px;height:24px;border-radius:50%;display:inline-grid;place-items:center;font-size:10px;font-weight:800;color:#fff;flex:none;background:#d4592d}
+.av.b{background:#5f8f6b}.av.c{background:#7a6bb0}.av.top-av{width:30px;height:30px;font-size:12px}
+/* repo head */
+.rh{padding:22px 32px 0;background:var(--sf);border-bottom:1px solid var(--line)}
+.crumb{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:800;letter-spacing:-.02em}
+.crumb span{color:var(--mute);font-weight:600}
+.pill{font:700 11px Nunito;border:1px solid var(--line);border-radius:999px;padding:1px 9px;color:var(--mute);letter-spacing:0}
+.pill.g{background:var(--okbg);color:var(--ok);border-color:transparent}
+.desc{color:var(--mute);margin:4px 0 14px}
+.tabs{display:flex;gap:4px;overflow-x:auto}
+.tabs a{padding:8px 14px 10px;font-weight:700;color:var(--mute);border-bottom:3px solid transparent;border-radius:10px 10px 0 0;white-space:nowrap}
+.tabs a.on{color:var(--ink);border-color:var(--acc)}
+.tabs em{font-style:normal;font-size:11px;background:var(--sf2);border-radius:999px;padding:0 7px;margin-left:6px;color:var(--mute)}
+.tabs a.on em{background:var(--accbg);color:var(--acc)}
+/* body */
+.bd{padding:22px 32px 32px}
+.home{display:grid;grid-template-columns:1fr 300px;gap:28px}
+.bar{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--sf);border-radius:999px;padding:5px 14px;font-weight:700;font-size:13px;box-shadow:0 1px 0 var(--line)}
+.btn.p{background:var(--acc);border-color:var(--acc);color:#fff8f0;box-shadow:0 2px 0 #0002}
+.d .btn.p{color:#2a160c}
+.btn svg{width:15px;height:15px}
+.meta{color:var(--mute);font-weight:600;display:flex;gap:14px}
+.meta b{color:var(--ink)}
+.card{background:var(--sf);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.card+.card{margin-top:22px}
+.ch{display:flex;align-items:center;gap:10px;padding:10px 16px;background:var(--sf2);border-bottom:1px solid var(--line);font-weight:700}
+.ch .msg{flex:1;font-weight:600;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch .msg b{color:var(--ink)}
+.hash{font:600 12px ui-monospace,Menlo,monospace;background:var(--sf2);border:1px solid var(--line);border-radius:8px;padding:0 7px;color:var(--mute)}
+.ch .hash{background:var(--sf)}
+.tr{display:grid;grid-template-columns:22px 220px 1fr 100px;gap:10px;align-items:center;padding:8px 16px;border-top:1px solid var(--line)}
+.ch+.tr{border-top:0}
+.tr:hover{background:var(--sf2)}
+.tr .n{font-weight:700}
+.tr .n:hover{color:var(--acc)}
+.tr .c,.tr .t{color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tr .t{text-align:right;font-size:13px}
+.tr svg{width:18px;height:18px}
+.fo{color:var(--fold)}.fi{color:var(--mute)}
+.rd{padding:0 32px 30px}
+.rd h1{font-size:28px;letter-spacing:-.03em;margin:18px 0 6px;font-weight:800}
+.rd h2{font-size:17px;margin:20px 0 6px;font-weight:800}
+.rd p{margin:6px 0;max-width:640px}
+.rd code{background:var(--sf2);padding:1px 6px;border-radius:6px}
+.rd pre{background:var(--sf2);border-radius:12px;padding:12px 16px;margin:8px 0;border:1px solid var(--line)}
+.scene{width:100%;height:auto;border-radius:12px;margin-top:18px}
+.side h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:0 0 8px;font-weight:800}
+.side section{margin-bottom:22px}
+.side p{margin-bottom:6px}
+.clone{border:2px solid var(--fold);border-radius:16px;padding:14px;background:var(--sf)}
+.clone h3{color:var(--ink);text-transform:none;letter-spacing:0;font-size:15px}
+.url{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:5px 6px 5px 10px;margin:8px 0}
+.url code{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.url .btn{padding:2px 10px;font-size:12px}
+.hint{font-size:12.5px;color:var(--mute)}
+.lang{display:flex;height:8px;border-radius:9px;overflow:hidden;margin:6px 0}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.tag{display:flex;align-items:center;gap:8px;font-weight:700}
+.tag svg{width:16px;height:16px;color:var(--ok)}
+/* file view */
+.fv-h{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.bc{font-size:16px;font-weight:700}
+.bc a{color:var(--acc)}.bc span{color:var(--mute);margin:0 5px}
+.tools{display:flex;gap:8px;align-items:center;margin-left:auto}
+.stat{color:var(--mute);font-weight:600;font-size:13px}
+.code{display:flex;overflow-x:auto;padding:10px 0;background:var(--sf)}
+.ln{color:var(--c);text-align:right;padding:0 14px 0 18px;user-select:none;flex:none}
+.ln div,.cd div{height:20.6px}
+.cd{flex:1;min-width:max-content;padding-right:18px}
+.cd .hl,.ln .hl{background:var(--hl)}
+.ln .hl{color:var(--acc);font-weight:700}
+.k{color:var(--k)}.s{color:var(--s)}.f{color:var(--f)}.c{color:var(--c);font-style:italic}.nn{color:var(--n)}
+.cd div{white-space:pre;font:12.5px/20.6px ui-monospace,Menlo,monospace}
+.ln div{font:12.5px/20.6px ui-monospace,Menlo,monospace}
+/* commits */
+.day{font-weight:800;color:var(--mute);font-size:13px;margin:0 0 8px 4px;display:flex;align-items:center;gap:8px}
+.day svg{width:16px;height:16px}
+.cm{display:flex;align-items:center;gap:12px;padding:11px 16px;border-top:1px solid var(--line)}
+.cm:first-child{border-top:0}
+.cm .w{flex:1;min-width:0}
+.cm b{display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cm small{color:var(--mute);font-size:12.5px}
+.chip{font:700 11px Nunito;border-radius:999px;padding:1px 9px;background:var(--okbg);color:var(--ok)}
+.chip.x{background:var(--accbg);color:var(--acc)}
+/* diff */
+.dh h2{font-size:20px;letter-spacing:-.02em;font-weight:800;margin-bottom:6px;line-height:1.3}
+.dh p{color:var(--mute);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sum{display:flex;align-items:center;gap:12px;margin:14px 0;font-weight:700}
+.add{color:var(--ok)}.rm{color:var(--del)}
+.bars{display:inline-flex;gap:2px}.bars i{width:9px;height:9px;border-radius:2px;background:var(--ok)}.bars i.r{background:var(--del)}.bars i.z{background:var(--line)}
+.dl{display:grid;grid-template-columns:38px 38px 18px 1fr;min-width:max-content}
+.dl i{font:normal 11.5px/20.6px ui-monospace,Menlo,monospace;color:var(--c);text-align:right;padding-right:8px;user-select:none}
+.dl b{font:600 12.5px/20.6px ui-monospace,Menlo,monospace;text-align:center;color:var(--mute)}
+.dl code{white-space:pre;padding-right:16px;line-height:20.6px}
+.dl.a{background:var(--addbg)}.dl.a b{color:var(--ok)}
+.dl.r{background:var(--delbg)}.dl.r b{color:var(--del)}
+.dl.z{background:var(--sf2);color:var(--mute)}
+.dl.z code{color:var(--mute);font-style:italic}
+.dfile{overflow-x:auto;background:var(--sf);padding:4px 0}
+.st{display:flex;align-items:center;gap:8px;margin:4px 0 12px;font-size:13px}
+.st span{width:9px;height:9px;border-radius:50%;background:var(--fold)}
+.st .g{background:var(--ok)}
+/* mobile */
+.m .top{padding:10px 16px}.m .search,.m .top .hide{display:none}
+.m .rh{padding:16px 16px 0}.m .bd{padding:16px}.m .rd{padding:0 16px 22px}
+.m .home{grid-template-columns:1fr;gap:20px}
+.m .tr{grid-template-columns:22px 1fr 64px;padding:9px 12px}
+.m .tr .c{display:none}
+.m .crumb{font-size:18px;flex-wrap:wrap}
+.m .rd h1{font-size:23px}
+.m .ch{padding:9px 12px}
+.m .tools{margin-left:0}
+.m .meta{gap:10px;font-size:13px}
+.m .dh h2{font-size:17px}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="bun" viewBox="0 0 64 64"><ellipse cx="32" cy="55" rx="20" ry="4" fill="#0000001a"/><path d="M8 36c0-16 10-26 24-26s24 10 24 26c0 10-9 18-24 18S8 46 8 36z" fill="#f6d9b0"/><path d="M12 30c3-12 11-18 20-18-8 3-12 10-13 20z" fill="#fff3dc" opacity=".8"/><circle cx="22" cy="38" r="4" fill="#f4a191" opacity=".75"/><circle cx="42" cy="38" r="4" fill="#f4a191" opacity=".75"/><circle cx="25" cy="33" r="2.4" fill="#4a2f22"/><circle cx="39" cy="33" r="2.4" fill="#4a2f22"/><path d="M28 39c2 3 6 3 8 0" fill="none" stroke="#4a2f22" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="fold" viewBox="0 0 20 20"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4H8l2 2h6.5A1.5 1.5 0 0 1 18 7.5v7a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 14.5z" fill="currentColor"/></symbol>
+<symbol id="file" viewBox="0 0 20 20"><path d="M5 2.5h6l4 4v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1z M11 2.5v4h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+<symbol id="br" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="4.5" cy="3.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><circle cx="11.5" cy="5.5" r="1.7"/><path d="M4.5 5.2v5.6M11.5 7.2c0 3-7 1.5-7 3.6"/></g></symbol>
+<symbol id="tg" viewBox="0 0 16 16"><path d="M2 8.5V3a1 1 0 0 1 1-1h5.5l5.5 5.5-6 6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="5.5" cy="5.5" r="1.1" fill="currentColor"/></symbol>
+<symbol id="cp" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5"/></g></symbol>
+<symbol id="ch" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="cal" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="2.2"/><path d="M1 8h4.8M10.2 8H15" stroke-linecap="round"/></g></symbol>
+<symbol id="scene" viewBox="0 0 600 130"><rect width="600" height="130" fill="var(--sky)"/><circle cx="500" cy="38" r="20" fill="#f5b95a"/><path d="M0 92c80-40 160-34 250-8s190 20 350-22v68H0z" fill="var(--hill)"/><path d="M0 112c120-28 240-14 330 0s170 8 270-12v30H0z" fill="var(--hill2)"/><path d="M40 108c80-10 150 6 240-6" stroke="#d4592d" stroke-width="3" stroke-dasharray="1 9" stroke-linecap="round" fill="none"/><g fill="#d4592d"><circle cx="70" cy="106" r="5"/><circle cx="150" cy="106" r="5"/><circle cx="230" cy="105" r="5"/></g><path d="M390 96c30-14 60-6 90-22" stroke="#4f8a5b" stroke-width="3" stroke-dasharray="1 9" stroke-linecap="round" fill="none"/><circle cx="440" cy="88" r="5" fill="#4f8a5b"/><g transform="translate(298 60)"><use href="#bun" width="56" height="56"/></g><g fill="#fff" opacity=".85"><ellipse cx="90" cy="30" rx="26" ry="8"/><ellipse cx="110" cy="24" rx="18" ry="8"/><ellipse cx="330" cy="26" rx="22" ry="7"/></g><text x="358" y="80" font-family="Nunito,system-ui" font-weight="800" font-size="13" fill="#7a5b3f">hi there!</text></symbol>
+</defs></svg>
+<div class="board">
+
+<div class="lab">1 · Code home · light · 1440</div>
+<div class="frame w l">
+ <div class="top"><div class="logo"><svg width="30" height="30"><use href="#bun"/></svg>bunhub</div><div class="search"><span>Jump to a repo, file or person…</span><kbd>/</kbd></div><div class="sp"></div><span class="btn">+ New</span><span class="av top-av b">DM</span></div>
+ <div class="rh">
+  <div class="crumb"><span>acme</span><span>/</span>hello <i class="pill g">Public</i></div>
+  <p class="desc">A tiny greeter for the bunhub demo. Say hello like a person would.</p>
+  <nav class="tabs"><a class="on">Code</a><a>Issues<em>1</em></a><a>Pull requests<em>2</em></a><a>Settings</a></nav>
+ </div>
+ <div class="bd"><div class="home"><div>
+  <div class="bar">
+   <span class="btn"><svg><use href="#br"/></svg>main<svg><use href="#ch"/></svg></span>
+   <span class="meta"><span><b>3</b> branches</span><span><b>1</b> tag</span><span>press <kbd>b</kbd> to switch</span></span>
+   <span class="sp"></span><span class="btn p"><svg><use href="#cp"/></svg>Clone</span>
+  </div>
+  <div class="card">
+   <div class="ch"><span class="av">MO</span><b>Maya Okafor</b><span class="msg"><b>Add --shout flag</b> and a friendlier empty-name greeting</span><span class="hash">a3f9c21</span><span class="stat">2 hours ago</span><a class="btn" style="padding:1px 12px">14 commits</a></div>
+   <div class="tr"><svg class="fo"><use href="#fold"/></svg><a class="n">docs</a><span class="c">Add README quickstart</span><span class="t">5 days ago</span></div>
+   <div class="tr"><svg class="fo"><use href="#fold"/></svg><a class="n">src</a><span class="c">Add --shout flag and a friendlier empty-name greeting</span><span class="t">2 hours ago</span></div>
+   <div class="tr"><svg class="fo"><use href="#fold"/></svg><a class="n">test</a><span class="c">Cover greet() edge cases with bun test</span><span class="t">yesterday</span></div>
+   <div class="tr"><svg class="fi"><use href="#file"/></svg><a class="n">.gitignore</a><span class="c">Initial commit</span><span class="t">3 weeks ago</span></div>
+   <div class="tr"><svg class="fi"><use href="#file"/></svg><a class="n">LICENSE</a><span class="c">Initial commit</span><span class="t">3 weeks ago</span></div>
+   <div class="tr"><svg class="fi"><use href="#file"/></svg><a class="n">README.md</a><span class="c">Add README quickstart</span><span class="t">5 days ago</span></div>
+   <div class="tr"><svg class="fi"><use href="#file"/></svg><a class="n">package.json</a><span class="c">Bump to v0.2.0</span><span class="t">3 days ago</span></div>
+   <div class="tr"><svg class="fi"><use href="#file"/></svg><a class="n">tsconfig.json</a><span class="c">Switch build to bun build --compile</span><span class="t">last week</span></div>
+  </div>
+  <div class="card"><div class="ch"><svg width="16" height="16"><use href="#file"/></svg>README.md</div>
+   <div class="rd"><svg class="scene" viewBox="0 0 600 130"><use href="#scene"/></svg>
+    <h1>Hello, friend 👋</h1>
+    <p>hello is the smallest project we could think of that still has history, branches, a tag and a couple of open pull requests. Clone it, poke around, break it on a branch.</p>
+    <h2>Quickstart</h2>
+    <pre>bun install
+bun run src/greet.ts Maya   <span class="c"># Hello, Maya!</span></pre>
+    <p>Want it louder? Pass <code>--shout</code>. Found a bug? Open an issue, we're friendly.</p></div></div>
+ </div>
+ <aside class="side">
+  <section class="clone"><h3>Clone this repo</h3><div class="url"><code>http://127.0.0.1:3000/acme/hello.git</code><span class="btn"><svg><use href="#cp"/></svg>Copy</span></div><p class="hint">Private one day? Use a personal token as the password. Make one under Settings → Tokens.</p></section>
+  <section><h3>About</h3><p>Just a greeter, built with Bun. Zero dependencies, lots of manners.</p><p class="hint">MIT license · 2 contributors</p></section>
+  <section><h3>Latest tag</h3><div class="tag"><svg><use href="#tg"/></svg>v0.2.0 <span class="hint" style="font-weight:600">3 days ago</span></div></section>
+  <section><h3>Languages</h3><div class="lang"><i style="width:82%;background:#4b7fc4"></i><i style="width:12%;background:#f0b94d"></i><i style="width:6%;background:#d4592d"></i></div><p class="hint"><span class="dot" style="background:#4b7fc4"></span>TypeScript 82% &nbsp;<span class="dot" style="background:#f0b94d"></span>Markdown 12%</p></section>
+ </aside></div></div>
+</div>
+
+<div class="lab">2 · File view · dark · 1440</div>
+<div class="frame w d">
+ <div class="top"><div class="logo"><svg width="30" height="30"><use href="#bun"/></svg>bunhub</div><div class="search"><span>Jump to a repo, file or person…</span><kbd>/</kbd></div><div class="sp"></div><span class="btn">+ New</span><span class="av top-av b">DM</span></div>
+ <div class="rh"><div class="crumb"><span>acme</span><span>/</span>hello <i class="pill g">Public</i></div><p class="desc">A tiny greeter for the bunhub demo. Say hello like a person would.</p>
+  <nav class="tabs"><a class="on">Code</a><a>Issues<em>1</em></a><a>Pull requests<em>2</em></a><a>Settings</a></nav></div>
+ <div class="bd">
+  <div class="fv-h"><span class="btn"><svg><use href="#br"/></svg>main<svg><use href="#ch"/></svg></span><div class="bc"><a>hello</a><span>/</span><a>src</a><span>/</span>greet.ts</div>
+   <div class="tools"><span class="stat">17 lines · 512 B</span><span class="btn">Raw</span><span class="btn">History</span><span class="btn p"><svg><use href="#cp"/></svg>Copy</span></div></div>
+  <div class="card">
+   <div class="ch"><span class="av">MO</span><b>Maya Okafor</b><span class="msg"><b>Add --shout flag</b> and a friendlier empty-name greeting</span><span class="hash">a3f9c21</span><span class="stat">2 hours ago</span></div>
+   <div class="code"><div class="ln"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>10</div><div>11</div><div class="hl">12</div><div>13</div><div>14</div><div>15</div><div>16</div><div>17</div></div>
+<div class="cd"><div><span class="k">import</span> { pickEmoji } <span class="k">from</span> <span class="s">"./emoji"</span>;</div><div> </div><div><span class="k">export interface</span> <span class="f">GreetOptions</span> {</div><div>  name?: <span class="f">string</span>;</div><div>  shout?: <span class="f">boolean</span>;</div><div>}</div><div> </div><div><span class="c">/** Say hello like a person would. */</span></div><div><span class="k">export function</span> <span class="f">greet</span>(opts: <span class="f">GreetOptions</span> = {}): <span class="f">string</span> {</div><div>  <span class="k">const</span> name = opts.name?.<span class="f">trim</span>() || <span class="s">"friend"</span>;</div><div>  <span class="k">const</span> line = <span class="s">`Hello, ${name}! ${<span class="f">pickEmoji</span>()}`</span>;</div><div class="hl">  <span class="k">return</span> opts.shout ? line.<span class="f">toUpperCase</span>() : line;</div><div>}</div><div> </div><div><span class="k">if</span> (<span class="k">import</span>.meta.main) {</div><div>  console.<span class="f">log</span>(<span class="f">greet</span>({ name: Bun.argv[<span class="nn">2</span>] }));</div><div>}</div></div></div>
+  </div>
+  <p class="hint" style="margin-top:12px">Tip: click a line number to link straight to it. Highlighting loads lazily, so big files stay snappy.</p>
+ </div>
+</div>
+
+<div class="lab">3 · Commits list (light) and commit diff (dark) · 676 each</div>
+<div class="row">
+<div class="frame h l"><div class="bd">
+ <div class="bar"><span class="btn"><svg><use href="#br"/></svg>main<svg><use href="#ch"/></svg></span><span class="meta"><b>14</b> commits on main</span></div>
+ <div class="day"><svg><use href="#cal"/></svg>Commits on Sep 18, 2026</div>
+ <div class="card">
+  <div class="cm"><span class="av">MO</span><div class="w"><b>Add --shout flag and a friendlier empty-name greeting</b><small>Maya Okafor · 2 hours ago</small></div><span class="hash">a3f9c21</span></div>
+  <div class="cm"><span class="av c">TR</span><div class="w"><b>Cover greet() edge cases with bun test</b><small>Tomás Rey · yesterday</small></div><span class="hash">7be40d8</span></div>
+ </div>
+ <div class="day" style="margin-top:18px"><svg><use href="#cal"/></svg>Commits on Sep 15, 2026</div>
+ <div class="card">
+  <div class="cm"><span class="av b">DM</span><div class="w"><b>Bump to v0.2.0</b><small>demo · 3 days ago</small></div><span class="chip">v0.2.0</span><span class="hash">c41d6e0</span></div>
+  <div class="cm"><span class="av c">TR</span><div class="w"><b>Add README quickstart</b><small>Tomás Rey · 5 days ago</small></div><span class="hash">19ab8f3</span></div>
+  <div class="cm"><span class="av">MO</span><div class="w"><b>Switch build to bun build --compile</b><small>Maya Okafor · last week</small></div><span class="hash">e02c7a5</span></div>
+ </div>
+ <p class="hint" style="margin-top:14px">That's the last page. Nine older commits are tucked away behind “Older”.</p>
+</div></div>
+
+<div class="frame h d"><div class="bd">
+ <div class="dh"><h2>Add --shout flag and a friendlier empty-name greeting</h2>
+  <p><span class="av">MO</span><b style="color:var(--ink)">Maya Okafor</b> committed 2 hours ago · <span class="hash">a3f9c21</span> parent <span class="hash">7be40d8</span></p></div>
+ <div class="sum"><span>2 files changed</span><span class="add">+9</span><span class="rm">−3</span><span class="bars"><i></i><i></i><i></i><i class="r"></i><i class="z"></i></span></div>
+ <div class="st"><span class="g"></span>src/greet.ts <span class="add">+7</span> <span class="rm">−2</span></div>
+ <div class="card"><div class="ch"><svg width="16" height="16"><use href="#file"/></svg>src/greet.ts</div><div class="dfile">
+  <div class="dl z"><i></i><i></i><b></b><code>@@ -7,6 +8,9 @@ export function greet</code></div>
+  <div class="dl"><i>8</i><i>8</i><b></b><code>export function greet(opts: GreetOptions = {}) {</code></div>
+  <div class="dl r"><i>9</i><i></i><b>−</b><code>  const name = opts.name || "world";</code></div>
+  <div class="dl a"><i></i><i>9</i><b>+</b><code>  const name = opts.name?.trim() || "friend";</code></div>
+  <div class="dl a"><i></i><i>10</i><b>+</b><code>  const line = `Hello, ${name}! ${pickEmoji()}`;</code></div>
+  <div class="dl r"><i>10</i><i></i><b>−</b><code>  return `Hello, ${name}!`;</code></div>
+  <div class="dl a"><i></i><i>11</i><b>+</b><code>  return opts.shout ? line.toUpperCase() : line;</code></div>
+  <div class="dl"><i>11</i><i>12</i><b></b><code>}</code></div>
+ </div></div>
+ <div class="st" style="margin-top:14px"><span class="g"></span>test/greet.test.ts <span class="add">+2</span> <span class="rm">−1</span> <span class="hint">· collapsed, it looked fine</span></div>
+</div></div>
+</div>
+
+<div class="lab">4 · Phone · 390 · light home with clone open · dark file · light diff</div>
+<div class="row">
+<div class="frame m l">
+ <div class="top"><div class="logo"><svg width="26" height="26"><use href="#bun"/></svg>bunhub</div><div class="sp"></div><span class="av b">DM</span></div>
+ <div class="rh"><div class="crumb"><span>acme</span><span>/</span>hello <i class="pill g">Public</i></div><p class="desc">A tiny greeter for the bunhub demo.</p>
+  <nav class="tabs"><a class="on">Code</a><a>Issues<em>1</em></a><a>PRs<em>2</em></a><a>Settings</a></nav></div>
+ <div class="bd">
+  <div class="bar"><span class="btn"><svg><use href="#br"/></svg>main<svg><use href="#ch"/></svg></span><span class="meta"><span><b>3</b> branches</span><span><b>1</b> tag</span></span></div>
+  <section class="clone" style="margin-bottom:18px"><h3>Clone this repo</h3><div class="url"><code>http://127.0.0.1:3000/acme/hello.git</code><span class="btn"><svg><use href="#cp"/></svg></span></div><p class="hint">Use a personal token as the password.</p></section>
+  <div class="card"><div class="ch"><span class="av">MO</span><span class="msg"><b>Add --shout flag</b></span><span class="hash">a3f9c21</span></div>
+   <div class="tr"><svg class="fo"><use href="#fold"/></svg><a class="n">docs</a><span class="t">5 days ago</span></div>
+   <div class="tr"><svg class="fo"><use href="#fold"/></svg><a class="n">src</a><span class="t">2 hours ago</span></div>
+   <div class="tr"><svg class="fo"><use href="#fold"/></svg><a class="n">test</a><span class="t">yesterday</span></div>
+   <div class="tr"><svg class="fi"><use href="#file"/></svg><a class="n">README.md</a><span class="t">5 days ago</span></div>
+   <div class="tr"><svg class="fi"><use href="#file"/></svg><a class="n">package.json</a><span class="t">3 days ago</span></div></div>
+  <div class="card"><div class="rd" style="padding-bottom:18px"><svg class="scene" viewBox="0 0 600 130"><use href="#scene"/></svg><h1>Hello, friend 👋</h1><p>The smallest project with real history, branches and open PRs.</p></div></div>
+ </div>
+</div>
+
+<div class="frame m d">
+ <div class="top"><div class="logo"><svg width="26" height="26"><use href="#bun"/></svg>bunhub</div><div class="sp"></div><span class="av b">DM</span></div>
+ <div class="rh"><div class="crumb"><span>acme</span><span>/</span>hello</div>
+  <nav class="tabs" style="margin-top:8px"><a class="on">Code</a><a>Issues<em>1</em></a><a>PRs<em>2</em></a><a>Settings</a></nav></div>
+ <div class="bd">
+  <div class="fv-h"><span class="btn"><svg><use href="#br"/></svg>main<svg><use href="#ch"/></svg></span><span class="stat">src / greet.ts</span></div>
+  <div class="fv-h"><span class="stat">17 lines · 512 B</span><span class="tools"><span class="btn">Raw</span><span class="btn p"><svg><use href="#cp"/></svg>Copy</span></span></div>
+  <div class="card"><div class="code" style="padding:8px 0">
+   <div class="ln"><div>9</div><div>10</div><div>11</div><div class="hl">12</div><div>13</div><div>14</div><div>15</div><div>16</div><div>17</div></div>
+   <div class="cd"><div><span class="k">export function</span> <span class="f">greet</span>(opts) {</div><div>  <span class="k">const</span> name = opts.name?.<span class="f">trim</span>() || <span class="s">"friend"</span>;</div><div>  <span class="k">const</span> line = <span class="s">`Hello, ${name}!`</span>;</div><div class="hl">  <span class="k">return</span> opts.shout ? line.<span class="f">toUpperCase</span>() : line;</div><div>}</div><div> </div><div><span class="k">if</span> (<span class="k">import</span>.meta.main) {</div><div>  console.<span class="f">log</span>(<span class="f">greet</span>({ name: Bun.argv[<span class="nn">2</span>] }));</div><div>}</div></div></div></div>
+  <p class="hint" style="margin-top:12px">Scroll sideways for long lines. Line 12 is highlighted because the link ends in #L12.</p>
+ </div>
+</div>
+
+<div class="frame m l">
+ <div class="top"><div class="logo"><svg width="26" height="26"><use href="#bun"/></svg>bunhub</div><div class="sp"></div><span class="av b">DM</span></div>
+ <div class="bd">
+  <div class="dh"><h2>Add --shout flag and a friendlier empty-name greeting</h2><p><span class="av">MO</span><b style="color:var(--ink)">Maya</b> · 2 hours ago · <span class="hash">a3f9c21</span></p></div>
+  <div class="sum"><span>2 files</span><span class="add">+9</span><span class="rm">−3</span></div>
+  <div class="card"><div class="ch"><svg width="16" height="16"><use href="#file"/></svg>src/greet.ts</div><div class="dfile">
+   <div class="dl z"><i></i><i></i><b></b><code>@@ -7,6 +8,9 @@</code></div>
+   <div class="dl r"><i>9</i><i></i><b>−</b><code>  const name = opts.name || "world";</code></div>
+   <div class="dl a"><i></i><i>9</i><b>+</b><code>  const name = opts.name?.trim() || "friend";</code></div>
+   <div class="dl a"><i></i><i>10</i><b>+</b><code>  const line = `Hello, ${name}!`;</code></div>
+   <div class="dl r"><i>10</i><i></i><b>−</b><code>  return `Hello, ${name}!`;</code></div>
+   <div class="dl a"><i></i><i>11</i><b>+</b><code>  return opts.shout ? line.toUpperCase() : line;</code></div>
+  </div></div>
+  <p class="hint" style="margin-top:12px">Green for what arrived, rose for what left. Easy on the eyes at 2 a.m.</p>
+ </div>
+</div>
+</div>
+</div></body></html>

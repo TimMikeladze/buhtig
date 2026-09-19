@@ -1,0 +1,1607 @@
+{
+  "attempt": 1,
+  "brief": "A web UI for bunhub (v0.2), shipped inside the same Bun binary. bunhub v0.1 already exists in this repository: self-hostable git hosting for teams, one Bun binary, Hono JSON API at /api/v1 plus git smart HTTP (repos, orgs, teams, issues, pull requests, reviews, branch protection, webhooks), specified by docs/spec.md and documented in README.md. It has no UI. Audience: small teams who self-host bunhub and want GitHub's everyday screens without GitHub.\n\nThe UI contract is docs/ui-spec.md (committed). Read it, docs/spec.md and README.md before planning or working. In short:\n1. Vite + React 19 + TypeScript in web/, shadcn/ui on Tailwind v4, TanStack Router and Query, one typed API client. Light and dark mode.\n2. The Hono server serves the built UI (hashed /assets, SPA fallback that never shadows /api, /internal, /healthz or git paths, CSP and nosniff headers), and `bun run build` embeds web/dist into dist/bunhub so the binary still runs alone.\n3. Browser auth added to the server: session cookie login/logout (hashed, HttpOnly, SameSite=Lax), CSRF by Origin check on cookie-authenticated writes, login throttle, reserved user/org names, GET /admin/users.\n4. Untrusted content is safe on the session's origin: the raw endpoint never serves HTML or SVG, markdown has raw HTML off, lazy syntax highlighting.\n5. Screens (URL scheme fixed in docs/ui-spec.md): sign in; dashboard; new repo and new org; tokens; admin users; user and org pages with people and teams; team page; org settings; code browser (tree, file, README, branch/tag switcher, clone URL); commits and commit diff; branches and tags; compare and open PR; issues list/new/detail with comments, labels, assignees; pull request list/conversation/commits/files with reviews, mergeability and merge (merge or squash); labels; repo settings (general, access, branch protections, webhooks with deliveries and redeliver).\n6. `bunhub demo` seeds a temp data dir (org acme, public repo acme/hello with history, branches, a tag, an issue, PRs, protection, a webhook) and serves it on 127.0.0.1, signing page loads in as `demo`. `bun run demo` runs it from the compiled binary on $PORT; the smoke and visual checks use it.\n\nDone means: `bun run typecheck` (server and web), `bun test`, `bun run build` and `bun run e2e` pass (e2e keeps every v0.1 step and adds the UI and session checks in docs/ui-spec.md); every screen in the route table loads from `bun run demo` with no console errors and matches the chosen design system; the README gains a Web UI section (screens, demo mode, dev loop, sessions and CSRF) and its API table lists the new endpoints; docs/spec.md's 'Not in v0.1' no longer claims there's no UI. Every route in docs/ui-spec.md must be named in exactly one task's acceptance list.\n\nThis round designs one screen of the app: Design: pull request conversation and files. Set the visual direction for the pull request and issue screens: list with open/closed filters, conversation timeline with comments, reviews and state badges, the sidebar (labels, assignees, reviewers), mergeability and merge box (merge or squash, protection status), and the files-changed diff with review submission. Issue screens reuse this language. Cover light and dark, 1440x900 and 390px wide, and follow .ship/design.md.",
+  "candidates": [
+    {
+      "copy": {
+        "broken": [],
+        "reason": "",
+        "trace": "assign passes\n  route clause 2, copy-critic.rkt:36\n    else\n  answered by jev-1.13.0  request req_01a0b872b03a7de7a0a10d18a854b86b",
+        "verdict": "passes"
+      },
+      "cost_usd": 0.175586,
+      "critic": {
+        "description": "An editorial design with a serif reading column on a warm cream background, small colored status dots and a sidebar as a margin note, with a mostly presentational board.",
+        "p": 0.2,
+        "rank": 3,
+        "why": "It is distinctive and calm, but the serif, drop caps and magazine styling stray from the dense, Linear/Sourcehut/GitHub-familiar direction they asked for."
+      },
+      "html": "candidates/c1.html",
+      "id": "c1",
+      "metrics": {
+        "backgrounds": [
+          {
+            "n": 22,
+            "value": "rgb(244, 241, 234)"
+          },
+          {
+            "n": 18,
+            "value": "rgb(255, 255, 255)"
+          },
+          {
+            "n": 12,
+            "value": "rgb(28, 27, 24)"
+          },
+          {
+            "n": 11,
+            "value": "rgb(34, 33, 29)"
+          },
+          {
+            "n": 8,
+            "value": "rgb(196, 80, 27)"
+          },
+          {
+            "n": 8,
+            "value": "rgb(20, 41, 28)"
+          },
+          {
+            "n": 7,
+            "value": "rgb(31, 122, 77)"
+          },
+          {
+            "n": 7,
+            "value": "rgb(47, 125, 109)"
+          },
+          {
+            "n": 7,
+            "value": "rgb(29, 66, 41)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(106, 73, 184)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(165, 119, 42)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(21, 20, 18)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(251, 250, 246)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(48, 26, 24)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(77, 38, 33)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(179, 55, 47)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(227, 243, 233)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(251, 234, 223)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(27, 26, 23)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(23, 51, 36)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(236, 232, 223)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(95, 198, 139)"
+          }
+        ],
+        "colors": [
+          {
+            "n": 80,
+            "value": "rgb(109, 106, 98)"
+          },
+          {
+            "n": 64,
+            "value": "rgb(27, 26, 23)"
+          },
+          {
+            "n": 60,
+            "value": "rgb(154, 149, 138)"
+          },
+          {
+            "n": 56,
+            "value": "rgb(236, 232, 223)"
+          },
+          {
+            "n": 27,
+            "value": "rgb(255, 255, 255)"
+          },
+          {
+            "n": 11,
+            "value": "rgb(74, 71, 63)"
+          },
+          {
+            "n": 7,
+            "value": "rgb(95, 198, 139)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(31, 122, 77)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(119, 115, 106)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(240, 119, 109)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(196, 80, 27)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(21, 20, 18)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(179, 55, 47)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(240, 138, 75)"
+          }
+        ],
+        "consoleErrors": [],
+        "counts": {},
+        "density": 8.94,
+        "duplicateIcons": [
+          [
+            "2 of 2 required approvals",
+            "No outstanding change requests",
+            "No conflicts with main"
+          ]
+        ],
+        "fontSizes": [
+          {
+            "n": 77,
+            "value": "13px"
+          },
+          {
+            "n": 60,
+            "value": "12px"
+          },
+          {
+            "n": 42,
+            "value": "12.5px"
+          },
+          {
+            "n": 36,
+            "value": "11px"
+          },
+          {
+            "n": 31,
+            "value": "10px"
+          },
+          {
+            "n": 21,
+            "value": "13.5px"
+          },
+          {
+            "n": 10,
+            "value": "16px"
+          },
+          {
+            "n": 9,
+            "value": "17px"
+          },
+          {
+            "n": 7,
+            "value": "14px"
+          },
+          {
+            "n": 5,
+            "value": "11.5px"
+          },
+          {
+            "n": 5,
+            "value": "18px"
+          },
+          {
+            "n": 4,
+            "value": "9px"
+          },
+          {
+            "n": 3,
+            "value": "15px"
+          },
+          {
+            "n": 2,
+            "value": "44px"
+          },
+          {
+            "n": 2,
+            "value": "28px"
+          },
+          {
+            "n": 2,
+            "value": "38px"
+          },
+          {
+            "n": 1,
+            "value": "56px"
+          },
+          {
+            "n": 1,
+            "value": "22px"
+          },
+          {
+            "n": 1,
+            "value": "32px"
+          },
+          {
+            "n": 1,
+            "value": "8px"
+          },
+          {
+            "n": 1,
+            "value": "20px"
+          },
+          {
+            "n": 1,
+            "value": "34px"
+          },
+          {
+            "n": 1,
+            "value": "19px"
+          },
+          {
+            "n": 1,
+            "value": "24px"
+          }
+        ],
+        "fonts": [
+          {
+            "n": 202,
+            "value": "Inter"
+          },
+          {
+            "n": 77,
+            "value": "JetBrains Mono"
+          },
+          {
+            "n": 45,
+            "value": "Fraunces"
+          }
+        ],
+        "headings": [
+          {
+            "level": 1,
+            "text": "Read a change like a feature story."
+          },
+          {
+            "level": 1,
+            "text": "Refuse to merge when required reviews are missing #42"
+          },
+          {
+            "level": 3,
+            "text": "Ready to merge"
+          },
+          {
+            "level": 2,
+            "text": "Four files, one idea"
+          },
+          {
+            "level": 3,
+            "text": "Finish your review"
+          },
+          {
+            "level": 2,
+            "text": "Pull requests"
+          },
+          {
+            "level": 1,
+            "text": "Refuse to merge when required reviews are missing #42"
+          },
+          {
+            "level": 3,
+            "text": "Ready to merge"
+          },
+          {
+            "level": 1,
+            "text": "Merge ignores required approvals #37"
+          },
+          {
+            "level": 3,
+            "text": "Finish your review"
+          }
+        ],
+        "images": 0,
+        "lowContrast": [
+          {
+            "needed": 4.5,
+            "ratio": 3.79,
+            "text": "01 · Pull request conversation · light · 1440"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.98,
+            "text": "Squash and merge"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.98,
+            "text": "DE"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.98,
+            "text": "TB"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.79,
+            "text": "02 · Files changed with review submission · dark · 1440"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.36,
+            "text": "20"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.78,
+            "text": "20"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.78,
+            "text": "21"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.78,
+            "text": "22"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.78,
+            "text": "24"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.78,
+            "text": "25"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.78,
+            "text": "26"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.36,
+            "text": "42"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.78,
+            "text": "42"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.79,
+            "text": "03 · List with filters (light) · mobile conversation (390, l"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.98,
+            "text": "TB"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.98,
+            "text": "Squash"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.79,
+            "text": "04 · Issue detail (dark) · mobile files (390, dark)"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.98,
+            "text": "TB"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.98,
+            "text": "TB"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.36,
+            "text": "42"
+          }
+        ],
+        "lowContrastCount": 21,
+        "pageHeight": 4704,
+        "styles": [],
+        "text": "BUNHUB V0.2 · DESIGN REVIEW · PULL REQUESTS & ISSUES\n\nRead a change like a feature story.\n\nThe conversation is a single reading column set in a serif, ruled by one hairline. Status is a small coloured dot, never a banner. The merge box closes the article. The sidebar is a margin note. Issues use exactly the same frame, minus the merge box and files tab.\n\nOpen · approved · passing\nMerged\nClosed · changes requested\nAccent · focus · pending review\nFraunces\n titles & prose\nInter\n chrome ·\nJetBrains Mono\n code\n\n01 · PULL REQUEST CONVERSATION · LIGHT · 1440\n\nbunhub\nacme / hello\nSearch /\nDK\nCode\nIssues 3\nPull requests 2\nLabels\nSettings\nRefuse to merge when required reviews are missing #42\nOpen\nMO\nmika wants to merge 3 commits into main from feat/protection-checks\n· opened 2 days ago\nConversation 7\nCommits 3\nFiles changed 4\nMO\nmika\ncommented · 2 days ago\nAuthor\n\nBranch protection has existed in the API since v0.1, but the merge endpoint only checked the flag, never the count. A repo that asked for two approvals could still be merged with none.\n\nThis change moves the decision into one function, evaluateProtection(), that both the merge route and the UI’s mergeability panel call.\n\nCounts only the latest review per person\nDismisses approvals when new commits land\nReturns a reason per failed rule, so the UI can say why\n●\nmika pushed 3 commits\na41c9e2\nExtract evaluateProtection from merge route\n7be03d1\nCount latest review per reviewer only\ne19f5a8\nAdd protection tests for stale approvals\nDK\ndani\nreviewed · yesterday\n● Changes requested\n\nDirection is right. One question on stale approvals: do we dismiss on force-push too?\n\nsrc/git/protection.ts · line 31\nCompare against the head SHA at review time, not the branch name.\n◆\nravi added security api · 22 hours ago\nMO\nmika\ncommented · 20 hours ago\n\nGood catch, both force-push and new commits now dismiss. Covered in e19f5a8.\n\nDK\ndani\nreviewed · 3 hours ago\n● Approved\n\nShip it. The failure reasons read well in the panel.\n\nRV\nravi\nreviewed · 1 hour ago\n● Approved\n\nApproved. Please squash; the history is noisy.\n\n✓\nReady to merge\n\nAll rules on main are satisfied. Merging will create one commit.\n\n2 of 2 required approvals\ndani, ravi\nNo outstanding change requests\ndismissed on new commits\nNo conflicts with main\nfast-forwardable\nProtection rule\nmain\nAdmins can bypass: off\nMerge commit\nSquash and merge\nSquash and merge 3 commits\nCommit as demo\nDE\nLeave a comment…\nMarkdown supported · raw HTML is stripped\nClose pull request\nComment\nREVIEWERS\n⚙\nDK\ndani\n● Approved\nRV\nravi\n● Approved\nTB\ntomas\n○ Requested\nASSIGNEES\n⚙\nMO\nmika\nLABELS\n⚙\nsecurity\napi\nneeds-docs\nLINKED ISSUE\nMerge ignores required approvals #37\nKEYBOARD\n\nc comment · f files · m merge · j/k next event\n\n02 · FILES CHANGED WITH REVIEW SUBMISSION · DARK · 1440\n\nbunhub\nacme / hello / pull / 42\nOpen\nDK\nConversation 7\nCommits 3\nFiles changed 4\nFour files, one idea\n+86 −12\nViewed 1 of 4 · Unified | Split\nCHANGED\nsrc/git/protection.ts\n+58\nsrc/routes/merge.ts\n+9\ntest/protection.test.ts\n+19\ndocs/spec.md\n−3\nKEYS\n\nj k next file · v viewed\nr start review\n\nsrc/git/protection.ts\n+58 −4\n@@ -18,9 +18,24 @@ export function evaluateProtection\n18\n18\n  const rule = await rules.match(repo, base);\n19\n19\n  if (!rule) return { ok: true, reasons: [] };\n20\n-  const approvals = reviews.filter(r => r.state === \"approved\");\n20\n+  const latest = latestPerReviewer(reviews, pr.headSha);\n21\n+  const approvals = latest.filter(r => r.state === \"approved\");\n22\n+  const blocking  = latest.filter(r => r.state === \"changes\");\nDK\ndani\n· pending\nDraft\nNice. Should headSha also cover the rebase case?\n23\n23\n  const reasons: string[] = [];\n24\n+  if (approvals.length < rule.requiredApprovals)\n25\n+    reasons.push(`${approvals.length} of ${rule.requiredApprovals} approvals`);\n26\n+  if (blocking.length) reasons.push(\"changes requested\");\n24\n27\n  return { ok: reasons.length === 0, reasons };\nsrc/routes/merge.ts\n+9 −8\n@@ -41,6 +41,7 @@ app.post(\"/:number/merge\")\n41\n41\n  const check = evaluateProtection(pr, reviews);\n42\n-  if (rule?.enabled) return c.json({ merged: true });\n42\n+  if (!check.ok) return c.json({ error: \"blocked\", ...check }, 409);\nFinish your review\n\n1 pending comment on 1 file\n\nSummary for the author…\nComment\nGeneral feedback, no verdict\nApprove\nCounts toward 2 required\nRequest changes\nBlocks merge until dismissed\nSubmit review\nDiscard\n\n03 · LIST WITH FILTERS (LIGHT) · MOBILE CONVERSATION (390, LIGHT)\n\nPull requests\nNew pull request\n2 Open\n14 Closed\nMine\nReview requested\nLabel ▾   Sort: newest ▾\nRefuse to merge when required reviews are missing\nsecurity\n\n#42 · mika opened 2 days ago · into main · Approved by dani, ravi\n\n◔ 7\nMO\nWebhook redelivery button on the deliveries table\napi\n\n#41 · ravi opened 4 days ago · into main · Review required\n\n◔ 2\nRV\nSquash merge keeps the PR title as subject\n\n#39 · merged 6 days ago by dani\n\n◔ 4\nDK\nTry streaming pack files through Bun.spawn\n\n#35 · closed last week by tomas, not merged\n\n◔ 9\nTB\nbunhub\nacme / hello ☰\nConversation\nCommits\nFiles\nOpen\nRefuse to merge when required reviews are missing #42\n\nmika · feat/protection-checks → main\n\nBranch protection has existed since v0.1, but the merge endpoint only checked the flag, never the count.\n\nReady to merge\n\nAll rules on main are satisfied.\n\n✓ 2 of 2 approvals\ndani, ravi\n✓ No conflicts\nMerge\nSquash\nSquash and merge\n\n04 · ISSUE DETAIL (DARK) · MOBILE FILES (390, DARK)\n\nMerge ignores required approvals #37\nOpen\nTB\ntomas opened this 5 days ago · 3 comments\nTB\ntomas\ncommented\nAuthor\n\nWith a rule requiring two approvals on main, POST /merge still returned 200 with zero reviews. Reproduced on the demo repo.\n\nMO\nmika\ncommented\n\nConfirmed. Fix is in #42.\n\n↗\nmika linked pull request #42 · 2 days ago\nASSIGNEES\nMO\nmika\nLABELS\nbug\nsecurity\nLINKED\nPR #42 · open\nbunhub\n#42 · Files ☰\nFour files, one idea\n\n+86 −12\n\nsrc/routes/merge.ts\n41\n  const check = evaluate…\n42\n-  if (rule?.enabled) return\n42\n+  if (!check.ok) return 409\ndani\n· pending\nShould this include the reasons array?\nFinish your review\nApprove\nRequest changes\nSubmit review",
+        "textLength": 6054,
+        "title": "bunhub · Pull request conversation and files",
+        "width": 1440
+      },
+      "recipe": {
+        "option": "editorial",
+        "strategy": "lens",
+        "text": "a magazine feature: a strong typographic hierarchy, generous whitespace, long-form rhythm"
+      },
+      "shot": "shots/c1.png",
+      "status": "eligible",
+      "summary": "A magazine-feature take on pull requests: serif headlines and a standfirst-style description, a hairline-ruled reading column with calm status dots, and a merge box and review panel that read like sidebars in an editorial layout, shown in light and dark at desktop and 390px.",
+      "title": "Longform Review Desk",
+      "violations": []
+    },
+    {
+      "copy": {
+        "broken": [],
+        "reason": "",
+        "trace": "assign passes\n  route clause 2, copy-critic.rkt:36\n    else\n  answered by jev-1.13.0  request req_01a0b872b10b7d3dbd265e30e2ba01ab",
+        "verdict": "passes"
+      },
+      "cost_usd": 0.188764,
+      "critic": {
+        "description": "A 'quiet ledger' design in a clean sans-serif with an indigo accent: GitHub-familiar tabs, a tinted timeline, a checklist merge box, a dense list table with state dots, and keyboard hints.",
+        "p": 0.55,
+        "rank": 1,
+        "why": "It closely matches the references (GitHub vocabulary, Linear dots, dense and calm) and is polished and legible across light, dark and mobile."
+      },
+      "html": "candidates/c2.html",
+      "id": "c2",
+      "metrics": {
+        "backgrounds": [
+          {
+            "n": 36,
+            "value": "rgb(255, 255, 255)"
+          },
+          {
+            "n": 31,
+            "value": "rgb(239, 239, 242)"
+          },
+          {
+            "n": 20,
+            "value": "rgb(16, 17, 20)"
+          },
+          {
+            "n": 19,
+            "value": "rgb(21, 22, 26)"
+          },
+          {
+            "n": 18,
+            "value": "rgb(42, 154, 72)"
+          },
+          {
+            "n": 15,
+            "value": "rgb(247, 247, 248)"
+          },
+          {
+            "n": 12,
+            "value": "rgb(23, 48, 33)"
+          },
+          {
+            "n": 11,
+            "value": "rgb(94, 106, 210)"
+          },
+          {
+            "n": 10,
+            "value": "rgb(18, 36, 26)"
+          },
+          {
+            "n": 9,
+            "value": "rgb(35, 38, 77)"
+          },
+          {
+            "n": 8,
+            "value": "rgb(29, 31, 36)"
+          },
+          {
+            "n": 7,
+            "value": "rgb(194, 86, 155)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(230, 245, 234)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(176, 115, 15)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(139, 147, 240)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(58, 30, 37)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(107, 111, 120)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(41, 22, 25)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(201, 130, 43)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(46, 156, 143)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(236, 238, 251)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(76, 194, 107)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(130, 80, 223)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(169, 138, 240)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(224, 170, 77)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(209, 54, 75)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(251, 243, 224)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(21, 40, 28)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(139, 143, 152)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(36, 30, 59)"
+          }
+        ],
+        "colors": [
+          {
+            "n": 133,
+            "value": "rgb(107, 111, 120)"
+          },
+          {
+            "n": 93,
+            "value": "rgb(28, 29, 33)"
+          },
+          {
+            "n": 78,
+            "value": "rgb(139, 143, 152)"
+          },
+          {
+            "n": 52,
+            "value": "rgb(230, 231, 234)"
+          },
+          {
+            "n": 25,
+            "value": "rgb(255, 255, 255)"
+          },
+          {
+            "n": 13,
+            "value": "rgb(169, 138, 240)"
+          },
+          {
+            "n": 10,
+            "value": "rgb(42, 154, 72)"
+          },
+          {
+            "n": 10,
+            "value": "rgb(76, 194, 107)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(139, 147, 240)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(91, 94, 102)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(240, 106, 125)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(13, 14, 24)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(94, 106, 210)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(209, 54, 75)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(176, 115, 15)"
+          }
+        ],
+        "consoleErrors": [],
+        "counts": {},
+        "density": 10.42,
+        "duplicateIcons": [],
+        "fontSizes": [
+          {
+            "n": 106,
+            "value": "13px"
+          },
+          {
+            "n": 88,
+            "value": "11px"
+          },
+          {
+            "n": 80,
+            "value": "12.5px"
+          },
+          {
+            "n": 66,
+            "value": "12px"
+          },
+          {
+            "n": 55,
+            "value": "11.5px"
+          },
+          {
+            "n": 18,
+            "value": "10px"
+          },
+          {
+            "n": 16,
+            "value": "10.5px"
+          },
+          {
+            "n": 4,
+            "value": "20px"
+          },
+          {
+            "n": 3,
+            "value": "17px"
+          }
+        ],
+        "fonts": [
+          {
+            "n": 313,
+            "value": "Inter"
+          },
+          {
+            "n": 123,
+            "value": "ui-monospace"
+          }
+        ],
+        "headings": [
+          {
+            "level": 1,
+            "text": "Add --greeting flag with locale fallback #12"
+          },
+          {
+            "level": 1,
+            "text": "Add --greeting flag with locale fallback #12"
+          },
+          {
+            "level": 1,
+            "text": "Greeting ignores LANG #4"
+          }
+        ],
+        "images": 0,
+        "lowContrast": [
+          {
+            "needed": 4.5,
+            "ratio": 4.39,
+            "text": "1"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.39,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.2,
+            "text": "Open"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.39,
+            "text": "6"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.39,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.39,
+            "text": "4"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.61,
+            "text": "+72"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.12,
+            "text": "M"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.35,
+            "text": "J"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.13,
+            "text": "P"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.46,
+            "text": "approved these changes · 20m ago"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.2,
+            "text": "Ready to merge"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.46,
+            "text": "branch protection on  satisfied"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.46,
+            "text": "main"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.61,
+            "text": "✓"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.61,
+            "text": "✓"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.61,
+            "text": "✓"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.96,
+            "text": "●"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.07,
+            "text": "Merge commit"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.61,
+            "text": "Merge pull request"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.13,
+            "text": "P"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.35,
+            "text": "J"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.12,
+            "text": "M"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.12,
+            "text": "M"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.35,
+            "text": "J"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.13,
+            "text": "P"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.79,
+            "text": "b"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.45,
+            "text": "+34 −11"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.38,
+            "text": "13"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.38,
+            "text": "14"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.38,
+            "text": "15"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.38,
+            "text": "16"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.39,
+            "text": "1"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.39,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.39,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.39,
+            "text": "9"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.39,
+            "text": "2"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.36,
+            "text": "#12 · mara · feat/greeting-flag → main · +72 −18"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.36,
+            "text": "ready"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.36,
+            "text": "6"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.36,
+            "text": "20m"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.39,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.2,
+            "text": "Open"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.39,
+            "text": "4"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.39,
+            "text": "4"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.12,
+            "text": "M"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.13,
+            "text": "P"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.46,
+            "text": "approved · 20m"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.2,
+            "text": "Ready to merge"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.61,
+            "text": "✓"
+          }
+        ],
+        "lowContrastCount": 58,
+        "pageHeight": 3383,
+        "styles": [],
+        "text": "BUNHUB · PR & ISSUE SCREENS — DIRECTION “QUIET LEDGER”: SOURCEHUT DENSITY, LINEAR CALM · LIGHT + DARK · 1440 + 390\n01 PULL REQUEST · CONVERSATION · LIGHT 1440\nb\nacme / hello\npublic\nJump to…\n/\nD\nCode\nIssues\n1\nPull requests\n3\nCommits\nBranches\nLabels\nSettings\nAdd --greeting flag with locale fallback #12\nOpen\nmara wants to merge 3 commits into main from feat/greeting-flag\n· opened 2 hours ago\nEdit\nClose\nConversation\n6\nCommits\n3\nFiles changed\n4\n+72\n−18\nM\nmara\ncommented 2 hours ago\nauthor\n\nAdds hello --greeting \"Hej\" and reads LANG when no flag is given, falling back to en.\n\nnew resolveGreeting() in src/greet.ts\nunknown locales no longer throw, they log once\nREADME usage section updated\n\nCloses #4.\n\nmara pushed 3 commits · a41f9c2 add flag parsing · 7be03d1 locale fallback · c90aa17 tests\n2h\ndemo added \nenhancement \ncli and requested review from jonas, priya\n2h\nJ\njonas\nrequested changes · 1h ago\nFallback order should be flag → LANG → en. Right now LANG=C wins over the flag.\nsrc/greet.ts · line 18\nconst lang = process.env.LANG ?? flag — swap these.\nmara pushed 1 commit · e5d21b8 flag beats LANG\n42m\nP\npriya\napproved these changes · 20m ago\nTests cover the LANG=C case now. Ship it.\nReady to merge\nbranch protection on main satisfied\n✓\n1 approving review required\n1 of 1 · priya\n✓\nNo merge conflicts with main\nfast checked 14s ago\n✓\nBranch is up to date\n0 behind · 4 ahead\n●\nJonas’s change request is outdated by e5d21b8\ndoes not block\nMerge commit\nSquash\nMerge pull request\nSquash → 1 commit on main · m\nLeave a comment… markdown · raw HTML off\n⌘ + Enter to send\nClose with comment\nComment\nREVIEWERS\n⚙\nP\npriya\n approved\nJ\njonas\n changes\nASSIGNEES\n⚙\nM\nmara\nLABELS\n⚙\nenhancement\ncli\nLINKED ISSUES\n#4 Greeting ignores LANG\nPROTECTION · MAIN\n1 approval required\nForce push blocked\nAdmins may bypass: no\nPARTICIPANTS\nM\nJ\nP\nD\nj\nk\nnext / prev event\nc\ncomment\nf\nfiles\nr\nreview\nm\nmerge\nbunhub 0.2 · 3 ms\n02 PULL REQUEST · FILES CHANGED + REVIEW SUBMISSION · DARK 1440\nb\nacme / hello / pull / 12\nD\nConversation\n6\nCommits\n3\nFiles changed\n4\nOpen\nAdd --greeting flag with locale fallback\n#12\nUnified\nSplit\n4 files · +72 −18 · 1 viewed\nReview changes ▾\nFinish your review\nSummary (markdown)…\nComment\nGeneral feedback, no decision\nApprove\nCounts toward the 1 required on main\nRequest changes\nBlocks merge until re-reviewed\n2 pending inline comments\nCancel\nSubmit review\nFILES\n4\n▾\nsrc\ncli.ts\n+21 −4\ngreet.ts\n+34 −11\n▾\ntest\ngreet.test.ts\n+15\nREADME.md\n+2 −3\nsrc/greet.ts\n+34\n−11\nViewed v\n\t\t\t@@ -12,14 +12,37 @@ export function greet\n12\t12\t\tconst DEFAULT = \"en\";\n13\t\t−\texport function greet(name: string) {\n14\t\t−\t  return `Hello, ${name}`;\n\t13\t+\texport function resolveGreeting(flag?: string) {\n\t14\t+\t  const env = process.env.LANG?.split(\".\")[0];\n\t15\t+\t  const lang = flag ?? env ?? DEFAULT; // flag → LANG → en\n\npending · you\nNice, this matches the order Jonas asked for. Maybe log when env is \"C\"?\n\n\t16\t+\t  return GREETINGS[lang] ?? warnOnce(lang);\n15\t17\t\t}\ntest/greet.test.ts\n+15\ncollapsed · 15 lines\nj\nk\nnext / prev file\nc\ncomment on line\nv\nmark viewed\n⇧\nR\nsubmit review\n03 PULL REQUEST LIST · OPEN / CLOSED FILTERS · LIGHT 1440\nCode\nIssues\n1\nPull requests\n3\nSettings\nOpen\n3\nMerged\n9\nClosed\n2\nis:open author:mara label:cli\n/\nAuthor ▾\nLabel ▾\nSort: updated ▾\nNew pull request\nTITLE\nREVIEW\nCHECKS\nMSGS\nUPDATED\nAdd --greeting flag with locale fallback \nenhancement \ncli\n#12 · mara · feat/greeting-flag → main · +72 −18\n Approved · priya\nready\n6\n20m\nDraft: switch build to bun --compile \nbuild\n#13 · jonas · chore/compile → main · +9 −40\n Draft\n—\n0\n3h\nFix typo in README quick start \ndocs\n#11 · priya · docs/typo → main · +1 −1\n Review requested\nready\n1\n1d\nSeed demo data on first run\n#10 · mara · merged into main · squash\nApproved\n—\n4\n3d\nRename binary to hi\n#7 · demo · closed without merging\n—\n—\n2\n6d\nShowing 5 of 14\nThe issues list uses the same row: dot · title · labels · assignee\n04 390PX · CONVERSATION (LIGHT) · FILES WITH REVIEW BAR (DARK) · ISSUE DETAIL (DARK)\nb\nacme/hello\n☰\nCode\nIssues\nPRs\n3\nSettings\nAdd --greeting flag with locale fallback #12\nOpen\nmara · feat/greeting-flag → main\nConversation\nCommits\n4\nFiles\n4\nREVIEWERS\n priya ·  jonas\nLABELS\nenhancement, cli\nM\nmara\n2h\nauthor\nAdds --greeting and reads LANG when unset. Closes #4.\nmara pushed 4 commits\nP\npriya\napproved · 20m\nTests cover LANG=C. Ship it.\nReady to merge\n✓\n1 approval required\n1/1\n✓\nNo conflicts\nup to date\nMerge\nSquash\nComment\nMerge pull request\nb\nacme/hello · #12\n☰\nConversation\nCommits\nFiles\n4\nsrc/greet.ts ▾\n+34\n−11\n\t\t@@ -12,14 +12,37 @@\n13\t\texport function greet(n) {\n\t13\texport function resolve(f?) {\n\t15\t  const l = f ?? env ?? DEF;\n\npending · you\nLog when env is “C”?\n\n15\t17\t}\nsrc/cli.ts\n+21\n−4\n▸\ntest/greet.test.ts\n+15\n▸\nApprove\n2 pending comments included\nRequest changes\nCancel\nSubmit review\nb\nacme / hello / issues / 4\nGreeting ignores LANG #4\nClosed\ndemo opened this 3 days ago · 3 comments\nD\ndemo\n3d\nauthor\nRunning LANG=sv_SE hello prints English. Expected Hej.\ndemo labeled \nbug\nClosed by #12 merged into main\n#12 Add --greeting flag… · merged\nASSIGNEES\nM\nmara\nLABELS\nbug\nLINKED\nPR #12",
+        "textLength": 5076,
+        "title": "bunhub · Pull request screens · Quiet Ledger",
+        "width": 1440
+      },
+      "recipe": {
+        "a": "Sourcehut and Gitea: fast, information-dense, works for a self-hoster on a small box",
+        "b": "Linear: dense, calm, keyboard-friendly; status as small colored dots, no heavy chrome",
+        "option": "Sourcehut×Linear:",
+        "strategy": "remix"
+      },
+      "shot": "shots/c2.png",
+      "status": "eligible",
+      "summary": "Sourcehut/Gitea-style dense, table-like structure (compact rows, file tree, one-line events, keyboard hints) rendered in Linear's calm language: hairline borders, 13px Inter-like type, indigo accent and small colored status dots instead of heavy badges, in light and dark at 1440 and 390.",
+      "title": "Quiet Ledger",
+      "violations": []
+    },
+    {
+      "copy": {
+        "broken": [],
+        "reason": "",
+        "trace": "assign passes\n  route clause 2, copy-critic.rkt:36\n    else\n  answered by jev-1.13.0  request req_01a0b872b1ca75628d9ecc561cc3568b",
+        "verdict": "passes"
+      },
+      "cost_usd": 0.171736,
+      "critic": {
+        "description": "A very dense monospace-flavored design with a GitHub-like layout, bordered review cards, a rich sidebar, a merge box with a commit message field, and a compact list.",
+        "p": 0.25,
+        "rank": 2,
+        "why": "It is information-dense and Sourcehut-like, but some event rows render with saturated, low-contrast solid gold and green bars and the dark files view leaves large empty space, so it looks less finished."
+      },
+      "html": "candidates/c3.html",
+      "id": "c3",
+      "metrics": {
+        "backgrounds": [
+          {
+            "n": 27,
+            "value": "rgb(250, 249, 246)"
+          },
+          {
+            "n": 24,
+            "value": "rgb(28, 29, 33)"
+          },
+          {
+            "n": 21,
+            "value": "rgb(255, 255, 255)"
+          },
+          {
+            "n": 20,
+            "value": "rgb(26, 127, 55)"
+          },
+          {
+            "n": 16,
+            "value": "rgb(23, 24, 27)"
+          },
+          {
+            "n": 15,
+            "value": "rgb(26, 58, 37)"
+          },
+          {
+            "n": 10,
+            "value": "rgb(246, 245, 242)"
+          },
+          {
+            "n": 8,
+            "value": "rgb(222, 219, 211)"
+          },
+          {
+            "n": 8,
+            "value": "rgb(130, 80, 223)"
+          },
+          {
+            "n": 7,
+            "value": "rgb(194, 65, 12)"
+          },
+          {
+            "n": 7,
+            "value": "rgb(15, 138, 109)"
+          },
+          {
+            "n": 7,
+            "value": "rgb(63, 185, 80)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(59, 125, 216)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(42, 44, 49)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(66, 25, 29)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(17, 17, 19)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(23, 29, 41)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(18, 38, 26)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(34, 33, 31)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(154, 103, 0)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(207, 34, 46)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(180, 83, 10)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(220, 220, 224)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(210, 153, 34)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(230, 246, 233)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(245, 162, 93)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(42, 21, 23)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(29, 28, 26)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(109, 106, 99)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(139, 137, 131)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(238, 243, 251)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(253, 235, 236)"
+          }
+        ],
+        "colors": [
+          {
+            "n": 108,
+            "value": "rgb(109, 106, 99)"
+          },
+          {
+            "n": 70,
+            "value": "rgb(138, 140, 148)"
+          },
+          {
+            "n": 67,
+            "value": "rgb(29, 28, 26)"
+          },
+          {
+            "n": 53,
+            "value": "rgb(220, 220, 224)"
+          },
+          {
+            "n": 34,
+            "value": "rgb(255, 255, 255)"
+          },
+          {
+            "n": 15,
+            "value": "rgb(26, 127, 55)"
+          },
+          {
+            "n": 12,
+            "value": "rgb(63, 185, 80)"
+          },
+          {
+            "n": 11,
+            "value": "rgb(255, 123, 114)"
+          },
+          {
+            "n": 9,
+            "value": "rgb(180, 83, 10)"
+          },
+          {
+            "n": 8,
+            "value": "rgb(207, 34, 46)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(210, 168, 255)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(130, 80, 223)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(244, 239, 230)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(245, 162, 93)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(248, 81, 73)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(165, 214, 255)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(17, 17, 19)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(154, 103, 0)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(0, 0, 0)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(246, 245, 242)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(210, 153, 34)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(163, 113, 247)"
+          }
+        ],
+        "consoleErrors": [],
+        "counts": {},
+        "density": 14.45,
+        "duplicateIcons": [],
+        "fontSizes": [
+          {
+            "n": 113,
+            "value": "12px"
+          },
+          {
+            "n": 99,
+            "value": "11.5px"
+          },
+          {
+            "n": 93,
+            "value": "11px"
+          },
+          {
+            "n": 61,
+            "value": "10px"
+          },
+          {
+            "n": 26,
+            "value": "9px"
+          },
+          {
+            "n": 19,
+            "value": "10.5px"
+          },
+          {
+            "n": 7,
+            "value": "12.5px"
+          },
+          {
+            "n": 2,
+            "value": "18px"
+          },
+          {
+            "n": 2,
+            "value": "14px"
+          },
+          {
+            "n": 2,
+            "value": "15px"
+          }
+        ],
+        "fonts": [
+          {
+            "n": 255,
+            "value": "ui-monospace"
+          },
+          {
+            "n": 169,
+            "value": "ui-sans-serif"
+          }
+        ],
+        "headings": [
+          {
+            "level": 1,
+            "text": "Add --shout flag and locale greetings #7"
+          },
+          {
+            "level": 1,
+            "text": "Add --shout flag and locale greetings #7 Open"
+          },
+          {
+            "level": 1,
+            "text": "Add --shout flag and locale greetings #7"
+          }
+        ],
+        "images": 0,
+        "lowContrast": [
+          {
+            "needed": 4.5,
+            "ratio": 3.9,
+            "text": "public"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.9,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.9,
+            "text": "2"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.9,
+            "text": "6"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.9,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.9,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.11,
+            "text": "da"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 1.11,
+            "text": "was requested to review · 2d ago"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.5,
+            "text": "priya"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.31,
+            "text": "pr"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 1.06,
+            "text": "pushed  · dismissed 1 stale review  · 1h ago"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.35,
+            "text": "dana"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 1.01,
+            "text": "e90f5b7"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 1.06,
+            "text": "(marcus)"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.11,
+            "text": "da"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 1.11,
+            "text": "was requested to review · 41m ago"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.5,
+            "text": "marcus"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.31,
+            "text": "pr"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.11,
+            "text": "da"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.11,
+            "text": "da"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.31,
+            "text": "pr"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 1.32,
+            "text": "Open"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.16,
+            "text": "6"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.16,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.16,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.54,
+            "text": "Review changes ▾"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.74,
+            "text": "13"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.74,
+            "text": "+"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.74,
+            "text": "14"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.74,
+            "text": "+"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.74,
+            "text": "15"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.74,
+            "text": "+"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.31,
+            "text": "pr"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.11,
+            "text": "da"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.74,
+            "text": "16"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.74,
+            "text": "+"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.74,
+            "text": "17"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.74,
+            "text": "+"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.54,
+            "text": "Submit review"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.9,
+            "text": "2"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.54,
+            "text": "Open"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.16,
+            "text": "6"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.16,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.16,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.54,
+            "text": "Merge pull request"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.11,
+            "text": "da"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.31,
+            "text": "pr"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 1.33,
+            "text": "was requested to review · 41m"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 1.85,
+            "text": "marcus"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.31,
+            "text": "pr"
+          }
+        ],
+        "lowContrastCount": 52,
+        "pageHeight": 2527,
+        "styles": [],
+        "text": "01 · LIGHT · 1440 · PR #7 conversation (issues reuse this exact timeline, sidebar and state badges)\nbunhub\nacme / hello public\nJump to… /\nde\ndemo\nCode\nIssues3\nPull requests2\nCommits\nBranches\nSettings\nAdd --shout flag and locale greetings #7\nOpen\ndana\nwants to merge\n3 commits\ninto\nmain\nfrom\nfeat/shout-locale\n· opened 2d ago · updated 41m ago\ng\nc\nconversation\ng\nf\nfiles\nm\nmerge\nConversation6\nCommits3\nFiles changed3 +82 −14\nda\ndana\ncommented · 2d ago\nauthor · #7\n\nAdds hello --shout (uppercases output) and --lang fr|de|es. Unknown langs fall back to en with a warning on stderr rather than exiting non-zero.\n\nCloses #3. Tests cover all four locales plus fallback; README updated.\n\na41c9e2\ngreet: extract locale table into src/locales.ts\ndana · 2d\n7be03d1\ncli: add --shout and --lang flags\ndana · 2d\ne90f5b7\ntest: cover fallback and shout paths\ndana · 1d\npriya was requested to review · 2d ago\ndana added enhancementi18n · 2d ago\npr\npriya\napproved\nthese changes · 5h ago\n2 inline comments · 1 resolved\n\nLooks right. One nit on the fallback: log the requested lang so it's greppable. Non-blocking.\n\nma\nmarcus\nrequested changes\n· 3h ago\n1 inline comment\n\n--lang should be case-insensitive (FR is what people type on CI).\n\ndana pushed e90f5b7 · dismissed 1 stale review (marcus) · 1h ago\nda\ndana\ncommented · 41m ago\n\nLowercased in parseLang(), test added. Re-requesting marcus.\n\nmarcus was requested to review · 41m ago\n✓\nThis branch can be merged\nbase main @ c03ab15\n✓\nMergeable\nno conflicts · 3 ahead, 0 behind\nfast\n✓\nApprovals\n1 of 1 required · priya\nrule: main\n●\nRequested changes\nnone active · marcus re-requested\ninfo\n✓\nForce-push\nblocked on main\nrule: main\nMerge commit\nSquash\nMerge pull request #7 from acme/feat/shout-locale\nMerge pull request\nClose\nde\ndemo\n· write\nMarkdown · raw HTML off\nLeave a comment…\nREVIEWERS\n⚙\npr\npriya\napproved\nma\nmarcus\npending\nASSIGNEES\n⚙\nda\ndana\nLABELS\n⚙\nenhancementi18n\nLINKED\n#3\nGreeting is English-only\ncloses\nPROTECTION · MAIN\napprovals ≥ 1\ndismiss stale on push\nforce-push denied\nPARTICIPANTS 3\nda pr ma\nWEBHOOKS\npull_request → 200 · 88ms\n02 · DARK · 1440 · PR #7 files changed with pending review\nbunhub\nacme / hello / pull / #7\nJump to… /\nde\ndemo\nAdd --shout flag and locale greetings #7 Open\nConversation6\nCommits3\nFiles changed3\n3 files · +82 −14 · viewed 1/3 · jk file n comment\nUnified\nSplit\nAll commits\nSince last review\n● 2 pending comments\nReview changes ▾\n▾ src\ngreet.ts\n+31 −9\nlocales.ts\n+38\n▾ test\ngreet.test.ts\n+13 −5\n2 threads · 1 resolved\nfilter:\nunresolved\n▾\nsrc/greet.ts\n☐ viewed\n+31 −9\n\t\t\t@@ -12,14 +12,36 @@ export function greet\n12\t12\t\timport { table } from \"./locales\";\n13\t\t−\texport function greet(name: string) {\n14\t\t−\t  return `Hello, ${name}!`;\n\t13\t+\texport function greet(name: string, o: Opts = {}) {\n\t14\t+\t  const lang = o.lang?.toLowerCase() ?? \"en\";\n\t15\t+\t  const tpl = table[lang] ?? warnFallback(lang);\npr\npriya\n· 5h ago\nline 15 · resolved\nLog the requested lang in warnFallback so it's greppable.\nda\ndana\n· 1h ago\nDone — e90f5b7.\n\t16\t+\t  const out = tpl.replace(\"{name}\", name);\n\t17\t+\t  return o.shout ? out.toUpperCase() : out;\n15\t18\t\t}\nde\ndemo\nPENDING\nline 17\ntoUpperCase breaks ß → SS in de. Intended? Worth a test.\nReply…\nAdd to review\n▸\nsrc/locales.ts\nNEW\n+38\nFinish your review\n2 pending\nSummary (optional, markdown)\nComment general feedback\nApprove merge-ready; counts toward 1 required\nRequest changes blocks merge until dismissed\nDiscard\nSubmit review ⌘↵\n03 · LIGHT · 1440 · Pull request list (issues list is identical; dot color = state)\n2 Open\n9 Merged\n3 Closed\nis:open review:required label:i18n\nAuthor ▾ Label ▾ Sort: updated ▾\nNew pull request\nAdd --shout flag and locale greetings enhancementi18n\n#7 · dana · updated 41m · feat/shout-locale → main\n1 approved · 1 pending\n✓ mergeable\n💬 6\nBump build script to Bun 1.2 chore\n#6 · marcus · updated 1d · chore/bun-1.2 → main\nno reviews\n✕ conflicts\n💬 1\nFix trailing newline in README example\n#5 · priya · merged 3d ago (squash) · docs/newline → main\napproved\nmerged\n💬 2\nTry rewriting greet in Zig\n#4 · marcus · closed 5d ago · spike/zig → main\nchanges requested\nclosed\n💬 8\n04 · 390px · light list · dark conversation · light files\nacme / hello\nde\nCode\nIssues\nPRs2\nSettings\n2 Open\n9\n3\nNew\nAdd --shout flag and locale greetings\n#7 dana · 41m · ✓ mergeable\nenhancementi18n\n💬6\nBump build script to Bun 1.2\n#6 marcus · 1d · ✕ conflicts\n💬1\nFix trailing newline in README\n#5 priya · merged 3d\n💬2\nacme / hello / #7\nde\nAdd --shout flag and locale greetings #7\nOpen\nfeat/shout-locale\n→\nmain\nConv6\nCommits3\nFiles3\n✓\nCan be merged\n✓\nno conflicts\n✓\n1/1 required\n✓\nblocked\nMerge\nSquash\nMerge pull request\nda\ndana\n· 2d\nauthor\nAdds --shout and --lang fr|de|es. Closes #3.\npr\npriya\napproved\n· 5h\nLooks right. One non-blocking nit.\nmarcus was requested to review · 41m\nREVIEWERS\npr\npriya\napproved\nma\nmarcus\npending\nLABELS\nenhancementi18n\nacme / hello / #7\nde\nConv\nCommits\nFiles3\n+82 −14\n● 2\nReview ▾\nsrc/greet.ts\n+31 −9\n@@ -12,14 +12,36 @@\n−export function greet(name) {\n+export function greet(name, o) {\n+  const lang = o.lang?.toLowerCase();\n+  const tpl = table[lang] ?? warn(lang);\npr\npriya\n· resolved\nLog the lang in warn.\n▸\nsrc/locales.ts\n+38\n▸\ntest/greet.test.ts\n+13 −5\nREVIEW CHANGES\nComment\nApprove\nRequest changes\nSubmit review",
+        "textLength": 5257,
+        "title": "bunhub PR screens — dense",
+        "width": 1440
+      },
+      "recipe": {
+        "option": "dense",
+        "strategy": "constraint",
+        "text": "information-dense, like a terminal or a trading screen: small type, tight spacing, lots of real detail"
+      },
+      "shot": "shots/c3.png",
+      "status": "eligible",
+      "summary": "A terminal-dense take on GitHub's PR and issue screens: 12px type, mono metadata, status dots instead of chrome, a checklist-style merge box that shows protection rules line by line, shown in light and dark at 1440 and 390 wide.",
+      "title": "Ticker-Tape Pull Requests",
+      "violations": []
+    }
+  ],
+  "cost_usd": 0.5824254,
+  "created_at": "2026-09-19T06:52:33Z",
+  "critic_costs": [
+    0.0463394,
+    0
+  ],
+  "finished_at": "2026-09-19T06:55:29Z",
+  "id": "20260919-065233-f96054",
+  "selection": {
+    "attempt": 1,
+    "audit": false,
+    "critic_model": "sonnet",
+    "decision": "ask-person",
+    "predicted": "c2",
+    "reason": "the person decides",
+    "shadow": null,
+    "shown": [
+      "c2",
+      "c3",
+      "c1"
+    ],
+    "trace": "assign ask-person  // the person decides\n  route clause 4, select.rkt:51\n    else\n  answered by jev-1.13.0  request req_01a0b872da0b748c82db107f33b6b624",
+    "wildcard": null
+  },
+  "status": "pending",
+  "surface": "pulls"
+}

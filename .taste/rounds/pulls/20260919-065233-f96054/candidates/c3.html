@@ -1,0 +1,225 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>bunhub PR screens — dense</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1440px;background:#8b8983;font:12px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#222}
+.L{--bg:#f6f5f2;--pn:#fff;--pn2:#faf9f6;--ln:#dedbd3;--fg:#1d1c1a;--mu:#6d6a63;--ac:#b4530a;--gr:#1a7f37;--pu:#8250df;--rd:#cf222e;--am:#9a6700;--ad:#e6f6e9;--adh:#c9ecd0;--dl:#fdebec;--dlh:#f9cfd2;--hk:#eef3fb}
+.D{--bg:#111113;--pn:#17181b;--pn2:#1c1d21;--ln:#2a2c31;--fg:#dcdce0;--mu:#8a8c94;--ac:#f5a25d;--gr:#3fb950;--pu:#a371f7;--rd:#f85149;--am:#d29922;--ad:#12261a;--adh:#1a3a25;--dl:#2a1517;--dlh:#42191d;--hk:#171d29}
+.f{background:var(--bg);color:var(--fg);position:relative}
+.lab{background:#22211f;color:#f4efe6;font:11px ui-monospace,monospace;padding:5px 12px;letter-spacing:.04em}
+.mono,code,.h{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+a{color:var(--ac);text-decoration:none}
+.top{display:flex;align-items:center;gap:10px;height:32px;padding:0 12px;background:var(--pn);border-bottom:1px solid var(--ln)}
+.logo{font-weight:700;letter-spacing:-.02em;display:flex;gap:5px;align-items:center}
+.logo i{width:14px;height:14px;border-radius:50% 50% 45% 45%;background:var(--ac);display:block}
+.crumb{color:var(--mu)}.crumb b{color:var(--fg)}
+.sp{flex:1}
+.srch{border:1px solid var(--ln);border-radius:4px;padding:2px 8px;color:var(--mu);width:220px;background:var(--bg);font-size:11px}
+kbd{font:10px ui-monospace,monospace;border:1px solid var(--ln);border-bottom-width:2px;border-radius:3px;padding:0 4px;color:var(--mu);background:var(--pn2)}
+.av{width:16px;height:16px;border-radius:3px;display:inline-block;vertical-align:-4px;font:700 9px/16px ui-monospace,monospace;text-align:center;color:#fff}
+.a1{background:#3b7dd8}.a2{background:#c2410c}.a3{background:#0f8a6d}.a4{background:#8250df}
+.tabs{display:flex;gap:2px;padding:0 12px;background:var(--pn);border-bottom:1px solid var(--ln);height:28px;align-items:flex-end}
+.tabs a{color:var(--mu);padding:0 8px;height:28px;line-height:27px;border-bottom:2px solid transparent}
+.tabs a.on{color:var(--fg);border-color:var(--ac);font-weight:600}
+.n{font:10px ui-monospace,monospace;background:var(--ln);border-radius:8px;padding:0 5px;margin-left:3px;color:var(--mu)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mu);margin-right:5px;vertical-align:0}
+.g{background:var(--gr)}.p{background:var(--pu)}.r{background:var(--rd)}.y{background:var(--am)}
+.hd{padding:10px 12px 8px;border-bottom:1px solid var(--ln)}
+.hd h1{font-size:18px;font-weight:600;letter-spacing:-.01em}.hd h1 span{color:var(--mu);font-weight:400}
+.meta{margin-top:4px;color:var(--mu);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.st{display:inline-flex;align-items:center;font:600 11px ui-monospace,monospace;color:#fff;border-radius:10px;padding:1px 8px 1px 6px;gap:4px;background:var(--gr)}
+.st.p{background:var(--pu)}.st.r{background:var(--rd)}
+.st:before{content:"";width:6px;height:6px;border-radius:50%;background:#fff;opacity:.85}
+.br{font:11px ui-monospace,monospace;background:var(--pn2);border:1px solid var(--ln);border-radius:3px;padding:0 5px;color:var(--fg)}
+.cols{display:grid;grid-template-columns:1fr 264px}
+.main{padding:10px 12px;min-width:0}
+.side{border-left:1px solid var(--ln);padding:8px 12px;background:var(--pn2)}
+.side h4{font:600 10px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.08em;color:var(--mu);display:flex;justify-content:space-between;margin:10px 0 4px}
+.side h4:first-child{margin-top:0}
+.side .r1{display:flex;align-items:center;gap:6px;padding:2px 0}
+.side .r1 em{margin-left:auto;font:10px ui-monospace,monospace;color:var(--mu);font-style:normal}
+.lb{display:inline-block;font:600 10px ui-monospace,monospace;border-radius:3px;padding:0 6px;margin:0 3px 3px 0;border:1px solid;line-height:16px}
+.l1{color:#1a7f37;border-color:#1a7f3770;background:#1a7f3718}.l2{color:#8250df;border-color:#8250df70;background:#8250df18}.l3{color:#b4530a;border-color:#b4530a70;background:#b4530a18}
+.D .l1{color:#3fb950}.D .l2{color:#a371f7}.D .l3{color:#f5a25d}
+.tl{position:relative;padding-left:20px}
+.tl:before{content:"";position:absolute;left:7px;top:0;bottom:0;width:1px;background:var(--ln)}
+.ev{position:relative;padding:3px 0;color:var(--mu);font-size:11.5px}
+.ev:before{content:"";position:absolute;left:-16px;top:8px;width:7px;height:7px;border-radius:50%;background:var(--pn);border:1.5px solid var(--mu)}
+.ev.g:before{border-color:var(--gr)}.ev.p:before{border-color:var(--pu)}.ev.y:before{border-color:var(--am)}.ev.r:before{border-color:var(--rd)}
+.ev b{color:var(--fg);font-weight:600}
+.ev .h{font-size:11px;color:var(--ac)}
+.cm{position:relative;margin:6px 0;background:var(--pn);border:1px solid var(--ln);border-radius:5px}
+.cm>.ch{display:flex;gap:6px;align-items:center;padding:3px 8px;background:var(--pn2);border-bottom:1px solid var(--ln);border-radius:5px 5px 0 0;color:var(--mu);font-size:11.5px}
+.cm>.ch b{color:var(--fg)}
+.cm>.ch .rt{margin-left:auto;font:10px ui-monospace,monospace}
+.cm>.b{padding:6px 10px}
+.cm p{margin:0 0 5px}.cm p:last-child{margin:0}
+.cm.ap{border-color:var(--gr)}.cm.ap>.ch{background:color-mix(in srgb,var(--gr) 12%,var(--pn))}
+.cm.cr{border-color:var(--rd)}.cm.cr>.ch{background:color-mix(in srgb,var(--rd) 10%,var(--pn))}
+code{font-size:11px;background:var(--pn2);border:1px solid var(--ln);border-radius:3px;padding:0 3px}
+.cl{list-style:none;border:1px solid var(--ln);border-radius:5px;background:var(--pn);margin:6px 0}
+.cl li{display:flex;gap:8px;align-items:center;padding:2px 8px;border-top:1px solid var(--ln);height:22px}
+.cl li:first-child{border:0}.cl .h{color:var(--ac);font-size:11px}.cl .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cl .d{color:var(--mu);font-size:10.5px}
+.mg{border:1px solid var(--ln);border-radius:5px;background:var(--pn);margin:10px 0}
+.mg .mh{padding:5px 10px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--ln);font-weight:600;background:color-mix(in srgb,var(--gr) 10%,var(--pn));border-radius:5px 5px 0 0}
+.chk{display:grid;grid-template-columns:16px 150px 1fr auto;gap:0 6px;padding:2px 10px;align-items:center;height:22px;border-bottom:1px solid var(--ln)}
+.chk .k{color:var(--mu)}.chk .v{font:11px ui-monospace,monospace;color:var(--mu)}
+.ok{color:var(--gr);font-weight:700}.no{color:var(--am);font-weight:700}
+.act{display:flex;gap:8px;align-items:stretch;padding:8px 10px}
+.seg{display:inline-flex;border:1px solid var(--ln);border-radius:4px;overflow:hidden;font-size:11.5px}
+.seg span{padding:3px 9px;color:var(--mu);border-right:1px solid var(--ln)}.seg span:last-child{border:0}
+.seg .on{background:var(--fg);color:var(--bg);font-weight:600}
+.btn{border:1px solid var(--ln);border-radius:4px;padding:3px 10px;background:var(--pn2);font-weight:600;display:inline-block;color:var(--fg);white-space:nowrap}
+.btn.gr{background:var(--gr);border-color:var(--gr);color:#fff}.btn.rd{color:var(--rd)}
+.ta{border:1px solid var(--ln);border-radius:4px;background:var(--bg);padding:4px 8px;color:var(--mu);flex:1;font:11px/1.4 ui-monospace,monospace}
+.ft{display:grid;grid-template-columns:230px 1fr}
+.tree{border-right:1px solid var(--ln);padding:6px 0;background:var(--pn2);font:11px ui-monospace,monospace}
+.tree div{padding:1px 10px;display:flex;gap:6px;white-space:nowrap}.tree .sel{background:var(--hk);border-left:2px solid var(--ac);padding-left:8px}
+.tree em{margin-left:auto;font-style:normal;color:var(--gr)}.tree em s{color:var(--rd);text-decoration:none}
+.tree .dir{color:var(--mu)}
+.rv{position:sticky;display:flex;align-items:center;gap:8px;padding:4px 12px;background:var(--pn);border-bottom:1px solid var(--ln)}
+.fh{display:flex;align-items:center;gap:8px;padding:3px 10px;background:var(--pn2);border:1px solid var(--ln);border-radius:5px 5px 0 0;font:11.5px ui-monospace,monospace;margin-top:8px}
+.fh .cnt{margin-left:auto;color:var(--gr)}.fh .cnt s{color:var(--rd);text-decoration:none}
+table.df{width:100%;border-collapse:collapse;border:1px solid var(--ln);border-top:0;font:11.5px/17px ui-monospace,"SF Mono",Menlo,monospace;background:var(--pn)}
+.df td{padding:0 6px;white-space:pre;vertical-align:top}
+.df td.ln{width:38px;text-align:right;color:var(--mu);user-select:none;opacity:.7;font-size:10.5px}
+.df td.sg{width:14px;text-align:center;color:var(--mu)}
+.df tr.a td{background:var(--ad)}.df tr.a td.ln,.df tr.a td.sg{background:var(--adh)}
+.df tr.d td{background:var(--dl)}.df tr.d td.ln,.df tr.d td.sg{background:var(--dlh)}
+.df tr.h td{background:var(--hk);color:var(--mu)}
+.df td.cd{width:100%}
+.k{color:#cf222e}.s{color:#0a3069}.c{color:var(--mu);font-style:italic}.fn{color:#8250df}
+.D .k{color:#ff7b72}.D .s{color:#a5d6ff}.D .fn{color:#d2a8ff}
+.thr{margin:4px 8px 6px 96px;border:1px solid var(--am);border-radius:5px;background:var(--pn);font:12px/1.4 ui-sans-serif,system-ui,sans-serif;white-space:normal}
+.thr .cm{border:0;margin:0;border-top:1px solid var(--ln)}.thr .cm:first-child{border:0}
+.pending{display:inline-block;font:600 9px ui-monospace,monospace;background:var(--am);color:#000;border-radius:2px;padding:0 4px;margin-left:4px}
+.rvp{position:absolute;right:12px;top:78px;width:330px;background:var(--pn);border:1px solid var(--ln);border-radius:6px;box-shadow:0 8px 24px #0005;z-index:2}
+.rvp>div{padding:6px 10px}.rvp label{display:flex;gap:6px;align-items:baseline;padding:2px 0}.rvp label small{color:var(--mu);font-size:11px}
+.rad{width:10px;height:10px;border:1.5px solid var(--mu);border-radius:50%;display:inline-block;flex:none;position:relative;top:1px}.rad.on{border-color:var(--ac);background:radial-gradient(var(--ac) 40%,transparent 45%)}
+.lst{background:var(--pn)}
+.lh{display:flex;align-items:center;gap:12px;padding:6px 12px;border-bottom:1px solid var(--ln);background:var(--pn2)}
+.lh .f{font-weight:600}.lh .mu{color:var(--mu)}
+.row{display:grid;grid-template-columns:20px 1fr auto 88px 54px;gap:8px;padding:4px 12px;border-bottom:1px solid var(--ln);align-items:center;height:36px}
+.row:hover{background:var(--hk)}
+.row .tt{font-weight:600;font-size:12.5px}.row .sub{color:var(--mu);font-size:11px}
+.row .cnt{font:11px ui-monospace,monospace;color:var(--mu);text-align:right}
+.mob{display:flex;gap:15px;padding:15px;background:#8b8983;align-items:flex-start}
+.m{width:390px;border:1px solid #0006;overflow:hidden;flex:none}
+.m .top{gap:6px}.m .hd h1{font-size:15px}
+.m .side{border:0;border-top:1px solid var(--ln)}
+.m .chk{grid-template-columns:16px 1fr auto}.m .chk .k{display:none}
+.m .tabs{overflow:hidden}.m .tabs a{padding:0 6px}
+.m .row{grid-template-columns:14px 1fr auto;height:auto;padding:6px 10px}
+.m .act{flex-wrap:wrap}
+.m .main{padding:8px 10px}
+.m .thr{margin:4px 4px 6px 30px}
+.chips{display:flex;flex-wrap:wrap;gap:4px 10px;color:var(--mu)}
+</style></head><body>
+
+<div class="lab">01 · LIGHT · 1440 · PR #7 conversation (issues reuse this exact timeline, sidebar and state badges)</div>
+<div class="f L">
+<div class="top"><span class="logo"><i></i>bunhub</span><span class="crumb"><a href="#">acme</a> / <b>hello</b> <span class="n">public</span></span><span class="sp"></span><span class="srch">Jump to… <kbd>/</kbd></span><span class="av a2">de</span><b>demo</b></div>
+<div class="tabs"><a>Code</a><a>Issues<span class="n">3</span></a><a class="on">Pull requests<span class="n">2</span></a><a>Commits</a><a>Branches</a><a>Settings</a></div>
+<div class="hd"><h1>Add <code>--shout</code> flag and locale greetings <span>#7</span></h1>
+<div class="meta"><span class="st">Open</span><a href="#"><b>dana</b></a> wants to merge <b>3 commits</b> into <span class="br">main</span> from <span class="br">feat/shout-locale</span> · opened 2d ago · updated 41m ago<span class="sp"></span><kbd>g</kbd><kbd>c</kbd> conversation <kbd>g</kbd><kbd>f</kbd> files <kbd>m</kbd> merge</div></div>
+<div class="tabs" style="background:var(--bg)"><a class="on">Conversation<span class="n">6</span></a><a>Commits<span class="n">3</span></a><a>Files changed<span class="n">3</span> <span class="mono" style="color:var(--gr)">+82</span> <span class="mono" style="color:var(--rd)">−14</span></a></div>
+<div class="cols"><div class="main"><div class="tl">
+<div class="cm" style="margin-left:-20px"><div class="ch"><span class="av a1">da</span><b>dana</b> commented · 2d ago<span class="rt">author · #7</span></div><div class="b"><p>Adds <code>hello --shout</code> (uppercases output) and <code>--lang fr|de|es</code>. Unknown langs fall back to <code>en</code> with a warning on stderr rather than exiting non-zero.</p><p>Closes <a href="#">#3</a>. Tests cover all four locales plus fallback; README updated.</p></div></div>
+<ul class="cl"><li><span class="dot g"></span><span class="h">a41c9e2</span><span class="t">greet: extract locale table into src/locales.ts</span><span class="d">dana · 2d</span></li><li><span class="dot g"></span><span class="h">7be03d1</span><span class="t">cli: add --shout and --lang flags</span><span class="d">dana · 2d</span></li><li><span class="dot g"></span><span class="h">e90f5b7</span><span class="t">test: cover fallback and shout paths</span><span class="d">dana · 1d</span></li></ul>
+<div class="ev y"><b>priya</b> was requested to review · 2d ago</div>
+<div class="ev"><b>dana</b> added <span class="lb l1">enhancement</span><span class="lb l2">i18n</span> · 2d ago</div>
+<div class="cm ap" style="margin-left:-20px"><div class="ch"><span class="av a3">pr</span><b>priya</b> <b style="color:var(--gr)">approved</b> these changes · 5h ago<span class="rt">2 inline comments · 1 resolved</span></div><div class="b"><p>Looks right. One nit on the fallback: log the requested lang so it's greppable. Non-blocking.</p></div></div>
+<div class="cm cr" style="margin-left:-20px"><div class="ch"><span class="av a4">ma</span><b>marcus</b> <b style="color:var(--rd)">requested changes</b> · 3h ago<span class="rt">1 inline comment</span></div><div class="b"><p><code>--lang</code> should be case-insensitive (<code>FR</code> is what people type on CI).</p></div></div>
+<div class="ev g"><b>dana</b> pushed <span class="h">e90f5b7</span> · dismissed 1 stale review <span class="mono">(marcus)</span> · 1h ago</div>
+<div class="cm" style="margin-left:-20px"><div class="ch"><span class="av a1">da</span><b>dana</b> commented · 41m ago</div><div class="b"><p>Lowercased in <code>parseLang()</code>, test added. Re-requesting <b>marcus</b>.</p></div></div>
+<div class="ev y"><b>marcus</b> was requested to review · 41m ago</div>
+</div>
+<div class="mg" style="margin-left:0"><div class="mh"><span class="ok">✓</span> This branch can be merged<span class="sp"></span><span class="mono" style="font-weight:400;color:var(--mu)">base main @ c03ab15</span></div>
+<div class="chk"><span class="ok">✓</span><span class="k">Mergeable</span><span class="v">no conflicts · 3 ahead, 0 behind</span><span class="v">fast</span></div>
+<div class="chk"><span class="ok">✓</span><span class="k">Approvals</span><span class="v">1 of 1 required · priya</span><span class="v">rule: main</span></div>
+<div class="chk"><span class="no">●</span><span class="k">Requested changes</span><span class="v">none active · marcus re-requested</span><span class="v">info</span></div>
+<div class="chk"><span class="ok">✓</span><span class="k">Force-push</span><span class="v">blocked on main</span><span class="v">rule: main</span></div>
+<div class="act"><span class="seg"><span class="on">Merge commit</span><span>Squash</span></span><span class="ta">Merge pull request #7 from acme/feat/shout-locale</span><span class="btn gr">Merge pull request</span><span class="btn">Close</span></div></div>
+<div class="cm"><div class="ch"><span class="av a2">de</span><b>demo</b> · write<span class="rt">Markdown · raw HTML off</span></div><div class="b ta" style="border:0;height:44px">Leave a comment…</div></div>
+</div>
+<div class="side"><h4>Reviewers <span>⚙</span></h4>
+<div class="r1"><span class="av a3">pr</span>priya<em><span class="dot g"></span>approved</em></div>
+<div class="r1"><span class="av a4">ma</span>marcus<em><span class="dot y"></span>pending</em></div>
+<h4>Assignees <span>⚙</span></h4><div class="r1"><span class="av a1">da</span>dana</div>
+<h4>Labels <span>⚙</span></h4><span class="lb l1">enhancement</span><span class="lb l2">i18n</span>
+<h4>Linked</h4><div class="r1"><span class="dot g"></span><a href="#">#3</a> Greeting is English-only<em>closes</em></div>
+<h4>Protection · main</h4><div class="mono" style="font-size:11px;color:var(--mu);line-height:1.6">approvals ≥ 1<br>dismiss stale on push<br>force-push denied</div>
+<h4>Participants 3</h4><span class="av a1">da</span> <span class="av a3">pr</span> <span class="av a4">ma</span>
+<h4>Webhooks</h4><div class="mono" style="font-size:11px;color:var(--mu)"><span class="dot g"></span>pull_request → 200 · 88ms</div>
+</div></div></div>
+
+<div class="lab">02 · DARK · 1440 · PR #7 files changed with pending review</div>
+<div class="f D" style="height:800px;overflow:hidden">
+<div class="top"><span class="logo"><i></i>bunhub</span><span class="crumb"><a href="#">acme</a> / <a href="#">hello</a> / pull / <b>#7</b></span><span class="sp"></span><span class="srch">Jump to… <kbd>/</kbd></span><span class="av a2">de</span><b>demo</b></div>
+<div class="hd" style="padding:6px 12px"><h1 style="font-size:14px">Add <code>--shout</code> flag and locale greetings <span>#7</span> <span class="st" style="vertical-align:2px">Open</span></h1></div>
+<div class="tabs" style="background:var(--bg)"><a>Conversation<span class="n">6</span></a><a>Commits<span class="n">3</span></a><a class="on">Files changed<span class="n">3</span></a><span class="sp"></span><span class="mono" style="align-self:center;color:var(--mu)">3 files · <span style="color:var(--gr)">+82</span> <span style="color:var(--rd)">−14</span> · viewed 1/3 · <kbd>j</kbd><kbd>k</kbd> file <kbd>n</kbd> comment</span></div>
+<div class="rv"><span class="seg"><span class="on">Unified</span><span>Split</span></span><span class="seg"><span>All commits</span><span class="on">Since last review</span></span><span class="sp"></span><span class="mono" style="color:var(--am)">● 2 pending comments</span><span class="btn gr">Review changes ▾</span></div>
+<div class="ft"><div class="tree"><div class="dir">▾ src</div><div class="sel" style="padding-left:18px">greet.ts<em>+31 <s>−9</s></em></div><div style="padding-left:18px">locales.ts<em>+38</em></div><div class="dir">▾ test</div><div style="padding-left:18px">greet.test.ts<em>+13 <s>−5</s></em></div><div style="margin-top:10px;color:var(--mu);border-top:1px solid var(--ln);padding-top:6px">2 threads · 1 resolved<br>filter: <span style="color:var(--ac)">unresolved</span></div></div>
+<div style="padding:0 12px 12px;min-width:0"><div class="fh"><span>▾</span><b>src/greet.ts</b><span style="color:var(--mu)">☐ viewed</span><span class="cnt">+31 <s>−9</s></span></div>
+<table class="df"><tr class="h"><td class="ln"></td><td class="ln"></td><td class="sg"></td><td class="cd">@@ -12,14 +12,36 @@ export function greet</td></tr>
+<tr><td class="ln">12</td><td class="ln">12</td><td class="sg"></td><td class="cd"><span class="k">import</span> { table } <span class="k">from</span> <span class="s">"./locales"</span>;</td></tr>
+<tr class="d"><td class="ln">13</td><td class="ln"></td><td class="sg">−</td><td class="cd"><span class="k">export function</span> <span class="fn">greet</span>(name: <span class="k">string</span>) {</td></tr>
+<tr class="d"><td class="ln">14</td><td class="ln"></td><td class="sg">−</td><td class="cd">  <span class="k">return</span> <span class="s">`Hello, ${name}!`</span>;</td></tr>
+<tr class="a"><td class="ln"></td><td class="ln">13</td><td class="sg">+</td><td class="cd"><span class="k">export function</span> <span class="fn">greet</span>(name: <span class="k">string</span>, o: Opts = {}) {</td></tr>
+<tr class="a"><td class="ln"></td><td class="ln">14</td><td class="sg">+</td><td class="cd">  <span class="k">const</span> lang = o.lang?.<span class="fn">toLowerCase</span>() ?? <span class="s">"en"</span>;</td></tr>
+<tr class="a"><td class="ln"></td><td class="ln">15</td><td class="sg">+</td><td class="cd">  <span class="k">const</span> tpl = table[lang] ?? <span class="fn">warnFallback</span>(lang);</td></tr>
+</table>
+<div class="thr"><div class="cm"><div class="ch"><span class="av a3">pr</span><b>priya</b> · 5h ago<span class="rt">line 15 · resolved</span></div><div class="b">Log the requested <code>lang</code> in <code>warnFallback</code> so it's greppable.</div></div>
+<div class="cm"><div class="ch"><span class="av a1">da</span><b>dana</b> · 1h ago</div><div class="b">Done — <span class="mono" style="color:var(--ac)">e90f5b7</span>.</div></div></div>
+<table class="df" style="border-top:1px solid var(--ln)">
+<tr class="a"><td class="ln"></td><td class="ln">16</td><td class="sg">+</td><td class="cd">  <span class="k">const</span> out = tpl.<span class="fn">replace</span>(<span class="s">"{name}"</span>, name);</td></tr>
+<tr class="a"><td class="ln"></td><td class="ln">17</td><td class="sg">+</td><td class="cd">  <span class="k">return</span> o.shout ? out.<span class="fn">toUpperCase</span>() : out;</td></tr>
+<tr><td class="ln">15</td><td class="ln">18</td><td class="sg"></td><td class="cd">}</td></tr></table>
+<div class="thr" style="border-color:var(--ac)"><div class="cm"><div class="ch"><span class="av a2">de</span><b>demo</b> <span class="pending">PENDING</span><span class="rt">line 17</span></div><div class="b">toUpperCase breaks <code>ß</code> → <code>SS</code> in de. Intended? Worth a test.</div></div>
+<div class="cm"><div class="b ta" style="border:0;background:transparent">Reply…  <span class="btn" style="float:right">Add to review</span></div></div></div>
+<div class="fh" style="margin-top:10px"><span>▸</span><b>src/locales.ts</b><span class="pending" style="background:var(--gr)">NEW</span><span class="cnt">+38</span></div></div></div>
+<div class="rvp"><div style="border-bottom:1px solid var(--ln);font-weight:600">Finish your review <span class="mono" style="color:var(--mu);font-weight:400;float:right">2 pending</span></div>
+<div><div class="ta" style="height:48px;margin-bottom:6px">Summary (optional, markdown)</div>
+<label><span class="rad"></span><span><b>Comment</b> <small>general feedback</small></span></label>
+<label><span class="rad on"></span><span><b>Approve</b> <small>merge-ready; counts toward 1 required</small></span></label>
+<label><span class="rad"></span><span><b>Request changes</b> <small>blocks merge until dismissed</small></span></label></div>
+<div style="display:flex;gap:6px;justify-content:flex-end;border-top:1px solid var(--ln)"><span class="btn">Discard</span><span class="btn gr">Submit review <kbd>⌘↵</kbd></span></div></div>
+</div>
+
+<div class="lab">03 · LIGHT · 1440 · Pull request list (issues list is identical; dot color = state)</div>
+<div class="f L lst"><div class="lh"><span class="f"><span class="dot g"></span>2 Open</span><span class="mu"><span class="dot p"></span>9 Merged</span><span class="mu"><span class="dot r"></span>3 Closed</span><span class="sp"></span><span class="srch" style="width:300px">is:open review:required label:i18n</span><span class="mu">Author ▾ Label ▾ Sort: updated ▾</span><span class="btn gr">New pull request</span></div>
+<div class="row"><span class="dot g"></span><div><div class="tt">Add --shout flag and locale greetings <span class="lb l1">enhancement</span><span class="lb l2">i18n</span></div><div class="sub mono">#7 · dana · updated 41m · feat/shout-locale → main</div></div><span class="sub mono"><span class="dot y"></span>1 approved · 1 pending</span><span class="sub mono" style="color:var(--gr)">✓ mergeable</span><span class="cnt">💬 6</span></div>
+<div class="row"><span class="dot g"></span><div><div class="tt">Bump build script to Bun 1.2 <span class="lb l3">chore</span></div><div class="sub mono">#6 · marcus · updated 1d · chore/bun-1.2 → main</div></div><span class="sub mono"><span class="dot"></span>no reviews</span><span class="sub mono" style="color:var(--rd)">✕ conflicts</span><span class="cnt">💬 1</span></div>
+<div class="row"><span class="dot p"></span><div><div class="tt">Fix trailing newline in README example</div><div class="sub mono">#5 · priya · merged 3d ago (squash) · docs/newline → main</div></div><span class="sub mono"><span class="dot g"></span>approved</span><span class="sub mono" style="color:var(--pu)">merged</span><span class="cnt">💬 2</span></div>
+<div class="row"><span class="dot r"></span><div><div class="tt">Try rewriting greet in Zig</div><div class="sub mono">#4 · marcus · closed 5d ago · spike/zig → main</div></div><span class="sub mono"><span class="dot r"></span>changes requested</span><span class="sub mono" style="color:var(--rd)">closed</span><span class="cnt">💬 8</span></div></div>
+
+<div class="lab">04 · 390px · light list · dark conversation · light files</div>
+<div class="mob">
+<div class="m f L"><div class="top"><span class="logo"><i></i></span><span class="crumb">acme / <b>hello</b></span><span class="sp"></span><span class="av a2">de</span></div>
+<div class="tabs"><a>Code</a><a>Issues</a><a class="on">PRs<span class="n">2</span></a><a>Settings</a></div>
+<div class="lh"><span class="f"><span class="dot g"></span>2 Open</span><span class="mu"><span class="dot p"></span>9</span><span class="mu"><span class="dot r"></span>3</span><span class="sp"></span><span class="btn gr">New</span></div>
+<div class="row lst"><span class="dot g"></span><div><div class="tt">Add --shout flag and locale greetings</div><div class="sub mono">#7 dana · 41m · <span style="color:var(--gr)">✓ mergeable</span></div><span class="lb l1" style="margin-top:3px">enhancement</span><span class="lb l2">i18n</span></div><span class="cnt">💬6</span></div>
+<div class="row lst"><span class="dot g"></span><div><div class="tt">Bump build script to Bun 1.2</div><div class="sub mono">#6 marcus · 1d · <span style="color:var(--rd)">✕ conflicts</span></div></div><span class="cnt">💬1</span></div>
+<div class="row lst"><span class="dot p"></span><div><div class="tt">Fix trailing newline in README</div><div class="sub mono">#5 priya · merged 3d</div></div><span class="cnt">💬2</span></div></div>
+
+<div class="m f D"><div class="top"><span class="logo"><i></i></span><span class="crumb">acme / hello / <b>#7</b></span><span class="sp"></span><span class="av a2">de</span></div>
+<div class="hd"><h1>Add --shout flag and locale greetings <span>#7</span></h1><div class="meta"><span class="st">Open</span><span class="br">feat/shout-locale</span>→<span class="br">main</span></div></div>
+<div class="tabs"><a class="on">Conv<span class="n">6</span></a><a>Commits<span class="n">3</span></a><a>Files<span class="n">3</span></a></div>
+<div class="main"><div class="mg" style="margin-top:0"><div class="mh"><span class="ok">✓</span> Can be merged</div>
+<div class="chk"><span class="ok">✓</span><span class="k">Mergeable</span><span class="v">no conflicts</span></div><div class="chk"><span class="ok">✓</span><span class="k">Approvals</span><span class="v">1/1 required</span></div><div class="chk"><span class="ok">✓</span><span class="k">Force-push</span><span class="v">blocked</span></div>
+<div class="act"><span class="seg"><span class="on">Merge</span><span>Squash</span></span><span class="btn gr" style="flex:1;text-align:center">Merge pull request</span></div></div>
+<div class="cm"><div class="ch"><span class="av a1">da</span><b>dana</b> · 2d<span class="rt">author</span></div><div class="b">Adds <code>--shout</code> and <code>--lang fr|de|es</code>. Closes #3.</div></div>
+<div class="cm ap"><div class="ch"><span class="av a3">pr</span><b>priya</b> <b style="color:var(--gr)">approved</b> · 5h</div><div class="b">Looks right. One non-blocking nit.</div></div>
+<div class="ev y" style="padding-left:2px"><b>marcus</b> was requested to review · 41m</div></div>
+<div class="side"><h4>Reviewers</h4><div class="r1"><span class="av a3">pr</span>priya<em><span class="dot g"></span>approved</em></div><div class="r1"><span class="av a4">ma</span>marcus<em><span class="dot y"></span>pending</em></div><h4>Labels</h4><span class="lb l1">enhancement</span><span class="lb l2">i18n</span></div></div>
+
+<div class="m f L"><div class="top"><span class="logo"><i></i></span><span class="crumb">acme / hello / <b>#7</b></span><span class="sp"></span><span class="av a2">de</span></div>
+<div class="tabs"><a>Conv</a><a>Commits</a><a class="on">Files<span class="n">3</span></a></div>
+<div class="rv" style="font-size:11px"><span class="mono">+82 <span style="color:var(--rd)">−14</span></span><span class="sp"></span><span class="mono" style="color:var(--am)">● 2</span><span class="btn gr">Review ▾</span></div>
+<div style="padding:8px"><div class="fh" style="margin-top:0"><b>src/greet.ts</b><span class="cnt">+31 <s>−9</s></span></div>
+<div style="overflow:hidden"><table class="df" style="font-size:10.5px"><tr class="h"><td class="cd">@@ -12,14 +12,36 @@</td></tr>
+<tr class="d"><td class="cd">−export function greet(name) {</td></tr><tr class="a"><td class="cd">+export function greet(name, o) {</td></tr><tr class="a"><td class="cd">+  const lang = o.lang?.toLowerCase();</td></tr><tr class="a"><td class="cd">+  const tpl = table[lang] ?? warn(lang);</td></tr></table></div>
+<div class="thr" style="margin:4px 0 6px"><div class="cm"><div class="ch"><span class="av a3">pr</span><b>priya</b> · resolved</div><div class="b">Log the lang in warn.</div></div></div>
+<div class="fh"><span>▸</span><b>src/locales.ts</b><span class="cnt">+38</span></div><div class="fh" style="margin-top:0;border-radius:0"><span>▸</span><b>test/greet.test.ts</b><span class="cnt">+13 <s>−5</s></span></div></div>
+<div class="side"><h4>Review changes</h4><div class="r1"><span class="rad"></span>Comment</div><div class="r1"><span class="rad on"></span>Approve</div><div class="r1"><span class="rad"></span>Request changes</div><div style="margin-top:6px"><span class="btn gr">Submit review</span></div></div></div>
+</div>
+</body></html>

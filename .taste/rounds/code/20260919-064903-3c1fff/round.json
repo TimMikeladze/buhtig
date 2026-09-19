@@ -1,0 +1,1688 @@
+{
+  "attempt": 1,
+  "brief": "A web UI for bunhub (v0.2), shipped inside the same Bun binary. bunhub v0.1 already exists in this repository: self-hostable git hosting for teams, one Bun binary, Hono JSON API at /api/v1 plus git smart HTTP (repos, orgs, teams, issues, pull requests, reviews, branch protection, webhooks), specified by docs/spec.md and documented in README.md. It has no UI. Audience: small teams who self-host bunhub and want GitHub's everyday screens without GitHub.\n\nThe UI contract is docs/ui-spec.md (committed). Read it, docs/spec.md and README.md before planning or working. In short:\n1. Vite + React 19 + TypeScript in web/, shadcn/ui on Tailwind v4, TanStack Router and Query, one typed API client. Light and dark mode.\n2. The Hono server serves the built UI (hashed /assets, SPA fallback that never shadows /api, /internal, /healthz or git paths, CSP and nosniff headers), and `bun run build` embeds web/dist into dist/bunhub so the binary still runs alone.\n3. Browser auth added to the server: session cookie login/logout (hashed, HttpOnly, SameSite=Lax), CSRF by Origin check on cookie-authenticated writes, login throttle, reserved user/org names, GET /admin/users.\n4. Untrusted content is safe on the session's origin: the raw endpoint never serves HTML or SVG, markdown has raw HTML off, lazy syntax highlighting.\n5. Screens (URL scheme fixed in docs/ui-spec.md): sign in; dashboard; new repo and new org; tokens; admin users; user and org pages with people and teams; team page; org settings; code browser (tree, file, README, branch/tag switcher, clone URL); commits and commit diff; branches and tags; compare and open PR; issues list/new/detail with comments, labels, assignees; pull request list/conversation/commits/files with reviews, mergeability and merge (merge or squash); labels; repo settings (general, access, branch protections, webhooks with deliveries and redeliver).\n6. `bunhub demo` seeds a temp data dir (org acme, public repo acme/hello with history, branches, a tag, an issue, PRs, protection, a webhook) and serves it on 127.0.0.1, signing page loads in as `demo`. `bun run demo` runs it from the compiled binary on $PORT; the smoke and visual checks use it.\n\nDone means: `bun run typecheck` (server and web), `bun test`, `bun run build` and `bun run e2e` pass (e2e keeps every v0.1 step and adds the UI and session checks in docs/ui-spec.md); every screen in the route table loads from `bun run demo` with no console errors and matches the chosen design system; the README gains a Web UI section (screens, demo mode, dev loop, sessions and CSRF) and its API table lists the new endpoints; docs/spec.md's 'Not in v0.1' no longer claims there's no UI. Every route in docs/ui-spec.md must be named in exactly one task's acceptance list.\n\nThis round designs one screen of the app: Design: code browser. Set the visual direction for the repository code screens: repo header with tabs (Code, Issues, Pull requests, Settings), branch/tag switcher, clone URL box, file tree table with last commit, file view with line numbers and highlighting, rendered README, commits list, and commit diff. Cover light and dark, 1440x900 and 390px wide, and follow .ship/design.md.",
+  "candidates": [
+    {
+      "copy": {
+        "broken": [],
+        "reason": "",
+        "trace": "assign passes\n  route clause 2, copy-critic.rkt:36\n    else\n  answered by jev-1.13.0  request req_01a0b86ffd907651a075466f6e1bb579",
+        "verdict": "passes"
+      },
+      "cost_usd": 0.20299999999999999,
+      "critic": {
+        "description": "A warm, cream-and-orange, rounded and friendly design with a hero README illustration, pill buttons, a prominent Clone button and popover, and a sidebar with about, latest tag and languages.",
+        "p": 0.15,
+        "rank": 3,
+        "why": "It is charming, but it is soft and spacious and decorative, which cuts against the dense, calm Linear/Sourcehut references and the small-box self-hoster brief."
+      },
+      "html": "candidates/c1.html",
+      "id": "c1",
+      "metrics": {
+        "backgrounds": [
+          {
+            "n": 26,
+            "value": "rgb(255, 253, 249)"
+          },
+          {
+            "n": 18,
+            "value": "rgb(39, 33, 30)"
+          },
+          {
+            "n": 17,
+            "value": "rgb(247, 239, 226)"
+          },
+          {
+            "n": 9,
+            "value": "rgb(212, 89, 45)"
+          },
+          {
+            "n": 9,
+            "value": "rgb(48, 41, 37)"
+          },
+          {
+            "n": 7,
+            "value": "rgb(253, 248, 240)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(95, 143, 107)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(140, 199, 150)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(233, 176, 74)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(31, 26, 23)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(74, 63, 29)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(226, 240, 220)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(35, 54, 38)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(230, 242, 220)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(75, 127, 196)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(240, 185, 77)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(242, 139, 92)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(122, 107, 176)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(67, 36, 31)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(251, 227, 223)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(37, 56, 42)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(240, 138, 126)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(61, 52, 46)"
+          }
+        ],
+        "colors": [
+          {
+            "n": 79,
+            "value": "rgb(138, 119, 103)"
+          },
+          {
+            "n": 63,
+            "value": "rgb(59, 47, 42)"
+          },
+          {
+            "n": 49,
+            "value": "rgb(240, 230, 218)"
+          },
+          {
+            "n": 34,
+            "value": "rgb(138, 122, 106)"
+          },
+          {
+            "n": 32,
+            "value": "rgb(164, 147, 127)"
+          },
+          {
+            "n": 16,
+            "value": "rgb(140, 184, 240)"
+          },
+          {
+            "n": 15,
+            "value": "rgb(239, 143, 176)"
+          },
+          {
+            "n": 13,
+            "value": "rgb(255, 255, 255)"
+          },
+          {
+            "n": 8,
+            "value": "rgb(168, 153, 138)"
+          },
+          {
+            "n": 7,
+            "value": "rgb(79, 138, 91)"
+          },
+          {
+            "n": 7,
+            "value": "rgb(140, 199, 150)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(165, 209, 138)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(240, 138, 126)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(242, 139, 92)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(184, 69, 58)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(42, 22, 12)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(240, 179, 106)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(255, 248, 240)"
+          }
+        ],
+        "consoleErrors": [],
+        "counts": {},
+        "density": 9.07,
+        "duplicateIcons": [],
+        "fontSizes": [
+          {
+            "n": 128,
+            "value": "12.5px"
+          },
+          {
+            "n": 79,
+            "value": "14px"
+          },
+          {
+            "n": 44,
+            "value": "13px"
+          },
+          {
+            "n": 23,
+            "value": "12px"
+          },
+          {
+            "n": 15,
+            "value": "11px"
+          },
+          {
+            "n": 14,
+            "value": "11.5px"
+          },
+          {
+            "n": 13,
+            "value": "10px"
+          },
+          {
+            "n": 7,
+            "value": "17px"
+          },
+          {
+            "n": 7,
+            "value": "20px"
+          },
+          {
+            "n": 6,
+            "value": "18px"
+          },
+          {
+            "n": 5,
+            "value": "16px"
+          },
+          {
+            "n": 2,
+            "value": "15px"
+          },
+          {
+            "n": 1,
+            "value": "28px"
+          },
+          {
+            "n": 1,
+            "value": "23px"
+          }
+        ],
+        "fonts": [
+          {
+            "n": 202,
+            "value": "Nunito"
+          },
+          {
+            "n": 143,
+            "value": "ui-monospace"
+          }
+        ],
+        "headings": [
+          {
+            "level": 1,
+            "text": "Hello, friend 👋"
+          },
+          {
+            "level": 2,
+            "text": "Quickstart"
+          },
+          {
+            "level": 3,
+            "text": "Clone this repo"
+          },
+          {
+            "level": 3,
+            "text": "ABOUT"
+          },
+          {
+            "level": 3,
+            "text": "LATEST TAG"
+          },
+          {
+            "level": 3,
+            "text": "LANGUAGES"
+          },
+          {
+            "level": 2,
+            "text": "Add --shout flag and a friendlier empty-name greeting"
+          },
+          {
+            "level": 3,
+            "text": "Clone this repo"
+          },
+          {
+            "level": 1,
+            "text": "Hello, friend 👋"
+          },
+          {
+            "level": 2,
+            "text": "Add --shout flag and a friendlier empty-name greeting"
+          }
+        ],
+        "images": 1,
+        "lowContrast": [
+          {
+            "needed": 4.5,
+            "ratio": 3.36,
+            "text": "1 · Code home · light · 1440"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.04,
+            "text": "Jump to a repo, file or person…"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "/"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "DM"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "acme"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "/"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.46,
+            "text": "Public"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "A tiny greeter for the bunhub demo. Say hello like a person "
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "Issues"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.74,
+            "text": "1"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "Pull requests"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.74,
+            "text": "2"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "Settings"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.04,
+            "text": "branches"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.04,
+            "text": "tag"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.04,
+            "text": "press  to switch"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "b"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.79,
+            "text": "Clone"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.99,
+            "text": "MO"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.74,
+            "text": "and a friendlier empty-name greeting"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "a3f9c21"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.74,
+            "text": "2 hours ago"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "Add README quickstart"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "5 days ago"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "Add --shout flag and a friendlier empty-name greeting"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "2 hours ago"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "Cover greet() edge cases with bun test"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "yesterday"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "Initial commit"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "3 weeks ago"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "Initial commit"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "3 weeks ago"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "Add README quickstart"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "5 days ago"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "Bump to v0.2.0"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "3 days ago"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "Switch build to bun build --compile"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "last week"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.42,
+            "text": "# Hello, Maya!"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "Private one day? Use a personal token as the password. Make "
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.04,
+            "text": "About"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.04,
+            "text": "MIT license · 2 contributors"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.04,
+            "text": "Latest tag"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.04,
+            "text": "3 days ago"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.04,
+            "text": "Languages"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.04,
+            "text": "TypeScript 82%  Markdown 12%"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.36,
+            "text": "2 · File view · dark · 1440"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "DM"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.99,
+            "text": "MO"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.84,
+            "text": "1"
+          }
+        ],
+        "lowContrastCount": 151,
+        "pageHeight": 3662,
+        "styles": [],
+        "text": "hi there!\n1 · CODE HOME · LIGHT · 1440\nbunhub\nJump to a repo, file or person…\n/\n+ New\nDM\nacme\n/\nhello\nPublic\n\nA tiny greeter for the bunhub demo. Say hello like a person would.\n\nCode\nIssues1\nPull requests2\nSettings\nmain\n3 branches\n1 tag\npress b to switch\nClone\nMO\nMaya Okafor\nAdd --shout flag and a friendlier empty-name greeting\na3f9c21\n2 hours ago\n14 commits\ndocs\nAdd README quickstart\n5 days ago\nsrc\nAdd --shout flag and a friendlier empty-name greeting\n2 hours ago\ntest\nCover greet() edge cases with bun test\nyesterday\n.gitignore\nInitial commit\n3 weeks ago\nLICENSE\nInitial commit\n3 weeks ago\nREADME.md\nAdd README quickstart\n5 days ago\npackage.json\nBump to v0.2.0\n3 days ago\ntsconfig.json\nSwitch build to bun build --compile\nlast week\nREADME.md\nHello, friend 👋\n\nhello is the smallest project we could think of that still has history, branches, a tag and a couple of open pull requests. Clone it, poke around, break it on a branch.\n\nQuickstart\nbun install\nbun run src/greet.ts Maya   # Hello, Maya!\n\nWant it louder? Pass --shout. Found a bug? Open an issue, we're friendly.\n\nClone this repo\nhttp://127.0.0.1:3000/acme/hello.git\nCopy\n\nPrivate one day? Use a personal token as the password. Make one under Settings → Tokens.\n\nABOUT\n\nJust a greeter, built with Bun. Zero dependencies, lots of manners.\n\nMIT license · 2 contributors\n\nLATEST TAG\nv0.2.0\n3 days ago\nLANGUAGES\n\nTypeScript 82%  Markdown 12%\n\n2 · FILE VIEW · DARK · 1440\nbunhub\nJump to a repo, file or person…\n/\n+ New\nDM\nacme\n/\nhello\nPublic\n\nA tiny greeter for the bunhub demo. Say hello like a person would.\n\nCode\nIssues1\nPull requests2\nSettings\nmain\nhello/src/greet.ts\n17 lines · 512 B\nRaw\nHistory\nCopy\nMO\nMaya Okafor\nAdd --shout flag and a friendlier empty-name greeting\na3f9c21\n2 hours ago\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\nimport { pickEmoji } from \"./emoji\";\n \nexport interface GreetOptions {\n  name?: string;\n  shout?: boolean;\n}\n \n/** Say hello like a person would. */\nexport function greet(opts: GreetOptions = {}): string {\n  const name = opts.name?.trim() || \"friend\";\n  const line = `Hello, ${name}! ${pickEmoji()}`;\n  return opts.shout ? line.toUpperCase() : line;\n}\n \nif (import.meta.main) {\n  console.log(greet({ name: Bun.argv[2] }));\n}\n\nTip: click a line number to link straight to it. Highlighting loads lazily, so big files stay snappy.\n\n3 · COMMITS LIST (LIGHT) AND COMMIT DIFF (DARK) · 676 EACH\nmain\n14\ncommits on main\nCommits on Sep 18, 2026\nMO\nAdd --shout flag and a friendlier empty-name greeting\nMaya Okafor · 2 hours ago\na3f9c21\nTR\nCover greet() edge cases with bun test\nTomás Rey · yesterday\n7be40d8\nCommits on Sep 15, 2026\nDM\nBump to v0.2.0\ndemo · 3 days ago\nv0.2.0\nc41d6e0\nTR\nAdd README quickstart\nTomás Rey · 5 days ago\n19ab8f3\nMO\nSwitch build to bun build --compile\nMaya Okafor · last week\ne02c7a5\n\nThat's the last page. Nine older commits are tucked away behind “Older”.\n\nAdd --shout flag and a friendlier empty-name greeting\n\nMO\nMaya Okafor\ncommitted 2 hours ago ·\na3f9c21\nparent\n7be40d8\n\n2 files changed\n+9\n−3\nsrc/greet.ts\n+7\n−2\nsrc/greet.ts\n@@ -7,6 +8,9 @@ export function greet\n8\n8\nexport function greet(opts: GreetOptions = {}) {\n9\n−\n  const name = opts.name || \"world\";\n9\n+\n  const name = opts.name?.trim() || \"friend\";\n10\n+\n  const line = `Hello, ${name}! ${pickEmoji()}`;\n10\n−\n  return `Hello, ${name}!`;\n11\n+\n  return opts.shout ? line.toUpperCase() : line;\n11\n12\n}\ntest/greet.test.ts\n+2\n−1\n· collapsed, it looked fine\n4 · PHONE · 390 · LIGHT HOME WITH CLONE OPEN · DARK FILE · LIGHT DIFF\nbunhub\nDM\nacme\n/\nhello\nPublic\n\nA tiny greeter for the bunhub demo.\n\nCode\nIssues1\nPRs2\nSettings\nmain\n3 branches\n1 tag\nClone this repo\nhttp://127.0.0.1:3000/acme/hello.git\n\nUse a personal token as the password.\n\nMO\nAdd --shout flag\na3f9c21\ndocs\n5 days ago\nsrc\n2 hours ago\ntest\nyesterday\nREADME.md\n5 days ago\npackage.json\n3 days ago\nHello, friend 👋\n\nThe smallest project with real history, branches and open PRs.\n\nbunhub\nDM\nacme\n/\nhello\nCode\nIssues1\nPRs2\nSettings\nmain\nsrc / greet.ts\n17 lines · 512 B\nRaw\nCopy\n9\n10\n11\n12\n13\n14\n15\n16\n17\nexport function greet(opts) {\n  const name = opts.name?.trim() || \"friend\";\n  const line = `Hello, ${name}!`;\n  return opts.shout ? line.toUpperCase() : line;\n}\n \nif (import.meta.main) {\n  console.log(greet({ name: Bun.argv[2] }));\n}\n\nScroll sideways for long lines. Line 12 is highlighted because the link ends in #L12.\n\nbunhub\nDM\nAdd --shout flag and a friendlier empty-name greeting\n\nMO\nMaya\n· 2 hours ago ·\na3f9c21\n\n2 files\n+9\n−3\nsrc/greet.ts\n@@ -7,6 +8,9 @@\n9\n−\n  const name = opts.name || \"world\";\n9\n+\n  const name = opts.name?.trim() || \"friend\";\n10\n+\n  const line = `Hello, ${name}!`;\n10\n−\n  return `Hello, ${name}!`;\n11\n+\n  return opts.shout ? line.toUpperCase() : line;\n\nGreen for what arrived, rose for what left. Easy on the eyes at 2 a.m.",
+        "textLength": 4783,
+        "title": "bunhub · code browser · warm direction",
+        "width": 1440
+      },
+      "recipe": {
+        "option": "warm",
+        "strategy": "lens",
+        "text": "warm and human: soft color, friendly illustration drawn in SVG, conversational copy"
+      },
+      "shot": "shots/c1.png",
+      "status": "eligible",
+      "summary": "A cozy, cream-and-terracotta take on the repo screens, with a friendly bun mascot, rounded Nunito type, soft cards and chatty microcopy over GitHub's familiar layout, shown in light and dark at 1440 and 390 px.",
+      "title": "Warm Bun Burrow",
+      "violations": []
+    },
+    {
+      "copy": {
+        "broken": [],
+        "reason": "",
+        "trace": "assign passes\n  route clause 2, copy-critic.rkt:36\n    else\n  answered by jev-1.13.0  request req_01a0b86ffe2f7a089a917b74610a9a90",
+        "verdict": "passes"
+      },
+      "cost_usd": 0.214998,
+      "critic": {
+        "description": "A Linear-style dense UI with a 40px bar, 30px rows, an amber selected-row accent, status dots for branches and PRs, keyboard hints, a sidebar with refs and activity, and a branch switcher with a filter box.",
+        "p": 0.55,
+        "rank": 1,
+        "why": "It follows the stated references closely: GitHub vocabulary, Linear's dots and keyboard hints, hairline Sourcehut borders, and a design-notes panel that justifies each choice."
+      },
+      "html": "candidates/c2.html",
+      "id": "c2",
+      "metrics": {
+        "backgrounds": [
+          {
+            "n": 32,
+            "value": "rgb(255, 255, 255)"
+          },
+          {
+            "n": 24,
+            "value": "rgb(244, 242, 236)"
+          },
+          {
+            "n": 23,
+            "value": "rgb(26, 26, 24)"
+          },
+          {
+            "n": 15,
+            "value": "rgb(180, 83, 9)"
+          },
+          {
+            "n": 12,
+            "value": "rgb(47, 158, 91)"
+          },
+          {
+            "n": 9,
+            "value": "rgb(240, 160, 75)"
+          },
+          {
+            "n": 8,
+            "value": "rgb(251, 250, 247)"
+          },
+          {
+            "n": 7,
+            "value": "rgb(33, 32, 30)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(42, 33, 24)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(124, 92, 214)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(109, 106, 97)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(209, 69, 59)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(19, 19, 18)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(231, 246, 234)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(253, 241, 224)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(76, 194, 127)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(253, 236, 236)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(217, 154, 18)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(49, 120, 198)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(137, 224, 81)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(170, 170, 170)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(165, 140, 240)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(232, 178, 58)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(152, 148, 138)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(227, 223, 213)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(31, 30, 27)"
+          }
+        ],
+        "colors": [
+          {
+            "n": 124,
+            "value": "rgb(109, 106, 97)"
+          },
+          {
+            "n": 91,
+            "value": "rgb(31, 30, 27)"
+          },
+          {
+            "n": 53,
+            "value": "rgb(232, 229, 221)"
+          },
+          {
+            "n": 38,
+            "value": "rgb(152, 148, 138)"
+          },
+          {
+            "n": 26,
+            "value": "rgb(119, 116, 107)"
+          },
+          {
+            "n": 19,
+            "value": "rgb(243, 240, 232)"
+          },
+          {
+            "n": 17,
+            "value": "rgb(214, 138, 208)"
+          },
+          {
+            "n": 15,
+            "value": "rgb(138, 135, 125)"
+          },
+          {
+            "n": 13,
+            "value": "rgb(127, 176, 255)"
+          },
+          {
+            "n": 12,
+            "value": "rgb(143, 209, 158)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(251, 250, 247)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(240, 160, 75)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(154, 59, 140)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(44, 122, 75)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(19, 19, 18)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(47, 158, 91)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(209, 69, 59)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(36, 86, 184)"
+          },
+          {
+            "n": 4,
+            "value": "rgba(0, 0, 0, 0.533)"
+          },
+          {
+            "n": 3,
+            "value": "rgba(255, 255, 255, 0.533)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(180, 83, 9)"
+          }
+        ],
+        "consoleErrors": [],
+        "counts": {},
+        "density": 10.45,
+        "duplicateIcons": [
+          [
+            "acme / hello",
+            "acme / hello / commits / main"
+          ]
+        ],
+        "fontSizes": [
+          {
+            "n": 150,
+            "value": "13px"
+          },
+          {
+            "n": 117,
+            "value": "12.5px"
+          },
+          {
+            "n": 100,
+            "value": "12px"
+          },
+          {
+            "n": 63,
+            "value": "11px"
+          },
+          {
+            "n": 9,
+            "value": "9px"
+          },
+          {
+            "n": 7,
+            "value": "11.5px"
+          },
+          {
+            "n": 3,
+            "value": "17px"
+          },
+          {
+            "n": 3,
+            "value": "10px"
+          },
+          {
+            "n": 1,
+            "value": "22px"
+          },
+          {
+            "n": 1,
+            "value": "15px"
+          },
+          {
+            "n": 1,
+            "value": "19px"
+          }
+        ],
+        "fonts": [
+          {
+            "n": 246,
+            "value": "system-ui"
+          },
+          {
+            "n": 209,
+            "value": "ui-monospace"
+          }
+        ],
+        "headings": [
+          {
+            "level": 1,
+            "text": "acme /\nhello\npublic"
+          },
+          {
+            "level": 3,
+            "text": "README.md"
+          },
+          {
+            "level": 1,
+            "text": "hello"
+          },
+          {
+            "level": 2,
+            "text": "Endpoints"
+          },
+          {
+            "level": 2,
+            "text": "greet: fall back to “world” for empty names"
+          },
+          {
+            "level": 3,
+            "text": "src/greet.ts\nUnified · Split"
+          },
+          {
+            "level": 3,
+            "text": "README.md"
+          },
+          {
+            "level": 1,
+            "text": "hello"
+          },
+          {
+            "level": 2,
+            "text": "DIRECTION"
+          },
+          {
+            "level": 2,
+            "text": "PALETTE"
+          },
+          {
+            "level": 2,
+            "text": "KEYS"
+          },
+          {
+            "level": 2,
+            "text": "MOBILE"
+          }
+        ],
+        "images": 0,
+        "lowContrast": [
+          {
+            "needed": 4.5,
+            "ratio": 4.1,
+            "text": "01 · Code root · light · 1440"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.1,
+            "text": "02 · File view + branch switcher · dark · 1440"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "1"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "2"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "4"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "5"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "6"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "// GET /hello/:name → JSON greeting, falls back to \"world\""
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "7"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "10"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "11"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "12"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "13"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "14"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "15"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "16"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "17"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.1,
+            "text": "03 · Commits list + commit diff · light · 1440"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.26,
+            "text": "+18"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.35,
+            "text": "−4"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.41,
+            "text": "+6"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.41,
+            "text": "+11"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.41,
+            "text": "+1"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.59,
+            "text": "1"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.59,
+            "text": "1"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.15,
+            "text": "2"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.21,
+            "text": "2"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.21,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.59,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.59,
+            "text": "4"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.59,
+            "text": "4"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.59,
+            "text": "5"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.15,
+            "text": "5"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.21,
+            "text": "6"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.21,
+            "text": "7"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.21,
+            "text": "// shared with the server's route fallback"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.59,
+            "text": "6"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.59,
+            "text": "8"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.1,
+            "text": "04 · 390px · light + dark · notes"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "1"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "2"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "4"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "5"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "6"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "// GET /hello/:name → JSON"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "7"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "10"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.73,
+            "text": "11"
+          }
+        ],
+        "lowContrastCount": 65,
+        "pageHeight": 3562,
+        "styles": [],
+        "text": "01 · CODE ROOT · LIGHT · 1440\nacme / hello\npublic\nJump to file…\nt\n?\nD\nacme /\nhello\npublic\nTiny Bun HTTP service that says hello. Seeded by bunhub demo.\nCode\nIssues\n1\nPull requests\n2\nSettings\nmain\n▾\nb\n/\n142 commits\n4 branches\n1 tag\nCompare\nHTTPS\nhttp://localhost:3000/acme/hello.git\n⧉\nM\nmira · Merge #7: greet falls back to “world” for empty names\na3f9c21\n2 hours ago\n.github\nchore: drop unused workflow stub\n3 weeks ago\ndocs\ndocs: explain the demo seed\n5 days ago\nsrc\ngreet: fall back to “world” for empty names\n2 hours ago\ntest\ntest: cover empty and whitespace names\n2 hours ago\n.gitignore\ninit: hello service\n3 weeks ago\nLICENSE\ninit: hello service\n3 weeks ago\nREADME.md\nreadme: add curl example\n2 hours ago\nbun.lock\ndeps: bump hono to 4.6\n2 weeks ago\npackage.json\ndeps: bump hono to 4.6\n2 weeks ago\ntsconfig.json\ninit: hello service\n3 weeks ago\nj k move\n↵ open\nt jump to file\ng c commits\nREADME.md\nhello\n\nA tiny Bun HTTP service that greets whoever asks. It is the repository bunhub demo seeds so every screen has something to show.\n\nbun install\nbun run src/server.ts\ncurl localhost:3000/hello/ada\nEndpoints\nGET /hello/:name? returns a JSON greeting\nGET /healthz returns ok\n\nContributing: branch off main, open a pull request, get one review. See docs/\n\nABOUT\n\nSays hello over HTTP. Public demo repository with history, four branches and one tag.\n\nbunhonodemo\nREFS\n  main\ndefault\n  feat/greeting-i18n\nPR #8\n  fix/empty-name\nPR #7\n  docs/readme\n3d\nv0.1.0\ntag\nLANGUAGES\nTypeScript\n88%\nShell\n8%\nACTIVITY\n  1 open issue\n#3\n  2 open PRs\n#7 #8\n  main protected\n1 review\n02 · FILE VIEW + BRANCH SWITCHER · DARK · 1440\nacme / hello\npublic\nJump to file…\nt\nD\nCode\nIssues\n1\nPull requests\n2\nSettings\nfeat/\nBranches 4\nTags 1\nmain\ndefault ✓\nfeat/greeting-i18n\nahead 3\nfix/empty-name\nahead 1\ndocs/readme\n3 days\n↑↓ select · ↵ switch · esc close\n  main\nb\n.github\ndocs\nsrc\ngreet.ts\nserver.ts\nstore.ts\ntest\ngreet.test.ts\npackage.json\nREADME.md\ntsconfig.json\nhello / src / server.ts\nmain@a3f9c21\nM\nmira greet: fall back to “world” for empty names\n2 hours ago\n16 lines · 412 B · TypeScript\nRaw\nw\nHistory\nh\nCopy\ny\n\n1\nimport { Hono } from \"hono\";\n\n2\nimport { greet } from \"./greet\";\n\n3\n\n4\nconst app = new Hono();\n\n5\n\n6\n// GET /hello/:name → JSON greeting, falls back to \"world\"\n\n7\napp.get(\"/hello/:name?\", (c) => {\n\n8\n  const name = c.req.param(\"name\") ?? \"world\";\n\n9\n  return c.json({ message: greet(name), at: Date.now() });\n\n10\n});\n\n11\n\n12\napp.get(\"/healthz\", (c) => c.text(\"ok\"));\n\n13\n\n14\nexport default {\n\n15\n  port: Number(process.env.PORT ?? 3000),\n\n16\n  fetch: app.fetch,\n\n17\n};\n\nSelected #L8-L9 · shift+click extends\nRaw is served as text/plain, never HTML or SVG\n03 · COMMITS LIST + COMMIT DIFF · LIGHT · 1440\nacme / hello / commits / main\nj\nk\nD\nCode\nIssues\n1\nPull requests\n2\nSettings\nTODAY\ngreet: fall back to “world” for empty names\nmira · via PR #7 · squash\na3f9c21\nreadme: add curl example\nmira · direct push\n5be07d4\nLAST WEEK\ndocs: explain the demo seed\ndemo · via PR #5 · merge\nc81d3e0\ntest: cover empty and whitespace names\nada · via PR #4 · squash\n19ac6f2\nEARLIER\ndeps: bump hono to 4.6\nada · direct push\n7d20b9a\nchore: drop unused workflow stub\nada · direct push\ne4410ff\ninit: hello service\nada · direct push\n0f3a9bd\n↵ open\n● purple = merged via PR\ngreet: fall back to “world” for empty names\n\nTrim the name first; blank input used to yield “Hello, !”. Adds tests for empty and whitespace-only names.\n\nM\nmira\ncommitted 2 hours ago\na3f9c21\nparent 5be07d4\n+18 −4 in 3 files\nsrc/greet.ts\n+6 −2\ntest/greet.test.ts\n+11 −0\nREADME.md\n+1 −2\nsrc/greet.ts\nUnified · Split\n@@ -1,9 +1,13 @@ export function greet\n\n1\n1\nexport function greet(name: string): string {\n\n2\n  return `Hello, ${name}!`;\n\n2\n  const who = name.trim() || \"world\";\n\n3\n  return `Hello, ${who}!`;\n\n3\n4\n}\n\n4\n5\n\n5\nexport const DEFAULT = \"world\";\n\n6\nexport const DEFAULT_NAME = \"world\";\n\n7\n// shared with the server's route fallback\n\n6\n8\n\n04 · 390PX · LIGHT + DARK · NOTES\nacme / hello\n☰\nD\nTiny Bun HTTP service that says hello.\nCode\nIssues\n1\nPull requests\n2\nSettings\nmain\n▾\n142 commits\nCompare\nHTTPS\nlocalhost:3000/acme/hello.git\n⧉\nM\nmira greet: fall back…\n2h\n.github\n3w\ndocs\n5d\nsrc\n2h\ntest\n2h\nREADME.md\n2h\npackage.json\n2w\ntsconfig.json\n3w\nREADME.md\nhello\n\nA tiny Bun HTTP service that greets whoever asks.\n\nbun install\nbun run src/server.ts\nacme / hello\nD\nCode\nIssues\n1\nPull requests\n2\nSettings\nmain\n▾\nsrc / server.ts\nM\nmira greet: fall back…\n2h\n16 lines · 412 B\nRaw\nCopy\n\n1\nimport { Hono } from \"hono\";\n\n2\nimport { greet } from \"./greet\";\n\n3\n\n4\nconst app = new Hono();\n\n5\n\n6\n// GET /hello/:name → JSON\n\n7\napp.get(\"/hello/:name?\", (c) => {\n\n8\n  const name = c.req.param(\"name\")\n\n9\n    ?? \"world\";\n\n10\n  return c.json({ message:\n\n11\n});\n\nCode scrolls sideways; line numbers stay put.\nDIRECTION\nLinear's shell: 40px bar, 30px rows, selected row = amber left rule, kbd hints instead of buttons.\nSourcehut/Gitea's skin: warm paper, hairline borders, 3–4px radii, no shadows (except menus), monospace for every ref, path and hash.\nStatus by dot only: green default/open, purple merged via PR, amber in review, red protected.\nOne system-font stack; zero web fonts or images, so it stays light on a small box.\nPALETTE\nbg\npanel\nline\nink\namber\ndk bg\ndk amb\nKEYS\nt jump to file · b switch ref · y permalink · w raw · g c commits\nMOBILE\nTree drops the message column; tabs scroll; clone URL becomes a full-width row.",
+        "textLength": 5360,
+        "title": "bunhub · code browser",
+        "width": 1440
+      },
+      "recipe": {
+        "a": "Linear: dense, calm, keyboard-friendly; status as small colored dots, no heavy chrome",
+        "b": "Sourcehut and Gitea: fast, information-dense, works for a self-hoster on a small box",
+        "option": "Linear:×Sourcehut",
+        "strategy": "remix"
+      },
+      "shot": "shots/c2.png",
+      "status": "eligible",
+      "summary": "Linear's calm, keyboard-first structure (thin bars, status dots, kbd hints, master/detail commits) drawn in Sourcehut/Gitea's flat, warm-paper, system-font, monospace-forward language with one burnt-amber accent, shown in light and dark at 1440 and 390.",
+      "title": "Dense Linear-shell, Sourcehut skin",
+      "violations": []
+    },
+    {
+      "copy": {
+        "broken": [],
+        "reason": "",
+        "trace": "assign passes\n  route clause 2, copy-critic.rkt:36\n    else\n  answered by jev-1.13.0  request req_01a0b86ffed07c0a8d3aefb08477ffc5",
+        "verdict": "passes"
+      },
+      "cost_usd": 0.1786,
+      "critic": {
+        "description": "A monospace, Gitea/Sourcehut-style information-dense UI with a top nav, a file table with sizes and hashes, a facts sidebar, a branch/tag dropdown, and commits grouped by day with author-colored chips.",
+        "p": 0.3,
+        "rank": 2,
+        "why": "It is very dense and fast, which suits the self-hoster, but it looks more utilitarian and cramped, with less Linear polish, and the diff alignment looks rough."
+      },
+      "html": "candidates/c3.html",
+      "id": "c3",
+      "metrics": {
+        "backgrounds": [
+          {
+            "n": 29,
+            "value": "rgb(243, 241, 234)"
+          },
+          {
+            "n": 19,
+            "value": "rgb(255, 255, 255)"
+          },
+          {
+            "n": 16,
+            "value": "rgb(27, 26, 22)"
+          },
+          {
+            "n": 15,
+            "value": "rgb(42, 157, 74)"
+          },
+          {
+            "n": 12,
+            "value": "rgb(21, 20, 17)"
+          },
+          {
+            "n": 10,
+            "value": "rgb(231, 246, 233)"
+          },
+          {
+            "n": 7,
+            "value": "rgb(180, 83, 9)"
+          },
+          {
+            "n": 7,
+            "value": "rgb(245, 181, 86)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(226, 223, 212)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(250, 249, 245)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(15, 14, 12)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(42, 33, 20)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(58, 166, 118)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(91, 141, 239)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(210, 59, 48)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(253, 236, 235)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(59, 130, 246)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(141, 135, 122)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(217, 138, 0)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(138, 92, 246)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(76, 194, 110)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(199, 95, 168)"
+          }
+        ],
+        "colors": [
+          {
+            "n": 140,
+            "value": "rgb(115, 110, 97)"
+          },
+          {
+            "n": 86,
+            "value": "rgb(29, 27, 22)"
+          },
+          {
+            "n": 77,
+            "value": "rgb(141, 135, 122)"
+          },
+          {
+            "n": 42,
+            "value": "rgb(230, 226, 214)"
+          },
+          {
+            "n": 24,
+            "value": "rgb(255, 126, 176)"
+          },
+          {
+            "n": 20,
+            "value": "rgb(125, 180, 255)"
+          },
+          {
+            "n": 19,
+            "value": "rgb(11, 92, 173)"
+          },
+          {
+            "n": 15,
+            "value": "rgb(180, 83, 9)"
+          },
+          {
+            "n": 15,
+            "value": "rgb(245, 181, 86)"
+          },
+          {
+            "n": 11,
+            "value": "rgb(143, 209, 143)"
+          },
+          {
+            "n": 11,
+            "value": "rgb(195, 163, 255)"
+          },
+          {
+            "n": 9,
+            "value": "rgb(108, 176, 255)"
+          },
+          {
+            "n": 7,
+            "value": "rgb(42, 157, 74)"
+          },
+          {
+            "n": 5,
+            "value": "rgb(184, 179, 166)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(210, 59, 48)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(108, 103, 92)"
+          }
+        ],
+        "consoleErrors": [],
+        "counts": {},
+        "density": 14.72,
+        "duplicateIcons": [],
+        "fontSizes": [
+          {
+            "n": 369,
+            "value": "12px"
+          },
+          {
+            "n": 53,
+            "value": "11px"
+          },
+          {
+            "n": 30,
+            "value": "10px"
+          },
+          {
+            "n": 14,
+            "value": "15px"
+          },
+          {
+            "n": 10,
+            "value": "13px"
+          },
+          {
+            "n": 9,
+            "value": "14px"
+          },
+          {
+            "n": 2,
+            "value": "20px"
+          }
+        ],
+        "fonts": [
+          {
+            "n": 474,
+            "value": "ui-monospace"
+          },
+          {
+            "n": 8,
+            "value": "-apple-system"
+          },
+          {
+            "n": 5,
+            "value": "monospace"
+          }
+        ],
+        "headings": [
+          {
+            "level": 1,
+            "text": "hello"
+          },
+          {
+            "level": 2,
+            "text": "Run it"
+          },
+          {
+            "level": 2,
+            "text": "Endpoints"
+          },
+          {
+            "level": 1,
+            "text": "hello"
+          }
+        ],
+        "images": 0,
+        "lowContrast": [
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "/"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "+ New"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "demo"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "1"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "2"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "t"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "HTTP"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "SSH"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.44,
+            "text": "a3f9c21"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "2 h ago"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "raw"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "history"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.43,
+            "text": "default ✓"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.27,
+            "text": "// liveness probe for load balancers"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "1"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "2"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "demo · 2 h ago ·  · parent  ·   in 3 files"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.44,
+            "text": "a3f9c21"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.09,
+            "text": "+24"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "−1"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.49,
+            "text": "+3"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.49,
+            "text": "+9"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.49,
+            "text": "+12"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "@@ -3,7 +3,15 @@ import type { Server }"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.45,
+            "text": "-app.get(\"/healthz\", (c) => c.text(\"ok\"));"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "@@ -14,3 +22,10 @@"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "⌕"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "demo"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "1"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "2"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.44,
+            "text": "a3f9c21"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.27,
+            "text": "// liveness probe"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "⌕"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "demo"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "1"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "2"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "demo · 2 h ·"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.44,
+            "text": "a3f9c21"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "· 3 files"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.09,
+            "text": "+24"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.21,
+            "text": "−1"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.49,
+            "text": "+9"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.49,
+            "text": "+12"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.5,
+            "text": "@@ -3,7 +3,15 @@"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.45,
+            "text": "-app.get(\"/healthz\", …"
+          }
+        ],
+        "lowContrastCount": 45,
+        "pageHeight": 2661,
+        "styles": [],
+        "text": "1 · CODE ROOT · LIGHT · 1440×900 — TREE, CLONE BOX, README, FACTS SIDEBAR\nbunhub\nDashboard\nRepositories\nOrgs\nJump to repo, file, user… /\n+ New\ndemo\nacme\n/\nhello\npublic\nGreets people over HTTP. Demo service for bunhub.\n4 branches\n3 tags\n42 commits\n1.4 MB\nCode\nIssues1\nPull requests2\nCommits\nBranches\nSettings\nmain\n▾\nhello /\nGo to file\nt\n· 4 branches · 3 tags · latest v0.3.1\nHTTP\nhttp://bunhub.acme.dev/acme/hello.git\ncopy\nSSH\nn/a — HTTP only\ndemo\nAdd /healthz and graceful shutdown on SIGTERM\na3f9c21\n2 h ago\n42 commits\ndocs\nDocument the health probe\n—\n91be0d4\n2 h ago\nsrc\nAdd /healthz and graceful shutdown on SIGTERM\n—\na3f9c21\n2 h ago\ntest\nAdd /healthz and graceful shutdown on SIGTERM\n—\na3f9c21\n2 h ago\n.gitignore\nIgnore bun.lockb and .env\n41 B\n07c2e5a\n3 wk ago\nLICENSE\nInitial commit\n1.1 KB\ne10ad93\n6 wk ago\nREADME.md\nDocument the health probe\n1.3 KB\n91be0d4\n2 h ago\nbun.lock\nBump hono to 4.6.3\n18 KB\nc58b7f0\n5 d ago\npackage.json\nBump hono to 4.6.3\n612 B\nc58b7f0\n5 d ago\ntsconfig.json\nEnable strict and noUncheckedIndexedAccess\n388 B\n5d2a118\n3 wk ago\nREADME.md\nraw\nhistory\nhello\n\nA tiny HTTP service that greets people by name. It exists to show what a healthy repo looks like on bunhub: history, branches, a tag, an issue and two open pull requests.\n\nRun it\nbun install\nPORT=3000 bun run src/server.ts\ncurl localhost:3000/hello/ada   # Hello, Ada!\nEndpoints\nGET /hello/:name — greeting, name capped at 64 chars\nGET /healthz — {\"ok\":true} plus uptime in ms\nABOUT\nGreets people over HTTP. Demo service for bunhub.\nCLONE\ngit clone http://bunhub.acme.dev/acme/hello.git\nToken as password for private repos.\nREPO\ndefault\nmain (protected)\nowner\nacme\nvisibility\npublic\nwebhooks\n1 active\ncreated\n2026-07-30\nLANGUAGES\nTypeScript\n78.0%\nMarkdown\n14.0%\nJSON\n8.0%\nBRANCHES\nmain · default\nfeat/greet-lang · PR #2 · ↑3 ↓0\nfix/trim-name · PR #3 · ↑1 ↓2\n+ 1 more\nTAGS\nv0.3.1 a3f9c21 · 2 h ago\n2 · FILE VIEW · DARK · 1440×900 — BRANCH/TAG SWITCHER OPEN, LINE NUMBERS, HIGHLIGHTING, PERMALINK LINE\nbunhub\nDashboard\nRepositories\nOrgs\nJump to repo, file, user… /\n+ New\ndemo\nacme\n/\nhello\npublic\n4 branches\n3 tags\n42 commits\nCode\nIssues1\nPull requests2\nCommits\nBranches\nSettings\nmain\n▾\nhello / src / server.ts\nHTTP\nhttp://bunhub.acme.dev/acme/hello.git\ncopy\nFilter branches and tags…\nmain\ndefault ✓\nfeat/greet-lang\n3 d\nfix/trim-name\n1 d\nchore/ci-cache\n2 wk\nv0.3.1\ntag\nv0.3.0\ntag\ndemo\nAdd /healthz and graceful shutdown on SIGTERM\na3f9c21\n2 h ago\nserver.ts\n24 lines\n· 702 B\n· TypeScript\nRaw\nHistory\nCopy path\nPermalink\ny\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\nimport { Hono } from \"hono\";\nimport { greet } from \"./greet\";\nimport type { Server } from \"bun\";\n\nconst app = new Hono();\nconst started = Date.now();\n\n// liveness probe for load balancers\n\napp.get(\"/healthz\", (c) => c.json({ ok: true, up: Date.now() - started }));\n\n\napp.get(\"/hello/:name\", (c) => {\n  const name = c.req.param(\"name\").slice(0, 64);\n  return c.text(greet(name));\n});\n\nexport const server: Server = Bun.serve({\n  port: Number(process.env.PORT ?? 3000),\n  fetch: app.fetch,\n});\n\nprocess.on(\"SIGTERM\", async () => {\n  await server.stop();\n  process.exit(0);\n});\n3 · COMMITS LIST · DARK · GROUPED BY DAY\nacme\n/\nhello\npublic\nCode\nIssues1\nPull requests2\nCommits\nSettings\nmain\n▾\n42 commits · 4 authors\nCompare\nSep 18, 2026\nAdd /healthz and graceful shutdown on SIGTERM\ndemo\na3f9c21\n2 h ago\nDocument the health probe\nmira\n91be0d4\n2 h ago\nSep 13, 2026\nBump hono to 4.6.3\njonas\nc58b7f0\n5 d ago\nMerge pull request #1 from acme/fix/cors-preflight\ndemo\n4be7a90\n5 d ago\nAnswer OPTIONS preflight before auth\npriya\nd02f6c3\n5 d ago\nAug 28, 2026\nEnable strict and noUncheckedIndexedAccess\njonas\n5d2a118\n3 wk ago\nIgnore bun.lockb and .env\nmira\n07c2e5a\n3 wk ago\nInitial commit\ndemo\ne10ad93\n6 wk ago\nOlder · Newer — 20 per page\n4 · COMMIT DIFF · LIGHT · UNIFIED\nacme\n/\nhello\npublic\nCode\nIssues1\nPull requests2\nCommits\nSettings\nAdd /healthz and graceful shutdown on SIGTERM\ndemo · 2 h ago · a3f9c21 · parent 91be0d4 · +24 −1 in 3 files\nREADME.md\n+3\nsrc/server.ts\n+9 −1\ntest/health.test.ts\n+12\nsrc/server.ts\n@@ -3,7 +3,15 @@ import type { Server }\n3\n3\n \n4\n4\n const app = new Hono();\n5\n+const started = Date.now();\n6\n+\n7\n+// liveness probe for load balancers\n8\n+app.get(\"/healthz\", (c) => c.json({ ok: true }));\n5\n9\n \n6\n-app.get(\"/healthz\", (c) => c.text(\"ok\"));\n7\n10\n app.get(\"/hello/:name\", (c) => {\n@@ -14,3 +22,10 @@\n23\n+process.on(\"SIGTERM\", async () => {\n24\n+  await server.stop();\n25\n+  process.exit(0);\n26\n+});\n5 · MOBILE · 390PX — LIGHT TREE · DARK FILE · LIGHT DIFF\nbunhub\n⌕\ndemo\nacme\n/\nhello\npublic\nCode\nIssues1\nPRs2\nCommits\nSettings\nmain\n▾\nClone ▾\n4 br · 3 tags\ngit clone http://bunhub.acme.dev/acme/hello.git\ncopy\ndemo\nAdd /healthz and graceful…\na3f9c21\n docs\n2 h\n src\n2 h\n test\n2 h\n .gitignore\n3 wk\n LICENSE\n6 wk\n README.md\n2 h\n package.json\n5 d\nREADME.md\nhello\n\nA tiny HTTP service that greets people by name.\n\nbunhub\n⌕\ndemo\nacme\n/\nhello\npublic\nCode\nIssues1\nPRs2\nCommits\nSettings\nmain\n▾\nsrc / server.ts\nserver.ts\n24 L · 702 B\nRaw\n⋯\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\nimport { Hono } from \"hono\";\nimport { greet } from \"./greet\";\nimport type { Server }…\n\nconst app = new Hono();\nconst started = Date.now();\n\n// liveness probe\n\napp.get(\"/healthz\", …\n\n\napp.get(\"/hello/:name\", …\n  const name = c.req…\nscroll → for long lines\nbunhub\n⌕\ndemo\nacme\n/\nhello\npublic\nCode\nIssues1\nPRs2\nCommits\nSettings\nAdd /healthz and graceful shutdown on SIGTERM\ndemo · 2 h · a3f9c21\n+24 −1 · 3 files\nsrc/server.ts\n+9 −1\ntest/health.test.ts\n+12\n@@ -3,7 +3,15 @@\n4\n4\n const app = new Hono();\n5\n+const started = Date.now();\n8\n+app.get(\"/healthz\", …\n6\n-app.get(\"/healthz\", …\n7\n10\n app.get(\"/hello/:name\", …",
+        "textLength": 5641,
+        "title": "bunhub · code browser · dense",
+        "width": 1440
+      },
+      "recipe": {
+        "option": "dense",
+        "strategy": "constraint",
+        "text": "information-dense, like a terminal or a trading screen: small type, tight spacing, lots of real detail"
+      },
+      "shot": "shots/c3.png",
+      "status": "eligible",
+      "summary": "A trading-screen-dense take on the repo screens: 12px monospace data, 22px rows, hairline borders, one amber accent, status as tiny dots, with a sidebar of real repo facts, shown in light and dark at 1440 and 390px.",
+      "title": "Dense Terminal Code Browser",
+      "violations": []
+    }
+  ],
+  "cost_usd": 0.6486331999999999,
+  "created_at": "2026-09-19T06:49:03Z",
+  "critic_costs": [
+    0.0520352,
+    0
+  ],
+  "finished_at": "2026-09-19T06:52:33Z",
+  "id": "20260919-064903-3c1fff",
+  "picked": "c3",
+  "picked_at": "2026-09-19T06:55:28Z",
+  "selection": {
+    "attempt": 1,
+    "audit": false,
+    "critic_model": "sonnet",
+    "decision": "ask-person",
+    "predicted": "c2",
+    "reason": "the person decides",
+    "shadow": null,
+    "shown": [
+      "c2",
+      "c3",
+      "c1"
+    ],
+    "trace": "assign ask-person  // the person decides\n  route clause 4, select.rkt:51\n    else\n  answered by jev-1.13.0  request req_01a0b87028b67f3bb27e6a82406466d8",
+    "wildcard": null
+  },
+  "status": "picked",
+  "surface": "code"
+}

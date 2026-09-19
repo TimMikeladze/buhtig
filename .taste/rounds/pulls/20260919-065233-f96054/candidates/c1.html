@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bunhub · Pull request conversation and files</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:14px/1.55 Inter,system-ui,sans-serif;background:#e9e6de;color:#1b1a17;width:1440px;margin:0 auto;padding:32px 40px 64px}
+.t-light{--bg:#fbfaf6;--sf:#fff;--sf2:#f4f1ea;--ink:#1b1a17;--mu:#6d6a62;--ln:#e6e1d6;--ac:#c4501b;--acs:#fbeadf;--op:#1f7a4d;--ops:#e3f3e9;--mg:#6a49b8;--cl:#b3372f;--ad:#e6f5ea;--adk:#c7e8d0;--dl:#fdebe8;--dlk:#f8cfc9;--bt:#1b1a17;--btt:#fff}
+.t-dark{--bg:#151412;--sf:#1c1b18;--sf2:#22211d;--ink:#ece8df;--mu:#9a958a;--ln:#2e2c27;--ac:#f08a4b;--acs:#3a2617;--op:#5fc68b;--ops:#173324;--mg:#a58bf0;--cl:#f0776d;--ad:#14291c;--adk:#1d4229;--dl:#301a18;--dlk:#4d2621;--bt:#ece8df;--btt:#151412}
+.frame{background:var(--bg);color:var(--ink);border:1px solid var(--ln);border-radius:10px;overflow:hidden;margin-bottom:40px}
+.cap{font:500 11px/1 Inter;letter-spacing:.14em;text-transform:uppercase;color:#77736a;margin:0 0 10px}
+.serif{font-family:Fraunces,Georgia,serif}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+a{color:inherit;text-decoration:none}
+.nav{display:flex;align-items:center;gap:20px;padding:12px 32px;border-bottom:1px solid var(--ln);font-size:13px;color:var(--mu)}
+.nav b{color:var(--ink);font-weight:600}.nav .lg{font:600 17px Fraunces;color:var(--ink);letter-spacing:-.01em}.nav .sp{flex:1}
+.av{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;font:600 10px Inter;color:#fff;flex:none}
+.a1{background:#c4501b}.a2{background:#2f7d6d}.a3{background:#6a49b8}.a4{background:#a5772a}
+.tabs{display:flex;gap:26px;padding:0 32px;border-bottom:1px solid var(--ln);font-size:13px;color:var(--mu)}
+.tabs a{padding:11px 0;border-bottom:2px solid transparent}.tabs .on{color:var(--ink);border-color:var(--ac);font-weight:500}
+.tabs i{font-style:normal;background:var(--sf2);border-radius:9px;padding:0 7px;font-size:11px;margin-left:5px}
+.crumb{font-size:13px;color:var(--mu)}.crumb b{color:var(--ink);font-weight:500}
+.badge{display:inline-flex;align-items:center;gap:7px;font:500 12px/1 Inter;padding:6px 11px 6px 9px;border-radius:99px;background:var(--ops);color:var(--op)}
+.badge:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.badge.mg{background:color-mix(in srgb,var(--mg) 14%,transparent);color:var(--mg)}.badge.cl{background:color-mix(in srgb,var(--cl) 14%,transparent);color:var(--cl)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--op);margin-right:8px}
+.lbl{display:inline-flex;align-items:center;gap:6px;font-size:12px;border:1px solid var(--ln);border-radius:99px;padding:2px 10px 2px 8px;background:var(--sf)}
+.lbl:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c)}
+.btn{display:inline-flex;align-items:center;gap:8px;font:500 13px Inter;padding:8px 15px;border-radius:7px;border:1px solid var(--ln);background:var(--sf);color:var(--ink)}
+.btn.p{background:var(--bt);color:var(--btt);border-color:var(--bt)}.btn.g{background:var(--op);border-color:var(--op);color:#fff}
+kbd{font:500 10px 'JetBrains Mono';border:1px solid var(--ln);border-bottom-width:2px;border-radius:4px;padding:0 5px;color:var(--mu)}
+/* PR page */
+.hd{padding:44px 32px 26px;max-width:1360px}
+.hd h1{font:400 44px/1.1 Fraunces,Georgia,serif;letter-spacing:-.02em;max-width:980px;font-variation-settings:'opsz' 144}
+.hd h1 span{color:var(--mu)}
+.by{display:flex;align-items:center;gap:12px;margin-top:20px;font-size:14px;color:var(--mu);flex-wrap:wrap}
+.by b{color:var(--ink);font-weight:500}
+.br{font:12px 'JetBrains Mono';background:var(--sf2);padding:2px 8px;border-radius:5px;color:var(--ink)}
+.cols{display:grid;grid-template-columns:1fr 290px;gap:56px;padding:12px 32px 48px}
+.read{max-width:800px;position:relative}
+.read:before{content:"";position:absolute;left:15px;top:0;bottom:0;width:1px;background:var(--ln)}
+.ev{position:relative;padding-left:48px;margin-bottom:28px}
+.ev>.av{position:absolute;left:3px;top:0;width:26px;height:26px;box-shadow:0 0 0 6px var(--bg)}
+.ev .mk{position:absolute;left:8px;top:1px;width:16px;height:16px;border-radius:50%;background:var(--sf2);border:1px solid var(--ln);box-shadow:0 0 0 6px var(--bg);display:grid;place-items:center;font-size:9px;color:var(--mu)}
+.ev .meta{font-size:13px;color:var(--mu);margin-bottom:8px}.ev .meta b{color:var(--ink);font-weight:600}
+.ev.sm{font-size:13px;color:var(--mu)}.ev.sm b{color:var(--ink);font-weight:500}
+.prose{font:400 17px/1.7 Fraunces,Georgia,serif;color:var(--ink)}
+.prose p+p{margin-top:14px}
+.prose.lede>p:first-child:first-letter{font:600 54px/.85 Fraunces,serif;float:left;padding:6px 10px 0 0;color:var(--ac)}
+.prose code{font:13px 'JetBrains Mono';background:var(--sf2);padding:1px 6px;border-radius:4px}
+.prose ul{margin:12px 0 0 20px}
+.card{border:1px solid var(--ln);border-radius:10px;background:var(--sf);overflow:hidden}
+.card .ch{display:flex;align-items:center;gap:10px;padding:11px 16px;border-bottom:1px solid var(--ln);font-size:13px;color:var(--mu);background:var(--sf2)}
+.card .ch b{color:var(--ink);font-weight:600}.card .cb{padding:16px 18px}
+.rv{display:flex;align-items:center;gap:6px;font:500 12px Inter;margin-left:auto}
+.rv.ok{color:var(--op)}.rv.no{color:var(--cl)}
+.cm{margin:12px 0 0;border-left:2px solid var(--ln);padding:2px 0 2px 14px;font-size:14px}
+.cm .mono{display:block;font-size:12px;color:var(--mu);margin-bottom:4px}
+.commits{border-top:1px solid var(--ln);border-bottom:1px solid var(--ln);padding:10px 0;font-size:13px}
+.commits div{display:flex;gap:12px;padding:3px 0}.commits .mono{color:var(--mu);font-size:12px}
+.merge{border:1px solid var(--ln);border-radius:12px;background:var(--sf);margin-top:8px;overflow:hidden}
+.merge h3{font:600 22px Fraunces,serif;padding:20px 22px 4px}
+.merge .sub{padding:0 22px 14px;color:var(--mu);font-size:13px}
+.ck{display:flex;align-items:center;gap:12px;padding:10px 22px;border-top:1px solid var(--ln);font-size:13.5px}
+.ck svg{flex:none}.ck em{margin-left:auto;font-style:normal;color:var(--mu);font-size:12px}
+.mact{padding:16px 22px 20px;background:var(--sf2);border-top:1px solid var(--ln);display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid var(--ln);border-radius:8px;overflow:hidden;background:var(--sf);font-size:13px}
+.seg span{padding:8px 14px;color:var(--mu)}.seg .on{background:var(--acs);color:var(--ac);font-weight:600}
+.reply{margin-top:0}.reply .box{border:1px solid var(--ln);border-radius:10px;background:var(--sf);padding:14px 16px;color:var(--mu);font:italic 16px Fraunces,serif}
+.reply .bar{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+aside .sb{padding:0 0 20px;margin-bottom:20px;border-bottom:1px solid var(--ln)}
+aside h4{font:500 11px/1 Inter;letter-spacing:.14em;text-transform:uppercase;color:var(--mu);margin-bottom:12px;display:flex;justify-content:space-between}
+aside .row{display:flex;align-items:center;gap:10px;margin-bottom:9px;font-size:13.5px}
+aside .row .rv{font-size:11.5px}
+aside .lbls{display:flex;flex-wrap:wrap;gap:6px}
+aside .pull{font:400 14px/1.5 Fraunces,serif;color:var(--mu)}
+/* files */
+.fh{display:flex;align-items:baseline;gap:20px;padding:34px 32px 20px}
+.fh h2{font:400 32px Fraunces,serif;letter-spacing:-.015em}
+.add{color:var(--op)}.del{color:var(--cl)}
+.fg{display:grid;grid-template-columns:230px 1fr 290px;gap:28px;padding:0 32px 40px;align-items:start}
+.tree{font-size:13px;position:sticky;top:0}
+.tree .d{color:var(--mu);font:500 11px Inter;letter-spacing:.12em;text-transform:uppercase;margin:16px 0 8px}
+.tree .f{display:flex;gap:8px;align-items:center;padding:5px 8px;border-radius:6px;font:12px 'JetBrains Mono';color:var(--mu)}
+.tree .f.on{background:var(--sf2);color:var(--ink)}.tree .f i{margin-left:auto;font:normal 11px Inter;color:var(--op)}
+.file{border:1px solid var(--ln);border-radius:10px;overflow:hidden;background:var(--sf);margin-bottom:24px}
+.file .fn{display:flex;gap:10px;align-items:center;padding:10px 14px;background:var(--sf2);border-bottom:1px solid var(--ln);font:12.5px 'JetBrains Mono'}
+.file .fn small{margin-left:auto;font:12px Inter;color:var(--mu)}
+.hk{padding:5px 14px;font:11.5px 'JetBrains Mono';color:var(--mu);background:color-mix(in srgb,var(--ac) 7%,var(--sf))}
+.r{display:grid;grid-template-columns:38px 38px 1fr;font:12.5px/1.65 'JetBrains Mono';white-space:pre}
+.r i{font-style:normal;color:var(--mu);text-align:right;padding-right:8px;opacity:.7;user-select:none}
+.r.a{background:var(--ad)}.r.a i:nth-child(2){background:var(--adk);opacity:1}.r.d{background:var(--dl)}.r.d i:first-child{background:var(--dlk);opacity:1}
+.r span{padding-left:10px;overflow:hidden}
+.th{margin:0 0 0 76px;border:1px solid var(--ln);border-radius:8px;background:var(--sf);padding:12px 14px;font:15px/1.55 Fraunces,serif;margin:8px 16px 8px 76px;white-space:normal}
+.th .meta{font:12px Inter;color:var(--mu);margin-bottom:4px;display:flex;gap:8px;align-items:center}.th .meta b{color:var(--ink)}
+.rp{position:sticky;top:16px;border:1px solid var(--ln);border-radius:12px;background:var(--sf);padding:20px}
+.rp h3{font:600 20px Fraunces,serif;margin-bottom:4px}
+.rp .ta{border:1px solid var(--ln);border-radius:8px;background:var(--bg);padding:10px 12px;min-height:96px;font:italic 15px/1.5 Fraunces,serif;color:var(--mu);margin:14px 0}
+.opt{display:flex;gap:10px;padding:9px 0;font-size:13.5px;align-items:flex-start}
+.opt .rd{width:15px;height:15px;border-radius:50%;border:1.5px solid var(--mu);margin-top:3px;flex:none}
+.opt.on .rd{border:5px solid var(--ac)}.opt small{display:block;color:var(--mu);font-size:12px}
+/* list */
+.lh{padding:30px 28px 10px;display:flex;align-items:flex-end;justify-content:space-between}
+.lh h2{font:400 34px Fraunces,serif;letter-spacing:-.015em}
+.flt{display:flex;gap:22px;padding:8px 28px 0;border-bottom:1px solid var(--ln);font-size:13.5px;color:var(--mu)}
+.flt a{padding:8px 0}.flt .on{color:var(--ink);font-weight:600;border-bottom:2px solid var(--ink)}
+.it{display:grid;grid-template-columns:20px 1fr auto;gap:12px;padding:17px 28px;border-bottom:1px solid var(--ln)}
+.it .dot{margin:8px 0 0}
+.it h5{font:600 18px/1.3 Fraunces,serif;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.it p{font-size:12.5px;color:var(--mu);margin-top:3px}
+.it .rt{font-size:12px;color:var(--mu);display:flex;gap:14px;align-items:center}
+.two{display:grid;grid-template-columns:1fr 390px;gap:40px;align-items:start}
+.ph{width:390px;border:1px solid var(--ln);border-radius:28px;background:var(--bg);color:var(--ink);overflow:hidden;box-shadow:0 10px 30px #0002}
+.ph .bar{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--ln)}
+.ph .lg{font:600 16px Fraunces}
+.ph .in{padding:22px 18px}.ph h1{font:400 28px/1.12 Fraunces,serif;letter-spacing:-.015em;margin:14px 0 12px}
+.ph .tabs{padding:0 18px;gap:18px;font-size:13px;overflow:hidden}
+.ph .merge h3{font-size:19px;padding:16px 16px 4px}.ph .merge .sub{padding:0 16px 10px}.ph .ck{padding:9px 16px;font-size:13px}.ph .mact{padding:14px 16px}
+.ph .mact .btn{width:100%;justify-content:center}.ph .seg{width:100%}.ph .seg span{flex:1;text-align:center}
+.ph .prose{font-size:16px}.ph .ev{padding-left:0;margin-bottom:20px}.ph .r{font-size:11px}
+.ph .r{grid-template-columns:28px 1fr}.ph .r i:nth-child(2){display:none}
+.ph .th{margin:6px 0}
+.spec{display:grid;grid-template-columns:1.2fr 1fr;gap:48px;margin-bottom:36px}
+.spec h1{font:400 56px/1.02 Fraunces,serif;letter-spacing:-.025em;color:#1b1a17;font-variation-settings:'opsz' 144}
+.spec p{color:#4a473f;font:17px/1.65 Fraunces,serif;margin-top:16px;max-width:620px}
+.sw{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 24px;align-self:end;font-size:13px;color:#4a473f}
+.sw div{display:flex;gap:10px;align-items:center;border-top:1px solid #cfcabd;padding-top:9px}
+.sw i{width:10px;height:10px;border-radius:50%}
+@media(max-width:700px){body{width:100%;padding:12px}}
+</style></head><body>
+
+<div class="spec">
+ <div><p class="cap">bunhub v0.2 · Design review · Pull requests &amp; issues</p>
+ <h1>Read a change like a feature story.</h1>
+ <p>The conversation is a single reading column set in a serif, ruled by one hairline. Status is a small coloured dot, never a banner. The merge box closes the article. The sidebar is a margin note. Issues use exactly the same frame, minus the merge box and files tab.</p></div>
+ <div class="sw">
+  <div><i style="background:#1f7a4d"></i>Open · approved · passing</div>
+  <div><i style="background:#6a49b8"></i>Merged</div>
+  <div><i style="background:#b3372f"></i>Closed · changes requested</div>
+  <div><i style="background:#c4501b"></i>Accent · focus · pending review</div>
+  <div><span class="serif">Fraunces</span>&nbsp;titles &amp; prose</div>
+  <div><span>Inter</span>&nbsp;chrome · <span class="mono">JetBrains Mono</span>&nbsp;code</div>
+ </div>
+</div>
+
+<!-- 1. CONVERSATION LIGHT -->
+<p class="cap">01 · Pull request conversation · light · 1440</p>
+<div class="frame t-light">
+ <div class="nav"><span class="lg">bunhub</span><span class="crumb">acme / <b>hello</b></span><span class="sp"></span><span>Search <kbd>/</kbd></span><span class="av a2">DK</span></div>
+ <div class="tabs"><a>Code</a><a>Issues <i>3</i></a><a class="on">Pull requests <i>2</i></a><a>Labels</a><a>Settings</a></div>
+ <div class="hd">
+  <h1>Refuse to merge when required reviews are missing <span>#42</span></h1>
+  <div class="by"><span class="badge">Open</span><span class="av a1">MO</span><span><b>mika</b> wants to merge 3 commits into <span class="br">main</span> from <span class="br">feat/protection-checks</span></span><span>· opened 2 days ago</span></div>
+ </div>
+ <div class="tabs" style="padding-left:32px"><a class="on">Conversation <i>7</i></a><a>Commits <i>3</i></a><a>Files changed <i>4</i></a></div>
+ <div class="cols">
+  <div>
+   <div class="read" style="padding-top:28px">
+    <div class="ev"><span class="av a1">MO</span>
+     <div class="card"><div class="ch"><b>mika</b> commented · 2 days ago<span class="rv">Author</span></div>
+      <div class="cb prose lede"><p>Branch protection has existed in the API since v0.1, but the merge endpoint only checked the flag, never the count. A repo that asked for two approvals could still be merged with none.</p>
+      <p>This change moves the decision into one function, <code>evaluateProtection()</code>, that both the merge route and the UI’s mergeability panel call.</p>
+      <ul><li>Counts only the latest review per person</li><li>Dismisses approvals when new commits land</li><li>Returns a reason per failed rule, so the UI can say why</li></ul></div></div></div>
+    <div class="ev sm"><span class="mk">●</span><b>mika</b> pushed 3 commits
+     <div class="commits" style="margin-top:8px"><div><span class="mono">a41c9e2</span>Extract evaluateProtection from merge route</div><div><span class="mono">7be03d1</span>Count latest review per reviewer only</div><div><span class="mono">e19f5a8</span>Add protection tests for stale approvals</div></div></div>
+    <div class="ev"><span class="av a2">DK</span>
+     <div class="card"><div class="ch"><b>dani</b> reviewed · yesterday<span class="rv no">● Changes requested</span></div>
+      <div class="cb prose" style="font-size:16px"><p>Direction is right. One question on stale approvals: do we dismiss on force-push too?</p>
+      <div class="cm"><span class="mono">src/git/protection.ts · line 31</span>Compare against the head SHA at review time, not the branch name.</div></div></div></div>
+    <div class="ev sm"><span class="mk">◆</span><b>ravi</b> added <span class="lbl" style="--c:#c4501b">security</span> <span class="lbl" style="--c:#2f7d6d">api</span> · 22 hours ago</div>
+    <div class="ev"><span class="av a1">MO</span>
+     <div class="card"><div class="ch"><b>mika</b> commented · 20 hours ago</div>
+      <div class="cb prose" style="font-size:16px"><p>Good catch, both force-push and new commits now dismiss. Covered in <code>e19f5a8</code>.</p></div></div></div>
+    <div class="ev"><span class="av a2">DK</span>
+     <div class="card"><div class="ch"><b>dani</b> reviewed · 3 hours ago<span class="rv ok">● Approved</span></div><div class="cb prose" style="font-size:16px"><p>Ship it. The failure reasons read well in the panel.</p></div></div></div>
+    <div class="ev"><span class="av a3">RV</span>
+     <div class="card"><div class="ch"><b>ravi</b> reviewed · 1 hour ago<span class="rv ok">● Approved</span></div><div class="cb prose" style="font-size:16px"><p>Approved. Please squash; the history is noisy.</p></div></div></div>
+
+    <div class="ev"><span class="mk" style="background:var(--op);color:#fff;border-color:var(--op)">✓</span>
+     <div class="merge">
+      <h3>Ready to merge</h3><p class="sub">All rules on <span class="br">main</span> are satisfied. Merging will create one commit.</p>
+      <div class="ck"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#1f7a4d"/><path d="M4.6 8.2l2.3 2.3 4.5-4.7" stroke="#fff" stroke-width="1.6" fill="none"/></svg>2 of 2 required approvals<em>dani, ravi</em></div>
+      <div class="ck"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#1f7a4d"/><path d="M4.6 8.2l2.3 2.3 4.5-4.7" stroke="#fff" stroke-width="1.6" fill="none"/></svg>No outstanding change requests<em>dismissed on new commits</em></div>
+      <div class="ck"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#1f7a4d"/><path d="M4.6 8.2l2.3 2.3 4.5-4.7" stroke="#fff" stroke-width="1.6" fill="none"/></svg>No conflicts with main<em>fast-forwardable</em></div>
+      <div class="ck"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.3" fill="none" stroke="#6d6a62" stroke-width="1.4"/></svg>Protection rule <span class="br">main</span><em>Admins can bypass: off</em></div>
+      <div class="mact"><span class="seg"><span>Merge commit</span><span class="on">Squash and merge</span></span><a class="btn g">Squash and merge 3 commits</a><span style="font-size:12px;color:var(--mu)">Commit as <b style="color:var(--ink)">demo</b></span></div>
+     </div></div>
+
+    <div class="ev reply"><span class="av a4">DE</span><div class="box">Leave a comment…</div>
+     <div class="bar"><span style="font-size:12px;color:var(--mu)">Markdown supported · raw HTML is stripped</span><span style="display:flex;gap:8px"><a class="btn">Close pull request</a><a class="btn p">Comment</a></span></div></div>
+   </div>
+  </div>
+  <aside style="padding-top:28px">
+   <div class="sb"><h4>Reviewers <span>⚙</span></h4>
+    <div class="row"><span class="av a2">DK</span>dani<span class="rv ok" style="margin-left:auto">● Approved</span></div>
+    <div class="row"><span class="av a3">RV</span>ravi<span class="rv ok" style="margin-left:auto">● Approved</span></div>
+    <div class="row"><span class="av a4">TB</span>tomas<span class="rv" style="margin-left:auto;color:var(--mu)">○ Requested</span></div></div>
+   <div class="sb"><h4>Assignees <span>⚙</span></h4><div class="row"><span class="av a1">MO</span>mika</div></div>
+   <div class="sb"><h4>Labels <span>⚙</span></h4><div class="lbls"><span class="lbl" style="--c:#c4501b">security</span><span class="lbl" style="--c:#2f7d6d">api</span><span class="lbl" style="--c:#a5772a">needs-docs</span></div></div>
+   <div class="sb"><h4>Linked issue</h4><div class="row"><span class="dot" style="margin:0"></span><span>Merge ignores required approvals <span style="color:var(--mu)">#37</span></span></div></div>
+   <div class="sb" style="border:0"><h4>Keyboard</h4><p class="pull"><kbd>c</kbd> comment · <kbd>f</kbd> files · <kbd>m</kbd> merge · <kbd>j</kbd>/<kbd>k</kbd> next event</p></div>
+  </aside>
+ </div>
+</div>
+
+<!-- 2. FILES DARK -->
+<p class="cap">02 · Files changed with review submission · dark · 1440</p>
+<div class="frame t-dark">
+ <div class="nav"><span class="lg">bunhub</span><span class="crumb">acme / <b>hello</b> / pull / <b>42</b></span><span class="sp"></span><span class="badge">Open</span><span class="av a2">DK</span></div>
+ <div class="tabs"><a>Conversation <i>7</i></a><a>Commits <i>3</i></a><a class="on">Files changed <i>4</i></a></div>
+ <div class="fh"><h2>Four files, one idea</h2><span class="mono" style="font-size:13px"><span class="add">+86</span> <span class="del">−12</span></span><span style="color:var(--mu);font-size:13px;margin-left:auto">Viewed 1 of 4 · Unified <span style="color:var(--ink)">|</span> Split</span></div>
+ <div class="fg">
+  <nav class="tree"><div class="d">Changed</div>
+   <div class="f on">src/git/protection.ts<i>+58</i></div><div class="f">src/routes/merge.ts<i>+9</i></div><div class="f">test/protection.test.ts<i>+19</i></div><div class="f">docs/spec.md<i style="color:var(--cl)">−3</i></div>
+   <div class="d">Keys</div><p style="color:var(--mu);font-size:12px;line-height:2"><kbd>j</kbd> <kbd>k</kbd> next file · <kbd>v</kbd> viewed<br><kbd>r</kbd> start review</p></nav>
+  <div>
+   <div class="file"><div class="fn">src/git/protection.ts<small>+58 −4</small></div>
+    <div class="hk">@@ -18,9 +18,24 @@ export function evaluateProtection</div>
+<div class="r"><i>18</i><i>18</i><span>  const rule = await rules.match(repo, base);</span></div>
+<div class="r"><i>19</i><i>19</i><span>  if (!rule) return { ok: true, reasons: [] };</span></div>
+<div class="r d"><i>20</i><i></i><span>-  const approvals = reviews.filter(r =&gt; r.state === "approved");</span></div>
+<div class="r a"><i></i><i>20</i><span>+  const latest = latestPerReviewer(reviews, pr.headSha);</span></div>
+<div class="r a"><i></i><i>21</i><span>+  const approvals = latest.filter(r =&gt; r.state === "approved");</span></div>
+<div class="r a"><i></i><i>22</i><span>+  const blocking  = latest.filter(r =&gt; r.state === "changes");</span></div>
+<div class="th"><div class="meta"><span class="av a2" style="width:20px;height:20px;font-size:8px">DK</span><b>dani</b> · pending<span class="rv" style="color:var(--ac)">Draft</span></div>Nice. Should <span class="mono" style="font-size:12px">headSha</span> also cover the rebase case?</div>
+<div class="r ctx"><i>23</i><i>23</i><span>  const reasons: string[] = [];</span></div>
+<div class="r a"><i></i><i>24</i><span>+  if (approvals.length &lt; rule.requiredApprovals)</span></div>
+<div class="r a"><i></i><i>25</i><span>+    reasons.push(`${approvals.length} of ${rule.requiredApprovals} approvals`);</span></div>
+<div class="r a"><i></i><i>26</i><span>+  if (blocking.length) reasons.push("changes requested");</span></div>
+<div class="r"><i>24</i><i>27</i><span>  return { ok: reasons.length === 0, reasons };</span></div>
+   </div>
+   <div class="file"><div class="fn">src/routes/merge.ts<small>+9 −8</small></div>
+    <div class="hk">@@ -41,6 +41,7 @@ app.post("/:number/merge")</div>
+<div class="r"><i>41</i><i>41</i><span>  const check = evaluateProtection(pr, reviews);</span></div>
+<div class="r d"><i>42</i><i></i><span>-  if (rule?.enabled) return c.json({ merged: true });</span></div>
+<div class="r a"><i></i><i>42</i><span>+  if (!check.ok) return c.json({ error: "blocked", ...check }, 409);</span></div>
+   </div>
+  </div>
+  <div class="rp"><h3>Finish your review</h3><p style="font-size:12.5px;color:var(--mu)">1 pending comment on 1 file</p>
+   <div class="ta">Summary for the author…</div>
+   <div class="opt"><span class="rd"></span><span>Comment<small>General feedback, no verdict</small></span></div>
+   <div class="opt on"><span class="rd"></span><span>Approve<small>Counts toward 2 required</small></span></div>
+   <div class="opt"><span class="rd"></span><span>Request changes<small>Blocks merge until dismissed</small></span></div>
+   <div style="display:flex;gap:8px;margin-top:12px"><a class="btn p" style="flex:1;justify-content:center">Submit review</a><a class="btn">Discard</a></div></div>
+ </div>
+</div>
+
+<!-- 3. LIST + MOBILE LIGHT -->
+<p class="cap">03 · List with filters (light) · mobile conversation (390, light)</p>
+<div class="two" style="margin-bottom:40px">
+ <div class="frame t-light" style="margin:0">
+  <div class="lh"><h2>Pull requests</h2><a class="btn p">New pull request</a></div>
+  <div class="flt"><a class="on">2 Open</a><a>14 Closed</a><a>Mine</a><a>Review requested</a><span style="margin-left:auto;padding:8px 0">Label ▾ &nbsp; Sort: newest ▾</span></div>
+  <div class="it"><span class="dot"></span><div><h5>Refuse to merge when required reviews are missing <span class="lbl" style="--c:#c4501b">security</span></h5><p>#42 · mika opened 2 days ago · into main · Approved by dani, ravi</p></div><div class="rt">◔ 7<span class="av a1">MO</span></div></div>
+  <div class="it"><span class="dot"></span><div><h5>Webhook redelivery button on the deliveries table <span class="lbl" style="--c:#2f7d6d">api</span></h5><p>#41 · ravi opened 4 days ago · into main · Review required</p></div><div class="rt">◔ 2<span class="av a3">RV</span></div></div>
+  <div class="it"><span class="dot" style="background:var(--mg)"></span><div><h5>Squash merge keeps the PR title as subject</h5><p>#39 · merged 6 days ago by dani</p></div><div class="rt">◔ 4<span class="av a2">DK</span></div></div>
+  <div class="it"><span class="dot" style="background:var(--cl)"></span><div><h5>Try streaming pack files through Bun.spawn</h5><p>#35 · closed last week by tomas, not merged</p></div><div class="rt">◔ 9<span class="av a4">TB</span></div></div>
+ </div>
+ <div class="ph t-light">
+  <div class="bar"><span class="lg">bunhub</span><span style="font-size:12px;color:var(--mu)">acme / hello ☰</span></div>
+  <div class="tabs"><a>Conversation</a><a>Commits</a><a>Files</a></div>
+  <div class="in"><span class="badge">Open</span><h1>Refuse to merge when required reviews are missing <span style="color:var(--mu)">#42</span></h1>
+   <p style="font-size:12.5px;color:var(--mu)"><b style="color:var(--ink)">mika</b> · <span class="br">feat/protection-checks</span> → <span class="br">main</span></p>
+   <div class="prose lede" style="margin:18px 0 22px"><p>Branch protection has existed since v0.1, but the merge endpoint only checked the flag, never the count.</p></div>
+   <div class="merge"><h3>Ready to merge</h3><p class="sub">All rules on main are satisfied.</p>
+    <div class="ck">✓ 2 of 2 approvals<em>dani, ravi</em></div><div class="ck">✓ No conflicts</div>
+    <div class="mact"><span class="seg"><span>Merge</span><span class="on">Squash</span></span><a class="btn g">Squash and merge</a></div></div></div>
+ </div>
+</div>
+
+<!-- 4. ISSUE DARK + MOBILE DARK -->
+<p class="cap">04 · Issue detail (dark) · mobile files (390, dark)</p>
+<div class="two">
+ <div class="frame t-dark" style="margin:0">
+  <div class="hd" style="padding-top:36px"><h1 style="font-size:38px">Merge ignores required approvals <span>#37</span></h1>
+   <div class="by"><span class="badge cl" style="background:var(--ops);color:var(--op)">Open</span><span class="av a4">TB</span><span><b>tomas</b> opened this 5 days ago · 3 comments</span></div></div>
+  <div style="display:grid;grid-template-columns:1fr 240px;gap:40px;padding:8px 28px 36px">
+   <div class="read" style="padding-top:20px">
+    <div class="ev"><span class="av a4">TB</span><div class="card"><div class="ch"><b>tomas</b> commented<span class="rv">Author</span></div><div class="cb prose lede" style="font-size:16px"><p>With a rule requiring two approvals on <code>main</code>, POST /merge still returned 200 with zero reviews. Reproduced on the demo repo.</p></div></div></div>
+    <div class="ev"><span class="av a1">MO</span><div class="card"><div class="ch"><b>mika</b> commented</div><div class="cb prose" style="font-size:16px"><p>Confirmed. Fix is in #42.</p></div></div></div>
+    <div class="ev sm"><span class="mk">↗</span><b>mika</b> linked pull request <b>#42</b> · 2 days ago</div>
+   </div>
+   <aside style="padding-top:20px"><div class="sb"><h4>Assignees</h4><div class="row"><span class="av a1">MO</span>mika</div></div>
+    <div class="sb"><h4>Labels</h4><div class="lbls"><span class="lbl" style="--c:#f0776d">bug</span><span class="lbl" style="--c:#f08a4b">security</span></div></div>
+    <div class="sb" style="border:0"><h4>Linked</h4><div class="row" style="font-size:13px"><span class="dot" style="margin:0"></span>PR #42 · open</div></div></aside>
+  </div>
+ </div>
+ <div class="ph t-dark">
+  <div class="bar"><span class="lg">bunhub</span><span style="font-size:12px;color:var(--mu)">#42 · Files ☰</span></div>
+  <div class="in"><div class="serif" style="font-size:24px;letter-spacing:-.01em">Four files, one idea</div><p class="mono" style="font-size:12px;margin:6px 0 16px"><span class="add">+86</span> <span class="del">−12</span></p>
+   <div class="file"><div class="fn" style="font-size:11px">src/routes/merge.ts</div>
+<div class="r"><i>41</i><span>  const check = evaluate…</span></div>
+<div class="r d"><i>42</i><span>-  if (rule?.enabled) return</span></div>
+<div class="r a"><i>42</i><span>+  if (!check.ok) return 409</span></div>
+<div class="th"><div class="meta"><b>dani</b> · pending</div>Should this include the reasons array?</div></div>
+   <div class="rp" style="position:static;padding:16px"><h3 style="font-size:18px">Finish your review</h3>
+    <div class="opt on"><span class="rd"></span><span>Approve</span></div><div class="opt"><span class="rd"></span><span>Request changes</span></div>
+    <a class="btn p" style="width:100%;justify-content:center;margin-top:8px">Submit review</a></div></div>
+ </div>
+</div>
+</body></html>
