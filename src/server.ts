@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { handleError } from "./api/errors.ts";
+import { issuesRouter } from "./api/issues.ts";
 import { orgsRouter } from "./api/orgs.ts";
 import { reposRouter } from "./api/repos.ts";
 import { teamsRouter } from "./api/teams.ts";
@@ -40,6 +41,7 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   api.route("/", orgsRouter);
   api.route("/", teamsRouter);
   api.route("/", reposRouter);
+  api.route("/", issuesRouter);
   app.route("/api/v1", api);
 
   app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found" } }, 404));
