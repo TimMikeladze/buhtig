@@ -1,0 +1,254 @@
+{
+  "tasks": [
+    {
+      "checks": [
+        "typecheck",
+        "test"
+      ],
+      "depends_on": [],
+      "description": "Read docs/ui-spec.md, docs/spec.md, README.md and .ship/design.md first. Extend the existing v0.1 repo without restructuring it. Add web/ with vite.config.ts (@vitejs/plugin-react, @tailwindcss/vite, @tanstack/router-plugin with the generated route tree committed, /api and git paths proxied to the dev server), web/tsconfig.json (strict, DOM libs, @/* -> web/src), web/index.html, web/src/main.tsx, and a root route containing only a placeholder. Use root package.json and bun.lock only (bun add; no web/package.json). Init shadcn (components.json -> web/src/components/ui and web/src/lib/utils) and add the base components later tasks will need (button, input, textarea, label, card, badge, dropdown-menu, dialog, tabs, table, select, avatar, separator, sonner/toast, skeleton, tooltip, checkbox, switch). Put the design-system tokens from .ship/design.md in the theme CSS for light and dark, with a ThemeProvider (system default plus toggle, persisted). Write web/src/lib/api.ts: a typed fetch wrapper (credentials same-origin, JSON, an ApiError class holding the server's error shape and status), typed response types matching docs/spec.md, and a hook that sends 401s to /login?next=... Add scripts: typecheck = `tsc --noEmit && tsc --noEmit -p web`, build:web = vite build (in web/), dev (the API server plus vite). The root tsconfig keeps covering src, test and scripts and excludes web. Configure bunfig.toml/test roots so `bun test` ignores .ship/, .ship-api/, .taste/, node_modules and web/dist. Add pure *.test.ts files under web/src for the api error parsing and the redirect-URL builder. Gitignore web/dist. Never edit .ship/, .ship-api/, .taste/ or .git/.",
+      "done_when": "On a fresh checkout, `bun run typecheck` checks both server and web and `bun test` passes, including the new web/src tests; `bun run build:web` produces web/dist, and web/dist is gitignored.",
+      "id": "T1",
+      "kind": "setup",
+      "recipe": "",
+      "surface": "",
+      "title": "Scaffold web/ (Vite, React 19, Tailwind v4, shadcn/ui, TanStack Router + Query, typed API client, theming)"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test"
+      ],
+      "depends_on": [
+        "T1"
+      ],
+      "description": "Follow docs/ui-spec.md. Append a sessions migration to src/db/migrations.ts (store only the SHA-256 hash of the token, plus expiry). Add a src/services/sessions.ts service and a src/api/session.ts router: POST login sets the session cookie (HttpOnly, SameSite=Lax, Path=/, Secure when the request is HTTPS), POST logout deletes the session, and a GET current-user endpoint. Auth middleware accepts either a bearer token or the session cookie. On cookie-authenticated non-GET requests, check CSRF by Origin: a missing or foreign Origin gets 403 with the API error shape. Throttle login attempts per username and per IP (429). Reject reserved user and org names (the list in ui-spec, e.g. login, new, settings, admin, api, assets, internal, healthz) at creation. Add GET /api/v1/admin/users (site admins only). Change the raw file endpoint so it never serves HTML or SVG inline: text/plain or application/octet-stream, X-Content-Type-Options: nosniff, and Content-Disposition where ui-spec says so. Register routers in src/server.ts. Keep every v0.1 rule: permission through src/perm.ts, unreadable repos 404, no secrets in responses or logs. Add tests in test/ that follow test/helpers.ts and cover cookie flags, hash-only storage, CSRF accept and reject, throttle, reserved names, admin-only access, and raw content types.",
+      "done_when": "Tests show login sets a hashed HttpOnly SameSite=Lax session, cookie writes with a foreign or missing Origin return 403, repeated bad logins return 429, reserved names are rejected, GET /api/v1/admin/users is admin-only, and raw never returns text/html or image/svg+xml.",
+      "id": "T2",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "Server browser auth: sessions, CSRF, login throttle, reserved names, admin users, safe raw endpoint"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test",
+        "build",
+        "e2e"
+      ],
+      "depends_on": [
+        "T2"
+      ],
+      "description": "In src/web/: serve static files with hashed /assets and immutable caching, an SPA fallback to index.html for GET navigations that never shadows /api, /internal, /healthz or git smart-HTTP paths (those 404 or behave as in v0.1), and CSP, nosniff, Referrer-Policy and frame-ancestors headers on UI responses. Add an embed step (scripts/embed-web.ts) that generates a module importing web/dist files with Bun's `with { type: 'file' }` embedding, so dist/bunhub runs alone. On a fresh checkout without web/dist, a committed stub keeps typecheck and tests passing. Scripts: build = build:web, then embed, then `bun build --compile --minify src/cli.ts --outfile dist/bunhub`. Add a `bunhub demo` CLI command: make a temp data dir, seed it through the services (user demo who is also admin, org acme, public repo acme/hello with several commits including a README and code files, extra branches, a tag, an issue with a comment and a label, an open PR that can be merged and one other PR, branch protection on main, a webhook with a delivery), then serve on 127.0.0.1:$PORT so page loads are signed in as demo (demo-only middleware that issues a session). Add `bun run demo` (scripts/demo.ts: build if dist/bunhub is missing, then run `./dist/bunhub demo`). Register everything in src/server.ts after T2's changes. Add tests for the fallback exclusions, headers and asset serving (use a fixture dist dir), and for the demo seed.",
+      "done_when": "`bun run build` produces dist/bunhub, which serves the SPA with CSP and nosniff headers without web/dist present; /api, /internal, /healthz and git paths are never answered with index.html; `bun run demo` serves the seeded acme/hello on $PORT signed in as demo.",
+      "id": "T3",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "Serve the embedded UI from the binary, add `bunhub demo` and `bun run demo`"
+    },
+    {
+      "checks": [],
+      "depends_on": [
+        "T1"
+      ],
+      "description": "Set the visual direction for the repository code screens: repo header with tabs (Code, Issues, Pull requests, Settings), branch/tag switcher, clone URL box, file tree table with last commit, file view with line numbers and highlighting, rendered README, commits list, and commit diff. Cover light and dark, 1440x900 and 390px wide, and follow .ship/design.md.",
+      "done_when": "An approved mockup of the code browser (tree, file, README, commits and diff) exists for light and dark at desktop and mobile widths.",
+      "id": "T4",
+      "kind": "design",
+      "recipe": "",
+      "surface": "code",
+      "title": "Design: code browser"
+    },
+    {
+      "checks": [],
+      "depends_on": [
+        "T1"
+      ],
+      "description": "Set the visual direction for the pull request and issue screens: list with open/closed filters, conversation timeline with comments, reviews and state badges, the sidebar (labels, assignees, reviewers), mergeability and merge box (merge or squash, protection status), and the files-changed diff with review submission. Issue screens reuse this language. Cover light and dark, 1440x900 and 390px wide, and follow .ship/design.md.",
+      "done_when": "An approved mockup of the PR list, conversation (with merge box) and files-changed view exists for light and dark at desktop and mobile widths.",
+      "id": "T5",
+      "kind": "design",
+      "recipe": "",
+      "surface": "pulls",
+      "title": "Design: pull request conversation and files"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test",
+        "build",
+        "smoke_shell"
+      ],
+      "depends_on": [
+        "T3",
+        "T4"
+      ],
+      "description": "Build the shared shell from .ship/design.md: top bar with logo, a search/jump box if ui-spec asks for it, new menu, user menu with sign out, and the theme toggle. Add a not-found page, error boundaries, and the 401 -> /login?next= redirect (validate next as a same-origin path). Add shared components under web/src/components (page header, empty state, relative time, avatar, markdown renderer using react-markdown + remark-gfm with raw HTML off and unsafe URLs dropped, and a URL-safety helper with pure tests). Use one file per route so later tasks can add routes in parallel. Acceptance routes, per docs/ui-spec.md's route table: /login, / (dashboard), /new (new repo), /organizations/new (new org), /settings/tokens, /admin/users. Tokens: create (show the secret once), list and revoke. Admin users: list from GET /admin/users, admin only. Every mutation goes through TanStack Query with invalidation. There must be no console errors, and the screens must work at 390px. T1 left neutral placeholder tokens in web/src/index.css: replace them with the design system's tokens from .ship/design.md (light and dark), so every later screen inherits them.",
+      "done_when": "With `bun run demo`, /login, /, /new, /organizations/new, /settings/tokens and /admin/users load without console errors, sign out works, and an unknown path shows the not-found page.",
+      "id": "T6",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "App shell, sign in, dashboard, new repo/org, tokens, admin users"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test",
+        "build",
+        "smoke_people"
+      ],
+      "depends_on": [
+        "T6"
+      ],
+      "description": "Acceptance routes, per docs/ui-spec.md's route table: /:owner (user or org page with repositories), /:org/people, /:org/teams, /:org/teams/:team (members and repo access, add and remove), /:org/settings (profile, members and roles, danger zone as the API allows). Use the shell and components from T6 and api.ts types. Handle 404 for unknown owners. There must be no console errors, and the screens must be usable at 390px.",
+      "done_when": "With `bun run demo`, /demo, /acme, /acme/people, /acme/teams, a team page and /acme/settings load without console errors, and team membership edits persist.",
+      "id": "T7",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "User, org, people, teams, team page, org settings"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test",
+        "build",
+        "smoke_code",
+        "visual_code"
+      ],
+      "depends_on": [
+        "T4",
+        "T6"
+      ],
+      "description": "Implement the T4 mockup. Acceptance routes, per docs/ui-spec.md's route table: /:owner/:repo (repo home with tree and README), /:owner/:repo/tree/:ref/*, /:owner/:repo/blob/:ref/*, /:owner/:repo/commits/:ref, /:owner/:repo/commit/:sha, /:owner/:repo/branches, /:owner/:repo/tags. Add the repo header and tabs layout, the branch/tag switcher, the clone URL copy box, and a reusable diff viewer that T10 will use. Syntax highlighting is lazy (dynamic import per language after first paint, escaped output only). Binary and large files show a download link to the raw endpoint. Add pure tests for path/ref parsing and diff hunk parsing. There must be no console errors, and the screens must be usable at 390px.",
+      "done_when": "With `bun run demo`, every acme/hello code route loads without console errors, the README renders, switching branch or tag changes the tree, highlighting loads lazily, and the screenshots match the code mockup.",
+      "id": "T8",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "Code browser, commits, commit diff, branches and tags"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test",
+        "build",
+        "smoke_issues",
+        "visual_issues"
+      ],
+      "depends_on": [
+        "T5",
+        "T6"
+      ],
+      "description": "Follow the T5 visual language. Acceptance routes, per docs/ui-spec.md's route table: /:owner/:repo/issues (open/closed filter, label and assignee filters), /:owner/:repo/issues/new, /:owner/:repo/issues/:number (markdown comments, edit, close/reopen, label and assignee pickers), /:owner/:repo/labels (create, edit, delete with a color). Build the comment timeline, comment composer with preview, and label/assignee sidebar as reusable components for PRs. There must be no console errors, and the screens must be usable at 390px.",
+      "done_when": "With `bun run demo`, the issues list, new issue, the seeded issue and the labels page load without console errors, a comment and a label change persist, and the screenshots match the design.",
+      "id": "T9",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "Issues list, new, detail, and labels"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test",
+        "build",
+        "smoke_pulls",
+        "visual_pulls"
+      ],
+      "depends_on": [
+        "T8",
+        "T9"
+      ],
+      "description": "Implement the T5 mockup, reusing T8's diff viewer and T9's timeline and sidebar. Acceptance routes, per docs/ui-spec.md's route table: /:owner/:repo/compare (and /:owner/:repo/compare/:base...:head with the open-PR form), /:owner/:repo/pulls, /:owner/:repo/pull/:number, /:owner/:repo/pull/:number/commits, /:owner/:repo/pull/:number/files. Add review submission (comment, approve, request changes), a mergeability and branch-protection status box, and merge with a merge or squash choice, surfacing API errors. There must be no console errors, and the screens must be usable at 390px.",
+      "done_when": "With `bun run demo`, compare can open a PR, all PR tabs load without console errors, an approve review and a squash merge of the mergeable seeded PR succeed, and the screenshots match the pulls mockup.",
+      "id": "T10",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "Compare, open PR, PR list, conversation, commits, files, reviews and merge"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test",
+        "build",
+        "smoke_settings",
+        "visual_settings"
+      ],
+      "depends_on": [
+        "T6"
+      ],
+      "description": "Follow .ship/design.md and the shell. Acceptance routes, per docs/ui-spec.md's route table: /:owner/:repo/settings (general: name, description, visibility, default branch, delete with confirmation), /:owner/:repo/settings/access (collaborators and teams with roles), /:owner/:repo/settings/branches (protection rules CRUD), /:owner/:repo/settings/hooks (list, create), /:owner/:repo/settings/hooks/:id (edit, delivery list with request and response details, redeliver). Never display webhook secrets after save. Only admins see the settings tab; others get not-found. There must be no console errors, and the screens must be usable at 390px.",
+      "done_when": "With `bun run demo`, all five settings routes for acme/hello load without console errors, a protection rule and a webhook edit persist, redeliver creates a new delivery, and no secret appears in any page.",
+      "id": "T11",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "Repo settings: general, access, branch protections, webhooks and deliveries"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test",
+        "build",
+        "e2e"
+      ],
+      "depends_on": [
+        "T3"
+      ],
+      "description": "Keep every v0.1 step in scripts/e2e.ts. Add the UI and session checks listed in docs/ui-spec.md against the compiled binary: / and a deep repo URL return index.html with CSP and nosniff, hashed assets load, /api, /internal, /healthz and git paths are not shadowed, cookie login and logout work, a cookie write with a bad Origin gets 403, login throttling returns 429, reserved names are rejected, admin users is admin-only, raw serves no HTML or SVG, and `bunhub demo` starts and serves acme/hello. Clean up temp dirs and processes.",
+      "done_when": "`bun run e2e` passes, running every v0.1 step plus the new session and UI checks against dist/bunhub.",
+      "id": "T12",
+      "kind": "test",
+      "recipe": "",
+      "surface": "",
+      "title": "Extend e2e with session and UI checks"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test"
+      ],
+      "depends_on": [
+        "T2"
+      ],
+      "description": "A security review of T2 found these; fix all of them, keeping every existing test passing. (1) The login throttle keys on the client-supplied X-Forwarded-For header, so rotating it gives unlimited guesses. Key on the socket address instead: getConnInfo from 'hono/bun' (Bun.serve passes the server as c.env; tests that call app.fetch without a server fall back to '127.0.0.1'). Do not trust X-Forwarded-For. (2) sessions.expires_at is stored as an ISO string (2026-10-19T06:55:00.000Z) but compared with datetime('now') (2026-10-19 06:55:00); the formats differ, so a session lives up to a day past expiry. Compare against strftime('%Y-%m-%dT%H:%M:%fZ','now') in getSessionUser and cleanExpiredSessions, and call cleanExpiredSessions at startup. (3) checkThrottle inserts a map entry on every attempt and nothing prunes it: only record on failure, and drop expired entries when the map passes 10,000 keys. (4) POST /api/v1/session has no Origin check (login CSRF): reject it with 403 csrf when an Origin header is present and is not the request's own origin and Sec-Fetch-Site is not same-origin. (5) verifyPassword returns early for an unknown username, so timing reveals which users exist: verify against a fixed dummy argon2id hash in that case. (6) src/services/users.ts and orgs.ts import isReservedName from src/api/session.ts (services must not import the HTTP layer): move it to src/services/names.ts. getCookieValue is duplicated in src/api/session.ts and src/auth/middleware.ts: keep one in src/auth/. Add tests to test/session.test.ts for (1) (11 failures each with a different X-Forwarded-For still get 429), (2) (a session row whose expires_at is one minute in the past is rejected) and (4) (a POST /session with Origin: https://evil.example is 403). Do not touch src/server.ts or anything under web/.",
+      "done_when": "Rotating X-Forwarded-For can't dodge the login throttle, an expired session is rejected the minute it expires, a cross-site POST /session is a 403, and bun test covers all three.",
+      "id": "T14",
+      "kind": "code",
+      "surface": "",
+      "title": "Harden browser auth (review of T2)"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test",
+        "build",
+        "e2e",
+        "smoke",
+        "visual_code",
+        "visual_issues",
+        "visual_pulls",
+        "visual_settings"
+      ],
+      "depends_on": [
+        "T7",
+        "T10",
+        "T11",
+        "T12",
+        "T14"
+      ],
+      "description": "Make every check pass together: fix regressions across screens and confirm each route in docs/ui-spec.md's route table loads from `bun run demo` with no console errors at 1440x900 and 390px. README: add a Web UI section (the screens, `bunhub demo` and `bun run demo`, the `bun run dev` loop, sessions and CSRF by Origin, login throttle), add the new endpoints to the API table (session login, logout and current user, GET /admin/users), and list what's not in v0.2, with samples from real output. Update docs/spec.md's 'Not in v0.1' so it no longer says there is no UI. Verify that a fresh checkout without web/dist passes typecheck and test.",
+      "done_when": "All checks pass together, the README has the Web UI section and the new endpoints in its API table, and docs/spec.md no longer says there is no UI.",
+      "id": "T13",
+      "kind": "docs",
+      "recipe": "",
+      "surface": "",
+      "title": "Final integration, README Web UI section and spec update"
+    }
+  ]
+}

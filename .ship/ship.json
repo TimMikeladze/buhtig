@@ -1,0 +1,285 @@
+{
+  "brief": "A web UI for bunhub (v0.2), shipped inside the same Bun binary. bunhub v0.1 already exists in this repository: self-hostable git hosting for teams, one Bun binary, Hono JSON API at /api/v1 plus git smart HTTP (repos, orgs, teams, issues, pull requests, reviews, branch protection, webhooks), specified by docs/spec.md and documented in README.md. It has no UI. Audience: small teams who self-host bunhub and want GitHub's everyday screens without GitHub.\n\nThe UI contract is docs/ui-spec.md (committed). Read it, docs/spec.md and README.md before planning or working. In short:\n1. Vite + React 19 + TypeScript in web/, shadcn/ui on Tailwind v4, TanStack Router and Query, one typed API client. Light and dark mode.\n2. The Hono server serves the built UI (hashed /assets, SPA fallback that never shadows /api, /internal, /healthz or git paths, CSP and nosniff headers), and `bun run build` embeds web/dist into dist/bunhub so the binary still runs alone.\n3. Browser auth added to the server: session cookie login/logout (hashed, HttpOnly, SameSite=Lax), CSRF by Origin check on cookie-authenticated writes, login throttle, reserved user/org names, GET /admin/users.\n4. Untrusted content is safe on the session's origin: the raw endpoint never serves HTML or SVG, markdown has raw HTML off, lazy syntax highlighting.\n5. Screens (URL scheme fixed in docs/ui-spec.md): sign in; dashboard; new repo and new org; tokens; admin users; user and org pages with people and teams; team page; org settings; code browser (tree, file, README, branch/tag switcher, clone URL); commits and commit diff; branches and tags; compare and open PR; issues list/new/detail with comments, labels, assignees; pull request list/conversation/commits/files with reviews, mergeability and merge (merge or squash); labels; repo settings (general, access, branch protections, webhooks with deliveries and redeliver).\n6. `bunhub demo` seeds a temp data dir (org acme, public repo acme/hello with history, branches, a tag, an issue, PRs, protection, a webhook) and serves it on 127.0.0.1, signing page loads in as `demo`. `bun run demo` runs it from the compiled binary on $PORT; the smoke and visual checks use it.\n\nDone means: `bun run typecheck` (server and web), `bun test`, `bun run build` and `bun run e2e` pass (e2e keeps every v0.1 step and adds the UI and session checks in docs/ui-spec.md); every screen in the route table loads from `bun run demo` with no console errors and matches the chosen design system; the README gains a Web UI section (screens, demo mode, dev loop, sessions and CSRF) and its API table lists the new endpoints; docs/spec.md's 'Not in v0.1' no longer claims there's no UI. Every route in docs/ui-spec.md must be named in exactly one task's acceptance list.",
+  "budgets": {
+    "total": 40,
+    "plan": 2.0,
+    "review": 1.5
+  },
+  "checks": {
+    "typecheck": {
+      "cmd": "bun run typecheck",
+      "timeout": 300
+    },
+    "test": {
+      "cmd": "bun test",
+      "timeout": 900
+    },
+    "build": {
+      "cmd": "bun run build",
+      "timeout": 600
+    },
+    "e2e": {
+      "cmd": "bun run e2e",
+      "timeout": 600
+    },
+    "smoke_shell": {
+      "kind": "smoke",
+      "start": "bun run demo",
+      "start_timeout": 120,
+      "viewport": [
+        1440,
+        900
+      ],
+      "expect_text": [
+        "bunhub"
+      ],
+      "paths": [
+        "/login",
+        "/"
+      ]
+    },
+    "smoke_code": {
+      "kind": "smoke",
+      "start": "bun run demo",
+      "start_timeout": 120,
+      "viewport": [
+        1440,
+        900
+      ],
+      "expect_text": [
+        "bunhub"
+      ],
+      "paths": [
+        "/acme/hello",
+        "/acme/hello/tree/main/src",
+        "/acme/hello/blob/main/README.md",
+        "/acme/hello/commits/main",
+        "/acme/hello/branches",
+        "/acme/hello/tags"
+      ]
+    },
+    "smoke_issues": {
+      "kind": "smoke",
+      "start": "bun run demo",
+      "start_timeout": 120,
+      "viewport": [
+        1440,
+        900
+      ],
+      "expect_text": [
+        "bunhub"
+      ],
+      "paths": [
+        "/acme/hello/issues",
+        "/acme/hello/issues/1",
+        "/acme/hello/issues/new",
+        "/acme/hello/labels"
+      ]
+    },
+    "smoke_pulls": {
+      "kind": "smoke",
+      "start": "bun run demo",
+      "start_timeout": 120,
+      "viewport": [
+        1440,
+        900
+      ],
+      "expect_text": [
+        "bunhub"
+      ],
+      "paths": [
+        "/acme/hello/pulls",
+        "/acme/hello/pull/2",
+        "/acme/hello/pull/2/commits",
+        "/acme/hello/pull/2/files",
+        "/acme/hello/compare/main...fix/typo"
+      ]
+    },
+    "smoke_people": {
+      "kind": "smoke",
+      "start": "bun run demo",
+      "start_timeout": 120,
+      "viewport": [
+        1440,
+        900
+      ],
+      "expect_text": [
+        "bunhub"
+      ],
+      "paths": [
+        "/acme",
+        "/demo",
+        "/new",
+        "/orgs/new",
+        "/orgs/acme/settings",
+        "/settings/tokens",
+        "/admin/users"
+      ]
+    },
+    "smoke_settings": {
+      "kind": "smoke",
+      "start": "bun run demo",
+      "start_timeout": 120,
+      "viewport": [
+        1440,
+        900
+      ],
+      "expect_text": [
+        "bunhub"
+      ],
+      "paths": [
+        "/acme/hello/settings",
+        "/acme/hello/settings/access",
+        "/acme/hello/settings/branches",
+        "/acme/hello/settings/hooks"
+      ]
+    },
+    "smoke": {
+      "kind": "smoke",
+      "start": "bun run demo",
+      "start_timeout": 120,
+      "viewport": [
+        1440,
+        900
+      ],
+      "expect_text": [
+        "bunhub"
+      ],
+      "paths": [
+        "/login",
+        "/",
+        "/acme/hello",
+        "/acme/hello/tree/main/src",
+        "/acme/hello/blob/main/README.md",
+        "/acme/hello/commits/main",
+        "/acme/hello/branches",
+        "/acme/hello/tags",
+        "/acme/hello/issues",
+        "/acme/hello/issues/1",
+        "/acme/hello/issues/new",
+        "/acme/hello/labels",
+        "/acme/hello/pulls",
+        "/acme/hello/pull/2",
+        "/acme/hello/pull/2/commits",
+        "/acme/hello/pull/2/files",
+        "/acme/hello/compare/main...fix/typo",
+        "/acme",
+        "/demo",
+        "/new",
+        "/orgs/new",
+        "/orgs/acme/settings",
+        "/settings/tokens",
+        "/admin/users",
+        "/acme/hello/settings",
+        "/acme/hello/settings/access",
+        "/acme/hello/settings/branches",
+        "/acme/hello/settings/hooks"
+      ]
+    },
+    "visual_code": {
+      "kind": "visual",
+      "start": "bun run demo",
+      "start_timeout": 120,
+      "viewport": [
+        1440,
+        900
+      ],
+      "paths": [
+        "/",
+        "/acme/hello",
+        "/acme/hello/blob/main/README.md"
+      ]
+    },
+    "visual_issues": {
+      "kind": "visual",
+      "start": "bun run demo",
+      "start_timeout": 120,
+      "viewport": [
+        1440,
+        900
+      ],
+      "paths": [
+        "/acme/hello/issues",
+        "/acme/hello/issues/1"
+      ]
+    },
+    "visual_pulls": {
+      "kind": "visual",
+      "start": "bun run demo",
+      "start_timeout": 120,
+      "viewport": [
+        1440,
+        900
+      ],
+      "paths": [
+        "/acme/hello/pull/2",
+        "/acme/hello/pull/2/files"
+      ]
+    },
+    "visual_settings": {
+      "kind": "visual",
+      "start": "bun run demo",
+      "start_timeout": 120,
+      "viewport": [
+        1440,
+        900
+      ],
+      "paths": [
+        "/acme",
+        "/acme/hello/settings/branches",
+        "/settings/tokens"
+      ]
+    }
+  },
+  "design": {
+    "candidates": 3,
+    "viewport": [
+      1440,
+      900
+    ],
+    "references": [
+      "GitHub: the familiar repo vocabulary (Code, Issues, Pull requests, Settings tabs; file tree, diff, review states) so nothing needs learning",
+      "Linear: dense, calm, keyboard-friendly; status as small colored dots, no heavy chrome",
+      "Sourcehut and Gitea: fast, information-dense, works for a self-hoster on a small box"
+    ]
+  },
+  "max_attempts": 4,
+  "models": {
+    "plan": "opus",
+    "review": "sonnet"
+  },
+  "name": "bunhub",
+  "stack": [
+    "Bun 1.4+ and TypeScript with \"strict\": true everywhere. Bun is the package manager and runner (`bun add`, `bun run`, `bunx`); never npm, yarn or pnpm. One package.json and bun.lock at the root; no web/package.json.",
+    "The repository is bunhub v0.1: src/ (Hono server, bun:sqlite, services), test/, scripts/e2e.ts, docs/spec.md, docs/ui-spec.md. Extend it; don't restructure it. .ship/, .ship-api/, .taste/ and .git/ are not yours: never edit them. Keep every v0.1 rule: git spawned with argument arrays through the one helper with the isolated env, permission through src/perm.ts, unreadable repos 404, tokens and sessions stored only as SHA-256 hashes, webhook secrets never in responses or logs.",
+    "Server changes go in the existing layout: src/api/<area>.ts routers, src/services/ domain logic (no HTTP), migrations appended to src/db/migrations.ts. The UI serving code lives in src/web/ (static serving, SPA fallback, headers, embedded assets). Register new routers in src/server.ts; tasks that edit src/server.ts must be in one dependency chain, never parallel.",
+    "UI in web/: Vite (latest) with @vitejs/plugin-react and @tailwindcss/vite, React 19, TanStack Router (typed routes; file-based via @tanstack/router-plugin with the generated route tree committed, or code-based) and TanStack Query. web/vite.config.ts, web/tsconfig.json (DOM libs, the @/* alias to web/src), web/index.html, web/src/. Build output web/dist/ is gitignored.",
+    "Components: shadcn/ui added with `bunx --bun shadcn@latest add <name>` (components.json points at web/src/components/ui and web/src/lib/utils), Tailwind CSS v4, lucide-react icons. Light and dark mode (system default plus a toggle). Follow the chosen design mockups and the design system (.ship/design.md) when a task names them; put tokens in the theme CSS, never hard-coded colors.",
+    "Data: every request goes through web/src/lib/api.ts (typed responses matching the server's JSON, `credentials: \"same-origin\"`, the API's error shape surfaced as a typed error). TanStack Query for reads and mutations with invalidation; no global state library. API 401 sends the user to /login?next=..., 404 renders a not-found page.",
+    "Untrusted content: react-markdown + remark-gfm with raw HTML off and unsafe URLs dropped; never dangerouslySetInnerHTML except the highlighter's own escaped output. Syntax highlighting is lazy-loaded per language and never blocks first paint.",
+    "Tsconfig and tests: the root tsconfig.json keeps covering src, test and scripts; web has its own. `bun run typecheck` runs both (`tsc --noEmit && tsc --noEmit -p web`). `bun test` must never pick up files in .ship/, .ship-api/, .taste/ or node_modules. Server tests follow test/helpers.ts (in-process server on port 0, temp dirs removed). Web tests are pure-function *.test.ts files under web/src run by `bun test`. No UI snapshot tests. Tests that deliberately trigger errors stub console.error and restore it, so a passing `bun test` prints no stack traces.",
+    "Build: `bun run build:web` = vite build; `bun run build` = build:web, then embed web/dist, then `bun build --compile --minify src/cli.ts --outfile dist/bunhub`. A fresh checkout (no web/dist) must still pass `bun run typecheck` and `bun test`. `bun run demo` runs `./dist/bunhub demo` (building first if dist/bunhub is missing) and honours $PORT.",
+    "Never start long-running processes (vite, bun run dev, bunhub serve or demo) outside tests and the e2e script; the orchestrator's smoke checks start `bun run demo` themselves. Never commit, push or deploy; the orchestrator commits.",
+    "Every page must load with no browser console errors (React key warnings and failed requests count). Screens must work at 1440x900 and stay usable at 390px wide.",
+    "Keep README.md current: a Web UI section (screens, `bunhub demo`, `bun run dev`, sessions, CSRF), new endpoints in the API table, what's not in v0.2. Samples come from real output.",
+    "Your final summary reports what this task delivered. Work that belongs to another task is named with that task's id (\"embedding is T3's\"), not listed as left undone; don't list checks you weren't asked to run."
+  ],
+  "tiers": {
+    "light": {
+      "model": "haiku",
+      "effort": "low",
+      "budget": 1.0
+    },
+    "standard": {
+      "model": "haiku",
+      "effort": "medium",
+      "budget": 2.0
+    },
+    "deep": {
+      "model": "sonnet",
+      "effort": "high",
+      "budget": 4.0
+    }
+  },
+  "max_parallel": 3
+}

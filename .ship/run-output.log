@@ -1,0 +1,239 @@
+running up to 3 tasks at once
+[T1] T1 Scaffold web/ (Vite, React 19, Tailwind v4, shadcn/ui, TanStack Router + Query, typed API client, theming) → standard
+[T1]   attempt 1 on standard in T1-1
+[T1]   worker done, 43 files changed, $0.67
+[T1]   check typecheck: ok
+[T1]   check test: ok
+[T1]   finish: retry (work left undone)
+[T1] T1 Scaffold web/ (Vite, React 19, Tailwind v4, shadcn/ui, TanStack Router + Query, typed API client, theming) → standard (unsure how big this is)
+[T1]   attempt 2 on standard in T1-1
+[T1]   worker done, 43 files changed, $0.08
+[T1]   check typecheck: ok
+[T1]   check test: ok
+[T1]   finish: retry (work left undone)
+[T1] T1 Scaffold web/ (Vite, React 19, Tailwind v4, shadcn/ui, TanStack Router + Query, typed API client, theming) → deep (failed twice: the top tier takes over)
+[T1]   attempt 3 on deep in T1-1
+running up to 3 tasks at once
+T4 and T5 won't run together (likely to edit the same files)
+[T2] T2 Server browser auth: sessions, CSRF, login throttle, reserved names, admin users, safe raw endpoint → standard (unsure how big this is)
+[T4] T4 Design: code browser → design (a design round, not code)
+    round 20260919-064903-3c1fff for code: 3 candidates, 0 approved rules, 0 picks so far (critic agreement 0/0)
+      generating c3 (constraint: dense)
+      generating c2 (remix: Linear:×Sourcehut)
+      generating c1 (lens: warm)
+[T2]   attempt 1 on standard in T2-1
+      capturing 3 candidates
+      3 eligible (0 failed rules, 0 failed copy, 0 errors)
+      critic is ranking 3 candidates
+      selector: ask-person (the person decides)
+      pending; cost $0.65
+[T4]   design: waiting — pick the code design: `raco taste pick` in /Users/tim/workspace/bunhub/
+[T5] T5 Design: pull request conversation and files → design (a design round, not code)
+    round 20260919-065233-f96054 for pulls: 3 candidates, 0 approved rules, 0 picks so far (critic agreement 0/0)
+      generating c3 (constraint: dense)
+      generating c2 (remix: Sourcehut×Linear:)
+      generating c1 (lens: editorial)
+      capturing 3 candidates
+      3 eligible (0 failed rules, 0 failed copy, 0 errors)
+      critic is ranking 3 candidates
+[T2]   worker done, 12 files changed, $0.97
+      selector: ask-person (the person decides)
+      pending; cost $0.58
+[T5]   design: waiting — pick the pulls design: `raco taste pick` in /Users/tim/workspace/bunhub/
+[T4] T4 Design: code browser → design (a design round, not code)
+[T4]   design: done — picked by a person
+[T4] extracting the design system from T4's pick…
+[T2]   check typecheck: ok
+[T2]   check test: ok
+[T2]   finish: accept
+[T2]   merge: merged
+[T4] design system v1 written to .ship/design.md ($0.10)
+[T3] T3 Serve the embedded UI from the binary, add `bunhub demo` and `bun run demo` → standard
+[T3]   attempt 1 on standard in T3-1
+[T5] T5 Design: pull request conversation and files → design (a design round, not code)
+[T5]   design: done — picked by a person
+[T3]   worker blocked, 10 files changed, $0.00
+[T3]   check typecheck: FAILED
+[T3]   check test: ok
+[T3]   check build: ok
+[T3]   check e2e: ok
+[T3]   finish: retry (checks failed)
+[T3] T3 Serve the embedded UI from the binary, add `bunhub demo` and `bun run demo` → standard
+[T3]   attempt 2 on standard in T3-1
+[T3]   worker done, 10 files changed, $0.70
+[T3]   check typecheck: ok
+[T3]   check test: ok
+[T3]   check build: ok
+[T3]   check e2e: ok
+[T3]   risky: reviewing
+[T3]   finish: retry (the reviewer found a blocking issue)
+[T3]   progress: a different failure than last time; staying on standard
+[T3] T3 Serve the embedded UI from the binary, add `bunhub demo` and `bun run demo` → standard
+[T3]   attempt 3 on standard in T3-1
+[T3]   worker done, 10 files changed, $1.08
+[T3]   check typecheck: ok
+[T3]   check test: ok
+[T3]   check build: ok
+[T3]   check e2e: ok
+[T3]   risky: reviewing
+[T3]   finish: retry (the reviewer found a blocking issue)
+[T3]   progress: a different failure than last time; staying on standard
+[T3] T3 Serve the embedded UI from the binary, add `bunhub demo` and `bun run demo` → standard
+[T3]   attempt 4 on standard in T3-1
+user break
+  context...:
+   /Users/tim/workspace/jev-lang/packages/jev-ship/run.rkt:498:0: run-parallel!
+   /Users/tim/workspace/jev-lang/packages/jev-ship/run.rkt:596:0: run!*
+   body of "/Users/tim/workspace/jev-lang/packages/jev-ship/raco.rkt"
+   /Applications/Racket v9.3/collects/raco/raco.rkt:41:0
+   body of "/Applications/Racket v9.3/collects/raco/raco.rkt"
+   body of "/Applications/Racket v9.3/collects/raco/main.rkt"
+running up to 3 tasks at once
+[T14] T14 Harden browser auth (review of T2) → standard
+[T3] T3 Serve the embedded UI from the binary, add `bunhub demo` and `bun run demo` → deep (failed twice: the top tier takes over)
+[T3]   attempt 3 on deep in T3-1
+[T14]   attempt 1 on standard in T14-1
+[T14]   worker blocked, 9 files changed, $0.43
+[T14]   check typecheck: ok
+[T14]   check test: ok
+[T14]   risky: reviewing
+[T14]   finish: retry (the reviewer found a blocking issue)
+[T14] T14 Harden browser auth (review of T2) → standard
+[T14]   attempt 2 on standard in T14-1
+[T14]   worker done, 9 files changed, $0.18
+[T3]   worker done, 15 files changed, $1.32
+[T14]   check typecheck: ok
+[T14]   check test: ok
+[T14]   risky: reviewing
+[T3]   check typecheck: ok
+[T3]   check test: ok
+[T3]   check build: ok
+[T3]   check e2e: ok
+[T3]   risky: reviewing
+[T14]   finish: accept
+[T14]   merge: merged
+[T3]   finish: accept
+[T3]   merge: conflict
+[T3] T3 Serve the embedded UI from the binary, add `bunhub demo` and `bun run demo` → deep (failed twice: the top tier takes over)
+[T3]   attempt 4 on deep in T3-4
+[T3]   worker done, 14 files changed, $0.11
+[T3]   check typecheck: ok
+[T3]   check test: ok
+[T3]   check build: ok
+[T3]   check e2e: ok
+[T3]   risky: reviewing
+[T3]   finish: accept
+[T3]   merge: merged
+user break
+  context...:
+   /Users/tim/workspace/jev-lang/packages/jev-ship/run.rkt:506:0: run-parallel!
+   /Users/tim/workspace/jev-lang/packages/jev-ship/run.rkt:604:0: run!*
+   body of "/Users/tim/workspace/jev-lang/packages/jev-ship/raco.rkt"
+   /Applications/Racket v9.3/collects/raco/raco.rkt:41:0
+   body of "/Applications/Racket v9.3/collects/raco/raco.rkt"
+   body of "/Applications/Racket v9.3/collects/raco/main.rkt"
+running up to 3 tasks at once
+[T6] T6 App shell, sign in, dashboard, new repo/org, tokens, admin users → standard
+[T12] T12 Extend e2e with session and UI checks → standard (unsure how big this is)
+[T6]   attempt 1 on standard in T6-1
+[T12]   attempt 1 on standard in T12-1
+[T12]   worker done, 2 files changed, $0.50
+[T12]   check typecheck: ok
+[T12]   check test: ok
+[T12]   check build: ok
+[T12]   check e2e: ok
+[T12]   finish: accept
+[T12]   merge: broke-main
+[T12] T12 Extend e2e with session and UI checks → standard
+[T12]   attempt 2 on standard in T12-2
+user break
+  context...:
+   /Users/tim/workspace/jev-lang/packages/jev-ship/run.rkt:506:0: run-parallel!
+   /Users/tim/workspace/jev-lang/packages/jev-ship/run.rkt:604:0: run!*
+   body of "/Users/tim/workspace/jev-lang/packages/jev-ship/raco.rkt"
+   /Applications/Racket v9.3/collects/raco/raco.rkt:41:0
+   body of "/Applications/Racket v9.3/collects/raco/raco.rkt"
+   body of "/Applications/Racket v9.3/collects/raco/main.rkt"
+running up to 3 tasks at once
+[T12] T12 Extend e2e with session and UI checks → standard (unsure how big this is)
+[T12]   attempt 2 on standard in T12-2
+[T6] T6 App shell, sign in, dashboard, new repo/org, tokens, admin users → standard
+[T6]   attempt 1 on standard in T6-1
+[T12]   worker done, 0 files changed, $0.14
+[T12]   check typecheck: ok
+[T12]   check test: ok
+[T12]   check build: ok
+[T12]   check e2e: ok
+[T12]   finish: retry (nothing changed)
+[T12]   checks all pass: staying on standard
+[T12] T12 Extend e2e with session and UI checks → light (a small change)
+[T12]   attempt 3 on light in T12-2
+[T6]   worker done, 21 files changed, $0.27
+[T12]   worker done, 0 files changed, $0.08
+[T6]   check typecheck: ok
+[T6]   check test: ok
+[T6]   check build: ok
+[T6]   check smoke_shell: ok
+[T6]   risky: reviewing
+[T12]   check typecheck: ok
+[T12]   check test: ok
+[T12]   check build: ok
+[T12]   check e2e: ok
+[T12]   risky: reviewing
+[T12]   finish: retry (the reviewer found a blocking issue)
+[T12] T12 Extend e2e with session and UI checks → standard
+[T12]   attempt 4 on standard in T12-2
+[T6]   finish: retry (the reviewer found a blocking issue)
+[T6] T6 App shell, sign in, dashboard, new repo/org, tokens, admin users → standard
+[T6]   attempt 2 on standard in T6-1
+[T12]   worker blocked, 1 file changed, $0.48
+[T12]   check typecheck: ok
+[T12]   check test: ok
+[T12]   check build: ok
+[T12]   check e2e: ok
+[T12]   risky: reviewing
+[T12]   finish: give-up (out of attempts)
+[T6]   worker done, 21 files changed, $0.74
+[T6]   check typecheck: ok
+[T6]   check test: ok
+[T6]   check build: ok
+[T6]   check smoke_shell: FAILED
+[T6]   finish: retry (checks failed)
+[T6]   progress: a different failure than last time; staying on standard
+user break
+  context...:
+   /Users/tim/workspace/jev-lang/packages/jev-ship/run.rkt:535:0: run-parallel!
+   /Users/tim/workspace/jev-lang/packages/jev-ship/run.rkt:633:0: run!*
+   body of "/Users/tim/workspace/jev-lang/packages/jev-ship/raco.rkt"
+   /Applications/Racket v9.3/collects/raco/raco.rkt:41:0
+   body of "/Applications/Racket v9.3/collects/raco/raco.rkt"
+   body of "/Applications/Racket v9.3/collects/raco/main.rkt"
+running up to 3 tasks at once
+[T12] T12 Extend e2e with session and UI checks → standard (unsure how big this is)
+[T6] T6 App shell, sign in, dashboard, new repo/org, tokens, admin users → standard
+[T6]   attempt 3 on standard in T6-1
+[T12]   attempt 3 on standard in T12-3
+[T12]   worker done, 2 files changed, $0.27
+[T12]   check typecheck: ok
+[T12]   check test: ok
+[T12]   check build: ok
+[T12]   check e2e: ok
+[T12]   finish: accept
+[T12]   merge: merged
+[T6]   worker done, 24 files changed, $0.43
+[T6]   check typecheck: ok
+[T6]   check test: ok
+[T6]   check build: ok
+[T6]   check smoke_shell: FAILED
+[T6]   finish: retry (checks failed)
+[T6]   progress: a different failure than last time; staying on standard
+[T6] T6 App shell, sign in, dashboard, new repo/org, tokens, admin users → standard
+[T6]   attempt 4 on standard in T6-1
+[T6]   worker done, 24 files changed, $0.39
+[T6]   check typecheck: ok
+[T6]   check test: ok
+[T6]   check build: ok
+[T6]   check smoke_shell: ok
+[T6]   risky: reviewing
+[T6]   finish: give-up (out of attempts)
+nothing left to do
