@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { runAdmin } from "./admin.ts";
 import { loadConfig } from "./config.ts";
+import { runPreReceive } from "./hook.ts";
 import { startServer } from "./server.ts";
 
 const USAGE = `bunhub — self-hostable git hosting in one binary
@@ -28,8 +29,10 @@ async function serve(argv: string[]): Promise<void> {
   process.on("SIGTERM", shutdown);
 }
 
-async function hook(_argv: string[]): Promise<void> {
-  throw new Error("hooks are not implemented yet");
+async function hook(argv: string[]): Promise<void> {
+  if (argv[0] === "pre-receive") return runPreReceive();
+  console.error(`unknown hook: ${argv[0] ?? ""}`);
+  process.exit(2);
 }
 
 async function main(argv: string[]): Promise<void> {

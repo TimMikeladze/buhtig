@@ -6,6 +6,7 @@ import type { AppContext } from "../server.ts";
 import { ServiceError } from "./errors.ts";
 import { events } from "./events.ts";
 import { getIssue, MAX_BODY, nextNumber, type Actor, type Issue, type UserRef } from "./issues.ts";
+import { requiredApprovals } from "./protections.ts";
 import { recordPush } from "./pushes.ts";
 import { repoDir, type Repo } from "./repos.ts";
 
@@ -414,6 +415,12 @@ export async function mergePull(ctx: AppContext, repo: Repo, actor: Actor, numbe
   const tips = await branchTips(dir);
   if (!tips.has(row.head_ref) || !tips.has(row.base_ref)) throw new ServiceError("conflict", "the head or base branch no longer exists");
   if (await gm.isAncestor(dir, row.head_sha, row.base_sha)) throw new ServiceError("conflict", "there is nothing to merge: the base branch already contains the head");
+
+  const required = requiredApprovals(db, repo.id, row.base_ref);
+  const approvals = standing(db, row.id).approvals;
+  if (approvals < required) {
+    throw new ServiceError("conflict", `branch ${row.base_ref} is protected: ${required} approving review${required === 1 ? "" : "s"} required, ${approvals} given`);
+  }
 
   const m = await mergeability(dir, row.base_sha, row.head_sha);
   if (m.state === "conflict") throw new ServiceError("conflict", `pull request has merge conflicts in: ${(m.files ?? []).join(", ")}`);

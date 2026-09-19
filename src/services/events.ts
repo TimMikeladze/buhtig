@@ -1,7 +1,7 @@
 import type { Repo } from "./repos.ts";
 import type { User } from "./users.ts";
 
-export type EventType = "issues" | "issue_comment" | "pull_request" | "pull_request_review";
+export type EventType = "push" | "issues" | "issue_comment" | "pull_request" | "pull_request_review";
 
 /** A domain event. The webhook task turns these into deliveries; `payload` is already JSON-safe. */
 export interface DomainEvent {

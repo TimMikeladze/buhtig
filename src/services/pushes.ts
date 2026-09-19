@@ -1,5 +1,7 @@
+import { logCommits } from "../git/browse.ts";
 import type { AppContext } from "../server.ts";
-import type { Repo } from "./repos.ts";
+import { events } from "./events.ts";
+import { repoDir, type Repo } from "./repos.ts";
 import type { User } from "./users.ts";
 
 /** One ref changed by a push. `old` is null when the ref was created, `new` is null when it was deleted. */
@@ -25,12 +27,38 @@ export function onPush(listener: PushListener): () => void {
   return () => listeners.delete(listener);
 }
 
+const MAX_EVENT_COMMITS = 20;
+
+/** Emits one `push` event per updated ref on the bus (webhooks listen there). */
+async function emitPushEvents(ctx: AppContext, event: PushEvent): Promise<void> {
+  const dir = repoDir(ctx.dataDir, event.repo);
+  for (const u of event.updates) {
+    let commits: { id: string; message: string; author: { name: string; email: string }; timestamp: string }[] = [];
+    if (u.new) {
+      try {
+        const found = await logCommits(dir, { rev: u.old ? `${u.old}..${u.new}` : u.new, limit: MAX_EVENT_COMMITS });
+        commits = found.map((c) => ({ id: c.sha, message: c.message, author: { name: c.author.name, email: c.author.email }, timestamp: c.author.date }));
+      } catch {
+        // history is best-effort context; the ref change itself is what matters
+      }
+    }
+    events.emit({
+      type: "push",
+      action: "pushed",
+      repo: event.repo,
+      sender: event.pusher,
+      payload: { ref: u.ref, before: u.old, after: u.new, created: u.old === null, deleted: u.new === null, commits },
+    });
+  }
+}
+
 /**
  * Called once per successful push, after git has applied the ref updates.
  * A failing listener is logged and never affects the push, which has already happened.
  */
 export async function recordPush(ctx: AppContext, event: PushEvent): Promise<void> {
   if (event.updates.length === 0) return;
+  await emitPushEvents(ctx, event).catch((err) => console.error("push event failed:", err));
   for (const listener of listeners) {
     try {
       await listener(ctx, event);

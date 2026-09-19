@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { mkdir, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { git, isValidRepoName, repoPath } from "../git/exec.ts";
+import { ensurePreReceiveHook } from "../git/hooks.ts";
 import { repoPermission, type Grant, type Permission, type PermActor, type PermFacts, type Visibility } from "../perm.ts";
 import { ServiceError } from "./errors.ts";
 import type { Owner } from "./orgs.ts";
@@ -140,6 +141,7 @@ export async function createRepo(db: Database, dataDir: string, owner: Owner, in
     await mkdir(dirname(dir), { recursive: true });
     const res = await git(["init", "--bare", "--quiet", "--template=", `--initial-branch=${branch}`, dir]);
     if (res.code !== 0) throw new Error(`git init failed: ${res.stderr.trim()}`);
+    await ensurePreReceiveHook(dir);
   } catch (err) {
     db.query("DELETE FROM repos WHERE id = ?").run(repo.id);
     await rm(dir, { recursive: true, force: true });

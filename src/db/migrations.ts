@@ -183,6 +183,20 @@ CREATE TABLE pull_reviews (
 CREATE INDEX pull_reviews_issue_id ON pull_reviews(issue_id);
 `;
 
+const M010_BRANCH_PROTECTIONS = `
+CREATE TABLE branch_protections (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  pattern TEXT NOT NULL,
+  block_force_push INTEGER NOT NULL DEFAULT 1,
+  block_deletion INTEGER NOT NULL DEFAULT 1,
+  require_pr INTEGER NOT NULL DEFAULT 0,
+  required_approvals INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (repo_id, pattern)
+);
+`;
+
 export const migrations: Migration[] = [
   { id: 1, name: "settings", sql: M001_SETTINGS },
   { id: 2, name: "users", sql: M002_USERS },
@@ -193,4 +207,5 @@ export const migrations: Migration[] = [
   { id: 7, name: "collaborators", sql: M007_COLLABORATORS },
   { id: 8, name: "issues", sql: M008_ISSUES },
   { id: 9, name: "pulls", sql: M009_PULLS },
+  { id: 10, name: "branch_protections", sql: M010_BRANCH_PROTECTIONS },
 ];
