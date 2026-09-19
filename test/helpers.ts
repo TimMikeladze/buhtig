@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitEnv, type GitResult } from "../src/git/exec.ts";
-import { startServer, type RunningServer } from "../src/server.ts";
+import { startServer, type RunningServer, type StartOptions } from "../src/server.ts";
 
 export interface TestServer extends RunningServer {
   /** Temp dir holding the data dir and scratch clones. */
@@ -18,11 +18,11 @@ export async function makeTempDir(prefix = "bunhub-test-"): Promise<string> {
   return mkdtemp(join(tmpdir(), prefix));
 }
 
-/** Starts an in-process server on port 0 with a fresh temp data dir. */
-export async function startTestServer(): Promise<TestServer> {
+/** Starts an in-process server on port 0 with a fresh temp data dir. `extra` overrides start options (e.g. `web`, `demo`). */
+export async function startTestServer(extra: Partial<StartOptions> = {}): Promise<TestServer> {
   const tmp = await makeTempDir();
   const dataDir = join(tmp, "data");
-  const server = await startServer({ port: 0, dataDir });
+  const server = await startServer({ port: 0, dataDir, ...extra });
   return {
     ...server,
     tmp,
