@@ -237,3 +237,169 @@ running up to 3 tasks at once
 [T6]   risky: reviewing
 [T6]   finish: give-up (out of attempts)
 nothing left to do
+
+T1  done  [setup]  Scaffold web/ (Vite, React 19, Tailwind v4, shadcn/ui, TanStack Router + Query, typed API client, theming)  tier standard  attempts 2  $0.75
+T2  done  [code]  Server browser auth: sessions, CSRF, login throttle, reserved names, admin users, safe raw endpoint  tier standard  attempts 1  $0.97
+T3  done  [code]  Serve the embedded UI from the binary, add `bunhub demo` and `bun run demo`  tier deep  attempts 3  $4.89
+T4  done  [design]  Design: code browser  tier design  attempts 0  $0.65
+T5  done  [design]  Design: pull request conversation and files  tier design  attempts 0  $0.58
+T6  failed  [code]  App shell, sign in, dashboard, new repo/org, tokens, admin users  tier standard  attempts 4  $2.80
+T7  blocked  [code]  User, org, people, teams, team page, org settings  attempts 0  $0.00
+T8  blocked  [code]  Code browser, commits, commit diff, branches and tags  attempts 0  $0.00
+T9  blocked  [code]  Issues list, new, detail, and labels  attempts 0  $0.00
+T10  blocked  [code]  Compare, open PR, PR list, conversation, commits, files, reviews and merge  attempts 0  $0.00
+T11  blocked  [code]  Repo settings: general, access, branch protections, webhooks and deliveries  attempts 0  $0.00
+T12  done  [test]  Extend e2e with session and UI checks  tier standard  attempts 3  $1.82
+T14  done  [code]  Harden browser auth (review of T2)  tier standard  attempts 2  $0.77
+T13  blocked  [docs]  Final integration, README Web UI section and spec update  attempts 0  $0.00
+spent $13.85
+running up to 3 tasks at once
+[T6] T6 App shell, sign in, dashboard, new repo/org, tokens, admin users → deep (failed twice: the top tier takes over)
+[T6]   attempt 3 on deep in T6-3
+[T6]   worker done, 31 files changed, $0.61
+[T6]   check typecheck: ok
+[T6]   check test: ok
+[T6]   check build: ok
+[T6]   check smoke_shell: ok
+[T6]   risky: reviewing
+[T6]   finish: accept
+[T6]   merge: merged
+T8 and T9 won't run together (likely to edit the same files)
+user break
+  context...:
+   /Users/tim/workspace/jev-lang/packages/jev-lang/client.rkt:579:5
+   /Users/tim/workspace/jev-lang/packages/jev-lang/client.rkt:546:0: exchange
+   /Users/tim/workspace/jev-lang/packages/jev-lang/client.rkt:213:9
+   /Users/tim/workspace/jev-lang/packages/jev-lang/client.rkt:330:6
+   /Users/tim/workspace/jev-lang/packages/jev-lang/client.rkt:315:0: with-retries
+   /Users/tim/workspace/jev-lang/packages/jev-lang/client.rkt:178:0: jev-call
+   /Users/tim/workspace/jev-lang/packages/jev-lang/private/rt.rkt:229:0: run-evaluate*
+   .../jev-lang/expander.rkt:2410:11: evaluate-impl
+   /Users/tim/workspace/jev-lang-ship-pin/packages/jev-ship/decide.rkt:27:0: judge
+   /Users/tim/workspace/jev-lang-ship-pin/packages/jev-ship/run.rkt:585:15
+   /Applications/Racket v9.3/collects/racket/private/more-scheme.rkt:369:2: hash-ref!
+   /Users/tim/workspace/jev-lang-ship-pin/packages/jev-ship/run.rkt:571:0: run-parallel!
+   /Users/tim/workspace/jev-lang-ship-pin/packages/jev-ship/run.rkt:672:0: run!*
+   body of "/Users/tim/workspace/jev-lang-ship-pin/packages/jev-ship/raco.rkt"
+running up to 3 tasks at once
+T8 and T9 won't run together (likely to edit the same files)
+T7 and T8 won't run together (likely to edit the same files)
+T11 and T8 won't run together (likely to edit the same files)
+[T8] T8 Code browser, commits, commit diff, branches and tags → standard
+[T8]   attempt 1 on standard in T8-1
+[T8]   worker done, 35 files changed, $1.74
+[T8]   check typecheck: ok
+[T8]   check test: ok
+[T8]   check build: ok
+[T8]   check smoke_code: ok
+[T8]   check visual_code: ok
+[T8]   finish: accept
+[T8]   merge: broke-main
+[T8] T8 Code browser, commits, commit diff, branches and tags → standard
+[T8]   attempt 2 on standard in T8-2
+user break
+  context...:
+   /Users/tim/workspace/jev-lang-ship-pin/packages/jev-ship/run.rkt:571:0: run-parallel!
+   /Users/tim/workspace/jev-lang-ship-pin/packages/jev-ship/run.rkt:672:0: run!*
+   body of "/Users/tim/workspace/jev-lang-ship-pin/packages/jev-ship/raco.rkt"
+running up to 3 tasks at once
+T8 and T9 won't run together (likely to edit the same files)
+T7 and T8 won't run together (likely to edit the same files)
+T11 and T8 won't run together (likely to edit the same files)
+[T8] T8 Code browser, commits, commit diff, branches and tags → standard
+[T8]   attempt 2 on standard in T8-2
+[T8]   worker done, 35 files changed, $0.05
+[T8]   check typecheck: ok
+[T8]   check test: ok
+[T8]   check build: ok
+[T8]   check smoke_code: ok
+[T8]   check visual_code: ok
+[T8]   finish: accept
+[T8]   merge: merged
+T7 and T9 won't run together (likely to edit the same files)
+T11 and T9 won't run together (likely to edit the same files)
+[T9] T9 Issues list, new, detail, and labels → standard
+[T9]   attempt 1 on standard in T9-1
+[T9]   worker done, 15 files changed, $0.95
+[T9]   check typecheck: ok
+[T9]   check test: ok
+[T9]   check build: ok
+[T9]   check smoke_issues: ok
+[T9]   check visual_issues: ok
+[T9]   risky: reviewing
+[T9]   finish: accept
+[T9]   merge: merged
+T10 and T7 won't run together (likely to edit the same files)
+T11 and T7 won't run together (likely to edit the same files)
+[T7] T7 User, org, people, teams, team page, org settings → standard
+[T7]   attempt 1 on standard in T7-1
+[T7]   worker done, 10 files changed, $0.67
+[T7]   check typecheck: ok
+[T7]   check test: ok
+[T7]   check build: ok
+[T7]   check smoke_people: ok
+[T7]   risky: reviewing
+[T7]   finish: accept
+[T7]   merge: merged
+T10 and T11 won't run together (likely to edit the same files)
+[T10] T10 Compare, open PR, PR list, conversation, commits, files, reviews and merge → standard
+[T10]   attempt 1 on standard in T10-1
+[T10]   worker done, 16 files changed, $1.22
+[T10]   check typecheck: ok
+[T10]   check test: ok
+[T10]   check build: ok
+[T10]   check smoke_pulls: ok
+[T10]   check visual_pulls: ok
+[T10]   risky: reviewing
+[T10]   finish: retry (the reviewer found a blocking issue)
+[T10] T10 Compare, open PR, PR list, conversation, commits, files, reviews and merge → standard
+[T10]   attempt 2 on standard in T10-1
+[T10]   worker done, 16 files changed, $0.22
+[T10]   check typecheck: ok
+[T10]   check test: ok
+[T10]   check build: ok
+[T10]   check smoke_pulls: ok
+[T10]   check visual_pulls: FAILED
+[T10]   finish: retry (checks failed)
+[T10]   progress: a different failure than last time; staying on standard
+[T10] T10 Compare, open PR, PR list, conversation, commits, files, reviews and merge → standard
+[T10]   attempt 3 on standard in T10-1
+[T10]   worker done, 20 files changed, $0.40
+[T10]   check typecheck: ok
+[T10]   check test: ok
+[T10]   check build: ok
+[T10]   check smoke_pulls: ok
+[T10]   check visual_pulls: ok
+[T10]   risky: reviewing
+[T10]   finish: retry (work left undone)
+[T10]   checks all pass: staying on standard
+[T10] T10 Compare, open PR, PR list, conversation, commits, files, reviews and merge → standard
+[T10]   attempt 4 on standard in T10-1
+[T10]   worker done, 20 files changed, $0.07
+[T10]   check typecheck: ok
+[T10]   check test: ok
+[T10]   check build: ok
+[T10]   check smoke_pulls: ok
+[T10]   check visual_pulls: FAILED
+[T10]   finish: give-up (out of attempts)
+[T11] T11 Repo settings: general, access, branch protections, webhooks and deliveries → standard
+[T11]   attempt 1 on standard in T11-1
+[T11]   worker done, 10 files changed, $0.66
+[T11]   check typecheck: ok
+[T11]   check test: ok
+[T11]   check build: ok
+[T11]   check smoke_settings: ok
+[T11]   check visual_settings: FAILED
+[T11]   finish: retry (checks failed)
+[T11] T11 Repo settings: general, access, branch protections, webhooks and deliveries → standard
+[T11]   attempt 2 on standard in T11-1
+[T11]   worker done, 15 files changed, $0.49
+[T11]   check typecheck: ok
+[T11]   check test: ok
+[T11]   check build: ok
+[T11]   check smoke_settings: ok
+[T11]   check visual_settings: ok
+[T11]   risky: reviewing
+[T11]   finish: accept
+[T11]   merge: merged
+nothing left to do

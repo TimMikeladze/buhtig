@@ -271,14 +271,14 @@
       "budget": 1.0
     },
     "standard": {
-      "model": "haiku",
+      "model": "sonnet",
       "effort": "medium",
-      "budget": 2.0
+      "budget": 3.0
     },
     "deep": {
-      "model": "sonnet",
+      "model": "opus",
       "effort": "high",
-      "budget": 4.0
+      "budget": 6.0
     }
   },
   "max_parallel": 3
