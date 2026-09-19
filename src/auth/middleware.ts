@@ -56,7 +56,7 @@ async function resolveCredentials(ctx: AppContext, header: string, opts: AuthOpt
   return null;
 }
 
-function getCookieValue(cookieHeader: string | undefined, name: string): string | null {
+export function getCookieValue(cookieHeader: string | undefined, name: string): string | null {
   if (!cookieHeader) return null;
   const cookies = cookieHeader.split(";");
   for (const cookie of cookies) {

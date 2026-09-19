@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "bun run scripts/dev.ts",
-    "build": "bun run build:web && bun build --compile --minify src/cli.ts --outfile dist/bunhub",
+    "build": "bun run scripts/build.ts",
     "build:web": "vite build --config web/vite.config.ts",
+    "demo": "bun run scripts/demo.ts",
     "test": "bun test",
     "e2e": "bun run scripts/e2e.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web"
