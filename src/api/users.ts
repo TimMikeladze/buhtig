@@ -3,8 +3,8 @@ import { z } from "zod";
 import { requireAuth } from "../auth/middleware.ts";
 import type { AppEnv } from "../server.ts";
 import { createToken, listTokens, revokeToken } from "../services/tokens.ts";
-import { createUser } from "../services/users.ts";
-import { ApiError, forbidden, parseBody } from "./errors.ts";
+import { createUser, getUserByUsername } from "../services/users.ts";
+import { ApiError, forbidden, notFound, parseBody } from "./errors.ts";
 
 const createUserBody = z.object({
   username: z.string().min(1).max(39),
@@ -21,6 +21,13 @@ const createTokenBody = z.object({
 export const usersRouter = new Hono<AppEnv>();
 
 usersRouter.get("/user", (c) => c.json(requireAuth(c).user));
+
+/** Public profile: no email, no admin flag. */
+usersRouter.get("/users/:name", (c) => {
+  const user = getUserByUsername(c.get("ctx").db, c.req.param("name"));
+  if (!user) throw notFound("User not found");
+  return c.json({ id: user.id, username: user.username, created_at: user.created_at });
+});
 
 usersRouter.post("/admin/users", async (c) => {
   const { user } = requireAuth(c);

@@ -46,6 +46,15 @@ describe("users and tokens", () => {
     expect(JSON.stringify(body)).not.toContain("password");
   });
 
+  test("GET /users/:name shows a public profile without email or admin flag", async () => {
+    const res = await srv.fetch("/api/v1/users/root");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ username: "root" });
+    expect(Object.keys(body).sort()).toEqual(["created_at", "id", "username"]);
+    expect((await srv.fetch("/api/v1/users/nobody")).status).toBe(404);
+  });
+
   test("missing, wrong, expired and revoked tokens get 401 in the error shape", async () => {
     const anon = await srv.fetch("/api/v1/user");
     expect(anon.status).toBe(401);
