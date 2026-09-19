@@ -48,10 +48,15 @@ async function demo(argv: string[]): Promise<void> {
   process.on("exit", cleanup);
 
   let server: RunningServer | undefined;
+  // The port opens before seeding finishes; requests wait for the seed, so a
+  // page loaded straight away never sees an empty repo.
+  let seeded!: () => void;
+  const ready = new Promise<void>((resolve) => (seeded = resolve));
   try {
     // Loopback only: demo mode signs every page load in as an admin.
-    server = await startServer({ dataDir, port: config.port, portExplicit: config.portExplicit, host: "127.0.0.1", demo: true });
+    server = await startServer({ dataDir, port: config.port, portExplicit: config.portExplicit, host: "127.0.0.1", demo: true, ready });
     await seedDemo(server.ctx);
+    seeded();
   } catch (err) {
     await server?.stop();
     throw err;

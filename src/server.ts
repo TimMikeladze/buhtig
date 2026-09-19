@@ -36,6 +36,8 @@ export interface AppContext {
   web?: WebAssets;
   /** Demo mode: page loads without a session are signed in as the demo user. */
   demo?: boolean;
+  /** Requests wait for this before they are answered (demo mode: until the sample data is seeded). */
+  ready?: Promise<unknown>;
 }
 
 export type AppEnv = { Variables: { ctx: AppContext; auth: AuthInfo | null } };
@@ -43,6 +45,7 @@ export type AppEnv = { Variables: { ctx: AppContext; auth: AuthInfo | null } };
 export function createApp(ctx: AppContext): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
+    if (ctx.ready) await ctx.ready;
     c.set("ctx", ctx);
     await next();
   });
@@ -90,6 +93,8 @@ export interface StartOptions {
   demo?: boolean;
   /** The UI files to serve; by default the embedded ones, else web/dist. Tests pass a fixture. */
   web?: WebAssets;
+  /** Hold every request until this settles: the port opens before the demo is seeded. */
+  ready?: Promise<unknown>;
 }
 
 export interface RunningServer {
@@ -134,6 +139,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     webhooks: undefined as unknown as WebhookDispatcher,
     web,
     demo: opts.demo,
+    ready: opts.ready,
   };
   ctx.webhooks = new WebhookDispatcher(ctx, opts.webhooks);
   const host = opts.host ?? "127.0.0.1";
