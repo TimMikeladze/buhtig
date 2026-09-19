@@ -98,3 +98,16 @@ running up to 3 tasks at once
 [t11]   finish: accept
 [t11]   merge: merged
 nothing left to do
+
+t1  done  [setup]  Scaffold Bun project, config, DB migrations, git helper and CLI skeleton  tier standard  attempts 1  $0.34
+t2  done  [code]  Users, personal access tokens, auth middleware and admin CLI  tier standard  attempts 1  $0.47
+t3  done  [code]  Orgs, teams, collaborators, repos and the pure permission function  tier standard  attempts 1  $0.74
+t4  done  [code]  Git smart HTTP (info/refs, upload-pack, receive-pack, protocol v2)  tier standard  attempts 2  $0.87
+t5  done  [code]  Browse API: branches, tags, commits, tree, raw, compare  tier standard  attempts 1  $0.87
+t6  done  [code]  Issues, labels, assignees and comments  tier standard  attempts 1  $0.68
+t7  done  [code]  Pull requests, reviews, mergeability and plumbing merges  tier standard  attempts 1  $0.87
+t8  done  [code]  Branch protection enforced by a pre-receive hook  tier standard  attempts 1  $0.76
+t9  done  [code]  Repo webhooks with HMAC signatures, delivery log, retries and redelivery  tier standard  attempts 1  $0.66
+t10  done  [test]  End-to-end script against the compiled binary  tier standard  attempts 1  $0.32
+t11  done  [docs]  README and final all-checks pass  tier standard  attempts 1  $0.35
+spent $7.10
