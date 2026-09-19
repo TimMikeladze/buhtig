@@ -45,6 +45,10 @@ describe("safeNext", () => {
     expect(safeNext("/\\evil.example")).toBe("/");
     expect(safeNext("https://evil.example")).toBe("/");
     expect(safeNext(undefined, "/home")).toBe("/home");
+    expect(safeNext("/\t/evil.example")).toBe("/");
+    expect(safeNext("/\n/evil.example")).toBe("/");
+    expect(safeNext("/a\\b")).toBe("/");
+    expect(safeNext("javascript:alert(1)")).toBe("/");
   });
 });
 

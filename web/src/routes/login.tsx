@@ -1,7 +1,8 @@
-import { createFileRoute, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api, safeNext, ApiError } from "@/lib/api";
+import { fetchSession, SESSION_KEY } from "@/lib/session";
 import type { User } from "@/lib/types";
 
 interface LoginSearchParams {
@@ -16,7 +17,7 @@ export const Route = createFileRoute("/login")({
 });
 
 function LoginPage() {
-  const router = useRouter();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const search = useSearch({ from: "/login" });
   const [username, setUsername] = useState("");
@@ -25,23 +26,23 @@ function LoginPage() {
   const [errorMessage, setErrorMessage] = useState<string>();
 
   const { data: session } = useQuery({
-    queryKey: ["session"],
-    queryFn: () => api.get<User>("/session"),
+    queryKey: SESSION_KEY,
+    queryFn: fetchSession,
+    staleTime: 0,
     retry: false,
   });
 
+  // Already signed in (or just signed in): go where ?next= says.
   useEffect(() => {
-    if (session) {
-      void navigate({ to: "/" });
-    }
-  }, [session, navigate]);
+    if (session) void navigate({ href: safeNext(search.next, "/"), replace: true });
+  }, [session, search.next, navigate]);
 
   const loginMutation = useMutation({
     mutationFn: (creds: { username: string; password: string }) =>
       api.post<User>("/session", creds, { noRedirect: true }),
-    onSuccess: () => {
-      const nextUrl = safeNext(search.next, "/");
-      void navigate({ href: nextUrl });
+    onSuccess: (user) => {
+      // The session query still holds "signed out"; updating it lets the effect above navigate.
+      queryClient.setQueryData(SESSION_KEY, user);
     },
     onError: (error) => {
       setErrorMessage(undefined);

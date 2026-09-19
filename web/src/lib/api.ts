@@ -1,4 +1,5 @@
 import type { ApiErrorBody } from "./types.ts";
+import { isSafePath } from "./url-safety.ts";
 
 export type * from "./types.ts";
 
@@ -42,8 +43,7 @@ export function parseApiError(status: number, body: unknown, statusText = "", re
 
 /** Only same-site absolute paths are safe to follow after login. */
 export function safeNext(next: unknown, fallback = "/"): string {
-  if (typeof next !== "string" || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return fallback;
-  return next;
+  return isSafePath(next) ? next : fallback;
 }
 
 export interface LocationLike {

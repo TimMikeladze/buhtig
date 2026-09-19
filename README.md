@@ -100,8 +100,11 @@ JSON under `/api/v1`. Authenticate with `Authorization: Bearer <token>`. Lists t
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/user` | The signed-in user |
+| GET | `/session` | The user behind the session cookie, or `200 null` when signed out (never 401) |
+| POST | `/session` | Sign in with `{username, password}`; sets the `bunhub_session` cookie. Throttled: `429` with `Retry-After` |
+| DELETE | `/session` | Sign out |
 | GET | `/users/:name` | Public profile (id, username, created_at) |
-| POST | `/admin/users` | Admin only: create a user |
+| GET, POST | `/admin/users` | Admin only: list / create users |
 | GET | `/user/tokens` | List your tokens |
 | POST | `/user/tokens` | Create a token (shown once) |
 | DELETE | `/user/tokens/:id` | Revoke |

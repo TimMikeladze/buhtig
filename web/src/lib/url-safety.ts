@@ -1,17 +1,30 @@
-/** Check if a URL is safe to use in an img src or link href on the same origin. */
-export function isSafeUrl(url: unknown): boolean {
-  if (typeof url !== "string") return false;
-  // Only allow relative paths and same-origin URLs
-  if (url.startsWith("/") && !url.startsWith("//")) return true;
-  if (url.startsWith("http://") || url.startsWith("https://")) {
-    try {
-      const parsed = new URL(url);
-      return parsed.origin === window.location.origin;
-    } catch {
-      return false;
-    }
+// Control characters (browsers strip tabs/newlines inside URLs) and backslashes (read as `/`).
+// eslint-disable-next-line no-control-regex
+const FORBIDDEN = /[\u0000-\u001f\u007f-\u009f\\]/;
+
+function currentOrigin(): string {
+  return globalThis.location?.origin ?? "http://localhost";
+}
+
+function resolvesTo(url: string, origin: string): boolean {
+  try {
+    return new URL(url, origin).origin === origin;
+  } catch {
+    return false;
   }
-  return false;
+}
+
+/** A same-site absolute path (`/x?y#z`): the only kind of `?next=` we follow. */
+export function isSafePath(path: unknown): path is string {
+  if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//") || FORBIDDEN.test(path)) return false;
+  return resolvesTo(path, "http://bunhub.invalid");
+}
+
+/** A URL that may go in a link href or img src: a same-site path or an absolute URL on this origin. */
+export function isSafeUrl(url: unknown, origin: string = currentOrigin()): boolean {
+  if (typeof url !== "string" || FORBIDDEN.test(url)) return false;
+  if (url.startsWith("/")) return !url.startsWith("//") && resolvesTo(url, origin);
+  return /^https?:\/\//i.test(url) && resolvesTo(url, origin);
 }
 
 /** Transform URLs in markdown: drop unsafe external URLs. */

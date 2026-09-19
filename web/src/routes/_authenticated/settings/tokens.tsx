@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { Token, NewToken } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
@@ -17,7 +17,8 @@ function TokensPage() {
   const [showNewForm, setShowNewForm] = useState(false);
   const [tokenName, setTokenName] = useState("");
   const [newToken, setNewToken] = useState<string>();
-  const [copiedState, setCopiedState] = useState<"copied" | undefined>();
+  const [copiedState, setCopiedState] = useState<"copied" | "failed" | undefined>();
+  const tokenRef = useRef<HTMLElement>(null);
   const [revokeInProgress, setRevokeInProgress] = useState<number>();
 
   const { data: tokens, isError: tokensError } = useQuery({
@@ -53,12 +54,34 @@ function TokensPage() {
     }
   };
 
-  const handleCopyToken = async () => {
-    if (newToken) {
-      await navigator.clipboard.writeText(newToken);
-      setCopiedState("copied");
-      setTimeout(() => setCopiedState(undefined), 2000);
+  const handleCopyToken = () => {
+    if (!newToken) return;
+    if (!navigator.clipboard) {
+      selectToken();
+      setCopiedState("failed");
+      return;
     }
+    navigator.clipboard.writeText(newToken).then(
+      () => {
+        setCopiedState("copied");
+        setTimeout(() => setCopiedState(undefined), 2000);
+      },
+      () => {
+        selectToken();
+        setCopiedState("failed");
+      },
+    );
+  };
+
+  /** No clipboard access (insecure origin, denied): select the token so Ctrl/Cmd+C works. */
+  const selectToken = () => {
+    const el = tokenRef.current;
+    if (!el) return;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
   };
 
   const handleDismissToken = () => {
@@ -98,7 +121,7 @@ function TokensPage() {
             <p className="text-xs text-[var(--tx)] font-semibold mb-2">Token created successfully</p>
             <p className="text-xs text-[var(--mu)] mb-3">Save this token now. You won't be able to see it again.</p>
             <div className="flex items-center gap-2 bg-[var(--bg)] border border-[var(--bd)] rounded p-2 mb-3">
-              <code className="flex-1 text-xs font-mono text-[var(--tx)] break-all">{newToken}</code>
+              <code ref={tokenRef} className="flex-1 text-xs font-mono text-[var(--tx)] break-all">{newToken}</code>
               <button
                 onClick={handleCopyToken}
                 className="flex-shrink-0 p-1 text-[var(--mu)] hover:text-[var(--tx)] transition-colors"
@@ -109,6 +132,9 @@ function TokensPage() {
             </div>
             {copiedState === "copied" && (
               <p className="text-xs text-[var(--ok)] mb-2">Copied to clipboard</p>
+            )}
+            {copiedState === "failed" && (
+              <p className="text-xs text-[var(--wn)] mb-2">Couldn't copy automatically. The token is selected: press Ctrl/Cmd+C.</p>
             )}
             <button
               onClick={handleDismissToken}

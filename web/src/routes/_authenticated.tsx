@@ -1,19 +1,16 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
-import { api, ApiError, loginUrl } from "@/lib/api";
-import type { User } from "@/lib/types";
+import { ApiError } from "@/lib/api";
+import { ensureSession } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
 
 export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async ({ context, location }) => {
     try {
-      const user = await context.queryClient.fetchQuery({
-        queryKey: ["session"],
-        queryFn: () => api.get<User>("/session"),
-      });
+      const user = await ensureSession(context.queryClient);
       if (!user) {
         throw redirect({
           to: "/login",
-          search: { next: location.pathname + (location.searchStr || "") + (location.hash || "") },
+          search: { next: location.href },
         });
       }
       return { user };
@@ -21,7 +18,7 @@ export const Route = createFileRoute("/_authenticated")({
       if (error instanceof ApiError && error.isUnauthorized) {
         throw redirect({
           to: "/login",
-          search: { next: location.pathname + (location.searchStr || "") + (location.hash || "") },
+          search: { next: location.href },
         });
       }
       throw error;

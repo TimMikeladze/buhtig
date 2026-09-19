@@ -4,9 +4,11 @@ import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import type { User } from "@/lib/types";
 import { api } from "@/lib/api";
+import { SESSION_KEY } from "@/lib/session";
 import { Avatar } from "./avatar";
 import { ThemeToggle } from "./theme-toggle";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 
 interface AppShellProps {
@@ -23,9 +25,15 @@ export function AppShell({ user, children }: AppShellProps) {
 
   const logoutMutation = useMutation({
     mutationFn: () => api.delete("/session"),
-    onSuccess: () => {
-      queryClient.clear();
-      void navigate({ to: "/login" });
+    onSuccess: async () => {
+      // Mark the session gone so /login doesn't bounce back, leave the page, and only then drop
+      // the cached data: clearing while pages are mounted would refetch and hit 401 redirects.
+      queryClient.setQueryData(SESSION_KEY, null);
+      await navigate({ to: "/login" });
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== SESSION_KEY[0] });
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Could not sign out");
     },
   });
 
@@ -110,6 +118,7 @@ export function AppShell({ user, children }: AppShellProps) {
             <DropdownMenu.Item asChild>
               <button
                 onClick={() => logoutMutation.mutate()}
+                disabled={logoutMutation.isPending}
                 className="w-full flex items-center gap-2 px-3 py-2 text-xs text-[var(--er)] hover:bg-[var(--acb)] transition-colors cursor-pointer text-left"
               >
                 <LogOut size={13} />

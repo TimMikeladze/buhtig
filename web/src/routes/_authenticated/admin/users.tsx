@@ -1,9 +1,10 @@
-import { createFileRoute, useRouterState } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
+import { NotFound } from "@/components/not-found";
 import { EmptyState } from "@/components/empty-state";
 import { RelativeTime } from "@/components/relative-time";
 
@@ -13,26 +14,17 @@ export const Route = createFileRoute("/_authenticated/admin/users")({
 
 function AdminUsersPage() {
   const { user: sessionUser } = Route.useRouteContext();
+  // The server decides too (403); non-admins just see the not-found page.
+  return sessionUser.is_admin ? <AdminUsers /> : <NotFound />;
+}
+
+function AdminUsers() {
   const queryClient = useQueryClient();
   const [showNewForm, setShowNewForm] = useState(false);
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
-
-  if (!sessionUser.is_admin) {
-    return (
-      <>
-        <PageHeader title="Access Denied" />
-        <div className="flex items-center justify-center min-h-96 bg-[var(--bg)]">
-          <div className="text-center">
-            <h1 className="text-lg font-semibold text-[var(--tx)] mb-2">403 Forbidden</h1>
-            <p className="text-sm text-[var(--mu)]">You don't have permission to access this page.</p>
-          </div>
-        </div>
-      </>
-    );
-  }
 
   const { data: users, isError: usersError } = useQuery({
     queryKey: ["admin:users"],

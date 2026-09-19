@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isSafeUrl, urlTransform } from "./url-safety";
+import { isSafePath, isSafeUrl, urlTransform } from "./url-safety";
 
 test("isSafeUrl allows relative paths", () => {
   expect(isSafeUrl("/")).toBe(true);
@@ -21,6 +21,33 @@ test("isSafeUrl rejects external absolute URLs", () => {
 test("isSafeUrl rejects dangerous protocol URLs", () => {
   expect(isSafeUrl("javascript:alert('xss')")).toBe(false);
   expect(isSafeUrl("data:text/html,<script>alert('xss')</script>")).toBe(false);
+});
+
+test("isSafeUrl rejects backslash and control-character tricks", () => {
+  expect(isSafeUrl("/\\evil.com/x")).toBe(false);
+  expect(isSafeUrl("/\\/evil.com")).toBe(false);
+  expect(isSafeUrl("/\t/evil.com")).toBe(false);
+  expect(isSafeUrl("/\n/evil.com")).toBe(false);
+  expect(isSafeUrl("/\r/evil.com")).toBe(false);
+  expect(isSafeUrl("java\tscript:alert(1)")).toBe(false);
+  expect(isSafeUrl("https:\\\\evil.com")).toBe(false);
+});
+
+test("isSafeUrl accepts absolute URLs on the given origin only", () => {
+  expect(isSafeUrl("https://bunhub.test/acme/hello", "https://bunhub.test")).toBe(true);
+  expect(isSafeUrl("https://bunhub.test.evil.com/x", "https://bunhub.test")).toBe(false);
+  expect(isSafeUrl("http://bunhub.test/x", "https://bunhub.test")).toBe(false);
+});
+
+test("isSafePath only allows same-site absolute paths", () => {
+  expect(isSafePath("/")).toBe(true);
+  expect(isSafePath("/acme/hello?x=1#y")).toBe(true);
+  expect(isSafePath("//evil.com")).toBe(false);
+  expect(isSafePath("/\\evil.com/x")).toBe(false);
+  expect(isSafePath("/\t/evil.com")).toBe(false);
+  expect(isSafePath("https://evil.com")).toBe(false);
+  expect(isSafePath("evil")).toBe(false);
+  expect(isSafePath(undefined)).toBe(false);
 });
 
 test("isSafeUrl rejects non-string inputs", () => {
