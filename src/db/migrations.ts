@@ -37,8 +37,81 @@ CREATE TABLE tokens (
 CREATE INDEX tokens_user_id ON tokens(user_id);
 `;
 
+const M004_ORGS = `
+CREATE TABLE orgs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  description TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE TABLE org_members (
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('owner', 'member')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (org_id, user_id)
+);
+CREATE INDEX org_members_user_id ON org_members(user_id);
+`;
+
+const M005_REPOS = `
+CREATE TABLE repos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  owner_org_id INTEGER REFERENCES orgs(id) ON DELETE CASCADE,
+  name TEXT NOT NULL COLLATE NOCASE,
+  description TEXT NOT NULL DEFAULT '',
+  visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'internal', 'public')),
+  default_branch TEXT NOT NULL DEFAULT 'main',
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  CHECK ((owner_user_id IS NULL) <> (owner_org_id IS NULL))
+);
+CREATE UNIQUE INDEX repos_user_name ON repos(owner_user_id, name) WHERE owner_user_id IS NOT NULL;
+CREATE UNIQUE INDEX repos_org_name ON repos(owner_org_id, name) WHERE owner_org_id IS NOT NULL;
+`;
+
+const M006_TEAMS = `
+CREATE TABLE teams (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  name TEXT NOT NULL COLLATE NOCASE,
+  description TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (org_id, name)
+);
+CREATE TABLE team_members (
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (team_id, user_id)
+);
+CREATE INDEX team_members_user_id ON team_members(user_id);
+CREATE TABLE team_repos (
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  permission TEXT NOT NULL CHECK (permission IN ('read', 'write', 'admin')),
+  PRIMARY KEY (team_id, repo_id)
+);
+CREATE INDEX team_repos_repo_id ON team_repos(repo_id);
+`;
+
+const M007_COLLABORATORS = `
+CREATE TABLE collaborators (
+  repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  permission TEXT NOT NULL CHECK (permission IN ('read', 'write', 'admin')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (repo_id, user_id)
+);
+CREATE INDEX collaborators_user_id ON collaborators(user_id);
+`;
+
 export const migrations: Migration[] = [
   { id: 1, name: "settings", sql: M001_SETTINGS },
   { id: 2, name: "users", sql: M002_USERS },
   { id: 3, name: "tokens", sql: M003_TOKENS },
+  { id: 4, name: "orgs", sql: M004_ORGS },
+  { id: 5, name: "repos", sql: M005_REPOS },
+  { id: 6, name: "teams", sql: M006_TEAMS },
+  { id: 7, name: "collaborators", sql: M007_COLLABORATORS },
 ];

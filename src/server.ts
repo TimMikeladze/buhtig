@@ -3,6 +3,9 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { handleError } from "./api/errors.ts";
+import { orgsRouter } from "./api/orgs.ts";
+import { reposRouter } from "./api/repos.ts";
+import { teamsRouter } from "./api/teams.ts";
 import { usersRouter } from "./api/users.ts";
 import { authenticate, type AuthInfo } from "./auth/middleware.ts";
 import { openDb } from "./db/index.ts";
@@ -34,6 +37,9 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   const api = new Hono<AppEnv>();
   api.use("*", authenticate());
   api.route("/", usersRouter);
+  api.route("/", orgsRouter);
+  api.route("/", teamsRouter);
+  api.route("/", reposRouter);
   app.route("/api/v1", api);
 
   app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found" } }, 404));
