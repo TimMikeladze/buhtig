@@ -5,6 +5,7 @@ import type { AppEnv } from "../server.ts";
 import { getCookieValue } from "../auth/cookies.ts";
 import { createSession, deleteSession, getSessionUser } from "../services/sessions.ts";
 import { verifyPassword } from "../services/users.ts";
+import { isReservedName } from "../services/names.ts";
 import { ApiError, forbidden, parseBody, unauthorized } from "./errors.ts";
 
 const loginBody = z.object({
