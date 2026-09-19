@@ -132,11 +132,6 @@ export const api = {
   put: <T>(path: string, body?: unknown, opts?: RequestOptions) => request<T>("PUT", path, { ...opts, body }),
   patch: <T>(path: string, body?: unknown, opts?: RequestOptions) => request<T>("PATCH", path, { ...opts, body }),
   delete: <T = void>(path: string, opts?: RequestOptions) => request<T>("DELETE", path, opts),
-  /** A response body as bytes (the raw file endpoint). */
-  async bytes(path: string, opts: RequestOptions = {}): Promise<Uint8Array> {
-    const res = await send("GET", path, opts);
-    return new Uint8Array(await res.arrayBuffer());
-  },
   /** A listing with its `Link: rel="next"` page. */
   async page<T>(path: string, opts: RequestOptions = {}): Promise<Page<T>> {
     const res = await send("GET", path, opts);
