@@ -6,7 +6,7 @@ const base = "inline-flex h-[22px] shrink-0 items-center justify-center gap-1 wh
 export const btn = `${base} border-[var(--bd)] bg-[var(--pn)] text-[var(--tx)] hover:bg-[var(--hd)]`;
 
 /** Primary button: amber fill, weight 700. */
-export const btnPrimary = `${base} border-[var(--ac)] bg-[var(--ac)] font-bold text-[var(--bg)] hover:opacity-90`;
+export const btnPrimary = `${base} border-[var(--ac)] bg-[var(--ac)] font-bold text-[var(--bg)] hover:opacity-90 disabled:border-[var(--bd)] disabled:bg-[var(--hd)] disabled:font-semibold disabled:text-[var(--mu)] disabled:opacity-100`;
 
 export const input = "h-[22px] w-full min-w-0 rounded-[3px] border border-[var(--bd)] bg-[var(--bg)] px-2 text-[var(--tx)] outline-none placeholder:text-[var(--mu)] focus:border-[var(--ac)]";
 

@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { LogOut, Plus, Settings } from "lucide-react";
+import { LogOut, Package, Plus, Settings } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import type { User } from "@/lib/types";
@@ -40,7 +40,8 @@ export function AppShell({ user, children }: AppShellProps) {
   return (
     <div className="flex h-dvh flex-col bg-[var(--bg)]">
       <header className="h-8 border-b border-[var(--bd)] bg-[var(--hd)] flex items-center px-3.5 gap-3.5 flex-shrink-0">
-        <Link to="/" className="font-semibold text-[var(--tx)] text-sm hover:text-[var(--ac)]">
+        <Link to="/" className="inline-flex items-center gap-1.5 font-semibold text-[var(--tx)] text-sm hover:text-[var(--ac)]">
+          <Package size={18} strokeWidth={1.5} className="text-[var(--ac)]" aria-hidden />
           bunhub
         </Link>
 

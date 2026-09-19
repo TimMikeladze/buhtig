@@ -9,8 +9,8 @@ import { cn } from "@/lib/utils";
 import { MarkdownEditor } from "./editor";
 
 /** Vertical rail with events hanging off it; comment cards sit over the rail at full width. Shared by issues and pull requests. */
-export function Timeline({ children }: { children: ReactNode }) {
-  return <div className="relative pl-5 before:absolute before:bottom-0 before:left-[7px] before:top-0 before:w-px before:bg-[var(--bd)]">{children}</div>;
+export function Timeline({ children, rail = true }: { children: ReactNode; rail?: boolean }) {
+  return <div className={cn("relative pl-5", rail && "before:absolute before:bottom-0 before:left-[7px] before:top-0 before:w-px before:bg-[var(--bd)]")}>{children}</div>;
 }
 
 /** One line on the rail: a dot, then what happened. */
