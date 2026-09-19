@@ -20,6 +20,7 @@ import { csrfCheck } from "./auth/csrf.ts";
 import { openDb } from "./db/index.ts";
 import { checkGit } from "./git/exec.ts";
 import { WebhookDispatcher, type DispatcherOptions } from "./services/webhooks.ts";
+import { resolveWebAssets, webMiddleware, type WebAssets } from "./web/index.ts";
 
 /** Shared, HTTP-free state handed to routers and services. */
 export interface AppContext {
@@ -31,6 +32,10 @@ export interface AppContext {
   url: string;
   /** Turns domain events into signed webhook deliveries. */
   webhooks: WebhookDispatcher;
+  /** The built UI; absent or empty when it isn't built. */
+  web?: WebAssets;
+  /** Demo mode: page loads without a session are signed in as the demo user. */
+  demo?: boolean;
 }
 
 export type AppEnv = { Variables: { ctx: AppContext; auth: AuthInfo | null } };
@@ -64,6 +69,8 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   api.route("/", webhooksRouter);
   app.route("/api/v1", api);
 
+  app.use("*", webMiddleware());
+
   app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found" } }, 404));
   app.onError(handleError);
   return app;
@@ -78,6 +85,10 @@ export interface StartOptions {
   portExplicit?: boolean;
   /** Webhook delivery timeout and retry schedule (tests shorten them). */
   webhooks?: Partial<DispatcherOptions>;
+  /** Demo mode: page loads are signed in as the demo user. Only ever with host 127.0.0.1. */
+  demo?: boolean;
+  /** The UI files to serve; by default the embedded ones, else web/dist. Tests pass a fixture. */
+  web?: WebAssets;
 }
 
 export interface RunningServer {
@@ -111,6 +122,7 @@ function listen(app: Hono<AppEnv>, host: string, port: number, explicit: boolean
 /** Opens the data dir and database, checks git, and starts listening. */
 export async function startServer(opts: StartOptions): Promise<RunningServer> {
   await checkGit();
+  const web = opts.web ?? (await resolveWebAssets());
   mkdirSync(join(opts.dataDir, "repos"), { recursive: true });
   const db = openDb(join(opts.dataDir, "bunhub.db"));
   const ctx: AppContext = {
@@ -119,6 +131,8 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     internalSecret: crypto.randomUUID() + crypto.randomUUID(),
     url: "",
     webhooks: undefined as unknown as WebhookDispatcher,
+    web,
+    demo: opts.demo,
   };
   ctx.webhooks = new WebhookDispatcher(ctx, opts.webhooks);
   const host = opts.host ?? "127.0.0.1";
