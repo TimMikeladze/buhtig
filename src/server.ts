@@ -5,8 +5,10 @@ import { Hono } from "hono";
 import { browseRouter } from "./api/browse.ts";
 import { handleError } from "./api/errors.ts";
 import { gitRouter } from "./api/git.ts";
+import { internalRouter } from "./api/internal.ts";
 import { issuesRouter } from "./api/issues.ts";
 import { orgsRouter } from "./api/orgs.ts";
+import { protectionsRouter } from "./api/protections.ts";
 import { pullsRouter } from "./api/pulls.ts";
 import { reposRouter } from "./api/repos.ts";
 import { teamsRouter } from "./api/teams.ts";
@@ -39,6 +41,7 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   app.get("/api/v1/healthz", health);
 
   app.route("/", gitRouter);
+  app.route("/internal", internalRouter);
 
   const api = new Hono<AppEnv>();
   api.use("*", authenticate());
@@ -49,6 +52,7 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   api.route("/", browseRouter);
   api.route("/", issuesRouter);
   api.route("/", pullsRouter);
+  api.route("/", protectionsRouter);
   app.route("/api/v1", api);
 
   app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found" } }, 404));

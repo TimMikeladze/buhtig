@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { authenticate } from "../auth/middleware.ts";
+import { ensurePreReceiveHook } from "../git/hooks.ts";
 import { advertiseRefs, isGitService, runRpc, type GitService } from "../git/http.ts";
 import { atLeast } from "../perm.ts";
 import type { AppContext, AppEnv } from "../server.ts";
@@ -51,12 +52,13 @@ gitRouter.get(`/:owner/${REPO_PARAM}/info/refs`, gitAuth, async (c) => {
   if (!isGitService(service)) throw new ApiError(403, "forbidden", "The dumb HTTP protocol is not supported; use a git client with smart HTTP");
   const repo = authorizeGit(c, c.req.param("owner"), c.req.param("repo"), service);
   const ctx = ctxOf(c);
+  if (service === "git-receive-pack") await ensurePreReceiveHook(repoDir(ctx.dataDir, repo));
   const body = await advertiseRefs(service, repoDir(ctx.dataDir, repo), c.req.header("git-protocol") ?? null, hookEnv(ctx, repo, callerOf(c)?.username ?? null));
   return new Response(body, { headers: { "Content-Type": `application/x-${service}-advertisement`, ...NO_CACHE } });
 });
 
 for (const service of ["git-upload-pack", "git-receive-pack"] as const) {
-  gitRouter.post(`/:owner/${REPO_PARAM}/${service}`, gitAuth, (c) => {
+  gitRouter.post(`/:owner/${REPO_PARAM}/${service}`, gitAuth, async (c) => {
     const repo = authorizeGit(c, c.req.param("owner"), c.req.param("repo"), service);
     if (c.req.header("content-type") !== `application/x-${service}-request`) {
       throw new ApiError(400, "unsupported_media_type", `Content-Type must be application/x-${service}-request`);
@@ -67,6 +69,7 @@ for (const service of ["git-upload-pack", "git-receive-pack"] as const) {
     }
     const ctx = ctxOf(c);
     const pusher = callerOf(c);
+    if (service === "git-receive-pack") await ensurePreReceiveHook(repoDir(ctx.dataDir, repo));
     const stream = runRpc({
       service,
       repoDir: repoDir(ctx.dataDir, repo),
