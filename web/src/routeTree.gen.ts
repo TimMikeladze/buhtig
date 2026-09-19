@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
+import { Route as AuthenticatedOwnerRouteImport } from './routes/_authenticated/$owner'
 import { Route as AuthenticatedNewRouteImport } from './routes/_authenticated/new'
 import { Route as AuthenticatedOwnerRepoRouteImport } from './routes/_authenticated/$owner_.$repo'
 import { Route as AuthenticatedAdminUsersRouteImport } from './routes/_authenticated/admin/users'
@@ -21,6 +22,8 @@ import { Route as AuthenticatedOwnerRepoIndexRouteImport } from './routes/_authe
 import { Route as AuthenticatedOwnerRepoBranchesRouteImport } from './routes/_authenticated/$owner_.$repo.branches'
 import { Route as AuthenticatedOwnerRepoLabelsRouteImport } from './routes/_authenticated/$owner_.$repo.labels'
 import { Route as AuthenticatedOwnerRepoTagsRouteImport } from './routes/_authenticated/$owner_.$repo.tags'
+import { Route as AuthenticatedOrgsOrgPeopleRouteImport } from './routes/_authenticated/orgs/$org.people'
+import { Route as AuthenticatedOrgsOrgSettingsRouteImport } from './routes/_authenticated/orgs/$org.settings'
 import { Route as AuthenticatedOwnerRepoBlobSplatRouteImport } from './routes/_authenticated/$owner_.$repo.blob.$'
 import { Route as AuthenticatedOwnerRepoCommitShaRouteImport } from './routes/_authenticated/$owner_.$repo.commit.$sha'
 import { Route as AuthenticatedOwnerRepoCommitsSplatRouteImport } from './routes/_authenticated/$owner_.$repo.commits.$'
@@ -28,6 +31,8 @@ import { Route as AuthenticatedOwnerRepoIssuesIndexRouteImport } from './routes/
 import { Route as AuthenticatedOwnerRepoIssuesNumberRouteImport } from './routes/_authenticated/$owner_.$repo.issues.$number'
 import { Route as AuthenticatedOwnerRepoIssuesNewRouteImport } from './routes/_authenticated/$owner_.$repo.issues.new'
 import { Route as AuthenticatedOwnerRepoTreeSplatRouteImport } from './routes/_authenticated/$owner_.$repo.tree.$'
+import { Route as AuthenticatedOrgsOrgTeamsIndexRouteImport } from './routes/_authenticated/orgs/$org.teams.index'
+import { Route as AuthenticatedOrgsOrgTeamsIdRouteImport } from './routes/_authenticated/orgs/$org.teams.$id'
 
 const AuthenticatedRoute = AuthenticatedRouteImport.update({
   id: '/_authenticated',
@@ -41,6 +46,11 @@ const LoginRoute = LoginRouteImport.update({
 const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedOwnerRoute = AuthenticatedOwnerRouteImport.update({
+  id: '/$owner',
+  path: '/$owner',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
 const AuthenticatedNewRoute = AuthenticatedNewRouteImport.update({
@@ -93,6 +103,18 @@ const AuthenticatedOwnerRepoTagsRoute =
     path: '/tags',
     getParentRoute: () => AuthenticatedOwnerRepoRoute,
   } as any)
+const AuthenticatedOrgsOrgPeopleRoute =
+  AuthenticatedOrgsOrgPeopleRouteImport.update({
+    id: '/orgs/$org/people',
+    path: '/orgs/$org/people',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedOrgsOrgSettingsRoute =
+  AuthenticatedOrgsOrgSettingsRouteImport.update({
+    id: '/orgs/$org/settings',
+    path: '/orgs/$org/settings',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedOwnerRepoBlobSplatRoute =
   AuthenticatedOwnerRepoBlobSplatRouteImport.update({
     id: '/blob/$',
@@ -135,10 +157,23 @@ const AuthenticatedOwnerRepoTreeSplatRoute =
     path: '/tree/$',
     getParentRoute: () => AuthenticatedOwnerRepoRoute,
   } as any)
+const AuthenticatedOrgsOrgTeamsIndexRoute =
+  AuthenticatedOrgsOrgTeamsIndexRouteImport.update({
+    id: '/orgs/$org/teams/',
+    path: '/orgs/$org/teams/',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedOrgsOrgTeamsIdRoute =
+  AuthenticatedOrgsOrgTeamsIdRouteImport.update({
+    id: '/orgs/$org/teams/$id',
+    path: '/orgs/$org/teams/$id',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
   '/login': typeof LoginRoute
+  '/$owner': typeof AuthenticatedOwnerRoute
   '/new': typeof AuthenticatedNewRoute
   '/$owner/$repo': typeof AuthenticatedOwnerRepoRouteWithChildren
   '/admin/users': typeof AuthenticatedAdminUsersRoute
@@ -147,6 +182,8 @@ export interface FileRoutesByFullPath {
   '/$owner/$repo/branches': typeof AuthenticatedOwnerRepoBranchesRoute
   '/$owner/$repo/labels': typeof AuthenticatedOwnerRepoLabelsRoute
   '/$owner/$repo/tags': typeof AuthenticatedOwnerRepoTagsRoute
+  '/orgs/$org/people': typeof AuthenticatedOrgsOrgPeopleRoute
+  '/orgs/$org/settings': typeof AuthenticatedOrgsOrgSettingsRoute
   '/$owner/$repo/': typeof AuthenticatedOwnerRepoIndexRoute
   '/$owner/$repo/blob/$': typeof AuthenticatedOwnerRepoBlobSplatRoute
   '/$owner/$repo/commit/$sha': typeof AuthenticatedOwnerRepoCommitShaRoute
@@ -154,10 +191,13 @@ export interface FileRoutesByFullPath {
   '/$owner/$repo/issues/$number': typeof AuthenticatedOwnerRepoIssuesNumberRoute
   '/$owner/$repo/issues/new': typeof AuthenticatedOwnerRepoIssuesNewRoute
   '/$owner/$repo/tree/$': typeof AuthenticatedOwnerRepoTreeSplatRoute
+  '/orgs/$org/teams/$id': typeof AuthenticatedOrgsOrgTeamsIdRoute
   '/$owner/$repo/issues/': typeof AuthenticatedOwnerRepoIssuesIndexRoute
+  '/orgs/$org/teams/': typeof AuthenticatedOrgsOrgTeamsIndexRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
+  '/$owner': typeof AuthenticatedOwnerRoute
   '/new': typeof AuthenticatedNewRoute
   '/': typeof AuthenticatedIndexRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
@@ -166,6 +206,8 @@ export interface FileRoutesByTo {
   '/$owner/$repo/branches': typeof AuthenticatedOwnerRepoBranchesRoute
   '/$owner/$repo/labels': typeof AuthenticatedOwnerRepoLabelsRoute
   '/$owner/$repo/tags': typeof AuthenticatedOwnerRepoTagsRoute
+  '/orgs/$org/people': typeof AuthenticatedOrgsOrgPeopleRoute
+  '/orgs/$org/settings': typeof AuthenticatedOrgsOrgSettingsRoute
   '/$owner/$repo': typeof AuthenticatedOwnerRepoIndexRoute
   '/$owner/$repo/blob/$': typeof AuthenticatedOwnerRepoBlobSplatRoute
   '/$owner/$repo/commit/$sha': typeof AuthenticatedOwnerRepoCommitShaRoute
@@ -173,12 +215,15 @@ export interface FileRoutesByTo {
   '/$owner/$repo/issues/$number': typeof AuthenticatedOwnerRepoIssuesNumberRoute
   '/$owner/$repo/issues/new': typeof AuthenticatedOwnerRepoIssuesNewRoute
   '/$owner/$repo/tree/$': typeof AuthenticatedOwnerRepoTreeSplatRoute
+  '/orgs/$org/teams/$id': typeof AuthenticatedOrgsOrgTeamsIdRoute
   '/$owner/$repo/issues': typeof AuthenticatedOwnerRepoIssuesIndexRoute
+  '/orgs/$org/teams': typeof AuthenticatedOrgsOrgTeamsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/login': typeof LoginRoute
+  '/_authenticated/$owner': typeof AuthenticatedOwnerRoute
   '/_authenticated/new': typeof AuthenticatedNewRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/$owner_/$repo': typeof AuthenticatedOwnerRepoRouteWithChildren
@@ -188,6 +233,8 @@ export interface FileRoutesById {
   '/_authenticated/$owner_/$repo/branches': typeof AuthenticatedOwnerRepoBranchesRoute
   '/_authenticated/$owner_/$repo/labels': typeof AuthenticatedOwnerRepoLabelsRoute
   '/_authenticated/$owner_/$repo/tags': typeof AuthenticatedOwnerRepoTagsRoute
+  '/_authenticated/orgs/$org/people': typeof AuthenticatedOrgsOrgPeopleRoute
+  '/_authenticated/orgs/$org/settings': typeof AuthenticatedOrgsOrgSettingsRoute
   '/_authenticated/$owner_/$repo/': typeof AuthenticatedOwnerRepoIndexRoute
   '/_authenticated/$owner_/$repo/blob/$': typeof AuthenticatedOwnerRepoBlobSplatRoute
   '/_authenticated/$owner_/$repo/commit/$sha': typeof AuthenticatedOwnerRepoCommitShaRoute
@@ -195,13 +242,16 @@ export interface FileRoutesById {
   '/_authenticated/$owner_/$repo/issues/$number': typeof AuthenticatedOwnerRepoIssuesNumberRoute
   '/_authenticated/$owner_/$repo/issues/new': typeof AuthenticatedOwnerRepoIssuesNewRoute
   '/_authenticated/$owner_/$repo/tree/$': typeof AuthenticatedOwnerRepoTreeSplatRoute
+  '/_authenticated/orgs/$org/teams/$id': typeof AuthenticatedOrgsOrgTeamsIdRoute
   '/_authenticated/$owner_/$repo/issues/': typeof AuthenticatedOwnerRepoIssuesIndexRoute
+  '/_authenticated/orgs/$org/teams/': typeof AuthenticatedOrgsOrgTeamsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/login'
+    | '/$owner'
     | '/new'
     | '/$owner/$repo'
     | '/admin/users'
@@ -210,6 +260,8 @@ export interface FileRouteTypes {
     | '/$owner/$repo/branches'
     | '/$owner/$repo/labels'
     | '/$owner/$repo/tags'
+    | '/orgs/$org/people'
+    | '/orgs/$org/settings'
     | '/$owner/$repo/'
     | '/$owner/$repo/blob/$'
     | '/$owner/$repo/commit/$sha'
@@ -217,10 +269,13 @@ export interface FileRouteTypes {
     | '/$owner/$repo/issues/$number'
     | '/$owner/$repo/issues/new'
     | '/$owner/$repo/tree/$'
+    | '/orgs/$org/teams/$id'
     | '/$owner/$repo/issues/'
+    | '/orgs/$org/teams/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
+    | '/$owner'
     | '/new'
     | '/'
     | '/admin/users'
@@ -229,6 +284,8 @@ export interface FileRouteTypes {
     | '/$owner/$repo/branches'
     | '/$owner/$repo/labels'
     | '/$owner/$repo/tags'
+    | '/orgs/$org/people'
+    | '/orgs/$org/settings'
     | '/$owner/$repo'
     | '/$owner/$repo/blob/$'
     | '/$owner/$repo/commit/$sha'
@@ -236,11 +293,14 @@ export interface FileRouteTypes {
     | '/$owner/$repo/issues/$number'
     | '/$owner/$repo/issues/new'
     | '/$owner/$repo/tree/$'
+    | '/orgs/$org/teams/$id'
     | '/$owner/$repo/issues'
+    | '/orgs/$org/teams'
   id:
     | '__root__'
     | '/_authenticated'
     | '/login'
+    | '/_authenticated/$owner'
     | '/_authenticated/new'
     | '/_authenticated/'
     | '/_authenticated/$owner_/$repo'
@@ -250,6 +310,8 @@ export interface FileRouteTypes {
     | '/_authenticated/$owner_/$repo/branches'
     | '/_authenticated/$owner_/$repo/labels'
     | '/_authenticated/$owner_/$repo/tags'
+    | '/_authenticated/orgs/$org/people'
+    | '/_authenticated/orgs/$org/settings'
     | '/_authenticated/$owner_/$repo/'
     | '/_authenticated/$owner_/$repo/blob/$'
     | '/_authenticated/$owner_/$repo/commit/$sha'
@@ -257,7 +319,9 @@ export interface FileRouteTypes {
     | '/_authenticated/$owner_/$repo/issues/$number'
     | '/_authenticated/$owner_/$repo/issues/new'
     | '/_authenticated/$owner_/$repo/tree/$'
+    | '/_authenticated/orgs/$org/teams/$id'
     | '/_authenticated/$owner_/$repo/issues/'
+    | '/_authenticated/orgs/$org/teams/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -286,6 +350,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AuthenticatedIndexRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/$owner': {
+      id: '/_authenticated/$owner'
+      path: '/$owner'
+      fullPath: '/$owner'
+      preLoaderRoute: typeof AuthenticatedOwnerRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/new': {
@@ -351,6 +422,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOwnerRepoTagsRouteImport
       parentRoute: typeof AuthenticatedOwnerRepoRoute
     }
+    '/_authenticated/orgs/$org/people': {
+      id: '/_authenticated/orgs/$org/people'
+      path: '/orgs/$org/people'
+      fullPath: '/orgs/$org/people'
+      preLoaderRoute: typeof AuthenticatedOrgsOrgPeopleRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/orgs/$org/settings': {
+      id: '/_authenticated/orgs/$org/settings'
+      path: '/orgs/$org/settings'
+      fullPath: '/orgs/$org/settings'
+      preLoaderRoute: typeof AuthenticatedOrgsOrgSettingsRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/$owner_/$repo/blob/$': {
       id: '/_authenticated/$owner_/$repo/blob/$'
       path: '/blob/$'
@@ -400,6 +485,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOwnerRepoTreeSplatRouteImport
       parentRoute: typeof AuthenticatedOwnerRepoRoute
     }
+    '/_authenticated/orgs/$org/teams/': {
+      id: '/_authenticated/orgs/$org/teams/'
+      path: '/orgs/$org/teams'
+      fullPath: '/orgs/$org/teams/'
+      preLoaderRoute: typeof AuthenticatedOrgsOrgTeamsIndexRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/orgs/$org/teams/$id': {
+      id: '/_authenticated/orgs/$org/teams/$id'
+      path: '/orgs/$org/teams/$id'
+      fullPath: '/orgs/$org/teams/$id'
+      preLoaderRoute: typeof AuthenticatedOrgsOrgTeamsIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
   }
 }
 
@@ -441,21 +540,31 @@ const AuthenticatedOwnerRepoRouteWithChildren =
   )
 
 interface AuthenticatedRouteChildren {
+  AuthenticatedOwnerRoute: typeof AuthenticatedOwnerRoute
   AuthenticatedNewRoute: typeof AuthenticatedNewRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedOwnerRepoRoute: typeof AuthenticatedOwnerRepoRouteWithChildren
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRoute
   AuthenticatedOrgsNewRoute: typeof AuthenticatedOrgsNewRoute
   AuthenticatedSettingsTokensRoute: typeof AuthenticatedSettingsTokensRoute
+  AuthenticatedOrgsOrgPeopleRoute: typeof AuthenticatedOrgsOrgPeopleRoute
+  AuthenticatedOrgsOrgSettingsRoute: typeof AuthenticatedOrgsOrgSettingsRoute
+  AuthenticatedOrgsOrgTeamsIdRoute: typeof AuthenticatedOrgsOrgTeamsIdRoute
+  AuthenticatedOrgsOrgTeamsIndexRoute: typeof AuthenticatedOrgsOrgTeamsIndexRoute
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
+  AuthenticatedOwnerRoute: AuthenticatedOwnerRoute,
   AuthenticatedNewRoute: AuthenticatedNewRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedOwnerRepoRoute: AuthenticatedOwnerRepoRouteWithChildren,
   AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRoute,
   AuthenticatedOrgsNewRoute: AuthenticatedOrgsNewRoute,
   AuthenticatedSettingsTokensRoute: AuthenticatedSettingsTokensRoute,
+  AuthenticatedOrgsOrgPeopleRoute: AuthenticatedOrgsOrgPeopleRoute,
+  AuthenticatedOrgsOrgSettingsRoute: AuthenticatedOrgsOrgSettingsRoute,
+  AuthenticatedOrgsOrgTeamsIdRoute: AuthenticatedOrgsOrgTeamsIdRoute,
+  AuthenticatedOrgsOrgTeamsIndexRoute: AuthenticatedOrgsOrgTeamsIndexRoute,
 }
 
 const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(
