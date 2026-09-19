@@ -2,6 +2,9 @@ import type { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Hono } from "hono";
+import { handleError } from "./api/errors.ts";
+import { usersRouter } from "./api/users.ts";
+import { authenticate, type AuthInfo } from "./auth/middleware.ts";
 import { openDb } from "./db/index.ts";
 import { checkGit } from "./git/exec.ts";
 
@@ -15,7 +18,7 @@ export interface AppContext {
   url: string;
 }
 
-export type AppEnv = { Variables: { ctx: AppContext } };
+export type AppEnv = { Variables: { ctx: AppContext; auth: AuthInfo | null } };
 
 export function createApp(ctx: AppContext): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -28,11 +31,13 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   app.get("/healthz", health);
   app.get("/api/v1/healthz", health);
 
+  const api = new Hono<AppEnv>();
+  api.use("*", authenticate());
+  api.route("/", usersRouter);
+  app.route("/api/v1", api);
+
   app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found" } }, 404));
-  app.onError((err, c) => {
-    console.error(err);
-    return c.json({ error: { code: "internal", message: "Internal server error" } }, 500);
-  });
+  app.onError(handleError);
   return app;
 }
 
