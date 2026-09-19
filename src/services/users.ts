@@ -1,9 +1,10 @@
 import type { Database } from "bun:sqlite";
 import { isValidOwner } from "../git/exec.ts";
 import { ServiceError } from "./errors.ts";
-import { isReservedName } from "../api/session.ts";
+import { isReservedName } from "./names.ts";
 
 export const MIN_PASSWORD_LENGTH = 8;
+const DUMMY_PASSWORD_HASH = "$argon2id$v=19$m=65540,t=2,p=1$qAdKLRZJPVqSzPKqJVFjkQ$HkEwAhIobhfI7fQyKsKQ/ArvKJ8HiXDMXTc+nf8SJn8";
 
 export interface User {
   id: number;
@@ -71,7 +72,12 @@ export function getUserByUsername(db: Database, username: string): User | null {
 /** Checks a username/password pair; null when the user is unknown or the password is wrong. */
 export async function verifyPassword(db: Database, username: string, password: string): Promise<User | null> {
   const row = db.query<UserRow, [string]>("SELECT * FROM users WHERE username = ?").get(username);
-  if (!row) return null;
+
+  if (!row) {
+    await Bun.password.verify(password, DUMMY_PASSWORD_HASH);
+    return null;
+  }
+
   const ok = await Bun.password.verify(password, row.password_hash);
   return ok ? toUser(row) : null;
 }

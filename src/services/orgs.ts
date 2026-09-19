@@ -5,7 +5,7 @@ import { isValidOwner, repoPath } from "../git/exec.ts";
 import type { OrgRole } from "../perm.ts";
 import { ServiceError } from "./errors.ts";
 import { getUserByUsername, type User } from "./users.ts";
-import { isReservedName } from "../api/session.ts";
+import { isReservedName } from "./names.ts";
 
 export interface Org {
   id: number;
