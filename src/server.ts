@@ -7,6 +7,7 @@ import { handleError } from "./api/errors.ts";
 import { gitRouter } from "./api/git.ts";
 import { issuesRouter } from "./api/issues.ts";
 import { orgsRouter } from "./api/orgs.ts";
+import { pullsRouter } from "./api/pulls.ts";
 import { reposRouter } from "./api/repos.ts";
 import { teamsRouter } from "./api/teams.ts";
 import { usersRouter } from "./api/users.ts";
@@ -47,6 +48,7 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   api.route("/", reposRouter);
   api.route("/", browseRouter);
   api.route("/", issuesRouter);
+  api.route("/", pullsRouter);
   app.route("/api/v1", api);
 
   app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found" } }, 404));
