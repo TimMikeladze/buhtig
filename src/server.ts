@@ -14,7 +14,9 @@ import { pullsRouter } from "./api/pulls.ts";
 import { reposRouter } from "./api/repos.ts";
 import { teamsRouter } from "./api/teams.ts";
 import { usersRouter } from "./api/users.ts";
+import { sessionRouter } from "./api/session.ts";
 import { authenticate, type AuthInfo } from "./auth/middleware.ts";
+import { csrfCheck } from "./auth/csrf.ts";
 import { openDb } from "./db/index.ts";
 import { checkGit } from "./git/exec.ts";
 import { WebhookDispatcher, type DispatcherOptions } from "./services/webhooks.ts";
@@ -49,6 +51,8 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
 
   const api = new Hono<AppEnv>();
   api.use("*", authenticate());
+  api.use("*", csrfCheck());
+  api.route("/", sessionRouter);
   api.route("/", usersRouter);
   api.route("/", orgsRouter);
   api.route("/", teamsRouter);

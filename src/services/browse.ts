@@ -205,9 +205,11 @@ export function contentTypeFor(name: string, head: Uint8Array): string {
 }
 
 export interface RawFile {
+  name: string;
   sha: string;
   size: number;
   contentType: string;
+  shouldDownload: boolean;
   body: ReadableStream<Uint8Array>;
 }
 
@@ -220,10 +222,13 @@ export async function getRaw(dataDir: string, repo: Repo, segments: string[]): P
   if (!entry) throw new ServiceError("not_found", `Path not found: ${path}`);
   if (entry.type !== "blob") throw new ServiceError("invalid", `${path} is a ${entry.type === "tree" ? "directory" : "submodule"}, not a file`);
 
+  const name = path.includes("/") ? path.slice(path.lastIndexOf("/") + 1) : path;
   const proc = gb.catBlob(dir, entry.sha);
   const reader = proc.stdout.getReader();
   const first = await reader.read();
   const head = first.value ?? new Uint8Array();
+  const contentType = contentTypeFor(path, head);
+  const shouldDownload = contentType === "application/octet-stream";
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       if (head.length) controller.enqueue(head);
@@ -237,7 +242,7 @@ export async function getRaw(dataDir: string, repo: Repo, segments: string[]): P
       proc.kill();
     },
   });
-  return { sha: entry.sha, size: entry.size ?? 0, contentType: contentTypeFor(path, head), body };
+  return { name, sha: entry.sha, size: entry.size ?? 0, contentType, shouldDownload, body };
 }
 
 // ---- compare ----

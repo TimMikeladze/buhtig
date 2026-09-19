@@ -61,15 +61,20 @@ browseRouter.get("/repos/:owner/:repo/tree/*", async (c) => {
 browseRouter.get("/repos/:owner/:repo/raw/*", async (c) => {
   const { repo, dataDir } = load(c);
   const file = await browse.getRaw(dataDir, repo, restOf(c));
-  return new Response(file.body, {
-    headers: {
-      "Content-Type": file.contentType,
-      "Content-Length": String(file.size),
-      ETag: `"${file.sha}"`,
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'none'; sandbox",
-    },
-  });
+  const headers: Record<string, string> = {
+    "Content-Type": file.contentType,
+    "Content-Length": String(file.size),
+    ETag: `"${file.sha}"`,
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+  };
+
+  if (file.shouldDownload) {
+    const filename = file.name.replace(/"/g, '\\"');
+    headers["Content-Disposition"] = `attachment; filename="${filename}"`;
+  }
+
+  return new Response(file.body, { headers });
 });
 
 browseRouter.get("/repos/:owner/:repo/compare/*", async (c) => {

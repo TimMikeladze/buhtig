@@ -2,12 +2,15 @@ import type { MiddlewareHandler } from "hono";
 import { unauthorized } from "../api/errors.ts";
 import type { AppContext, AppEnv } from "../server.ts";
 import { authenticateToken } from "../services/tokens.ts";
+import { getSessionUser } from "../services/sessions.ts";
 import { getUserByUsername, verifyPassword, type User } from "../services/users.ts";
 
 export interface AuthInfo {
   user: User;
   /** The token that authenticated the request; null when a password was used (git basic auth only). */
   tokenId: number | null;
+  /** True when authenticated via session cookie. */
+  isSessionAuth?: boolean;
 }
 
 export interface AuthOptions {
@@ -53,20 +56,40 @@ async function resolveCredentials(ctx: AppContext, header: string, opts: AuthOpt
   return null;
 }
 
+function getCookieValue(cookieHeader: string | undefined, name: string): string | null {
+  if (!cookieHeader) return null;
+  const cookies = cookieHeader.split(";");
+  for (const cookie of cookies) {
+    const [key, value] = cookie.trim().split("=");
+    if (key === name) return value || null;
+  }
+  return null;
+}
+
 /**
- * Sets `auth` on the context. No Authorization header means anonymous (`auth` is null);
- * a header with bad, expired or revoked credentials is a 401 even on routes anonymous users could read.
+ * Sets `auth` on the context. No Authorization header means check for session cookie.
+ * Bad, expired or revoked credentials are a 401 even on routes anonymous users could read.
  */
 export function authenticate(opts: AuthOptions = {}): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const header = c.req.header("authorization");
-    if (!header) {
-      c.set("auth", null);
+    if (header) {
+      const auth = await resolveCredentials(c.get("ctx"), header, opts);
+      if (!auth) throw unauthorized("Invalid, expired or revoked credentials", opts.challenge);
+      c.set("auth", auth);
       return next();
     }
-    const auth = await resolveCredentials(c.get("ctx"), header, opts);
-    if (!auth) throw unauthorized("Invalid, expired or revoked credentials", opts.challenge);
-    c.set("auth", auth);
+
+    const cookieHeader = c.req.header("cookie");
+    const sessionToken = getCookieValue(cookieHeader, "bunhub_session");
+    if (sessionToken) {
+      const user = await getSessionUser(c.get("ctx").db, sessionToken);
+      if (!user) throw unauthorized("Invalid or expired session", opts.challenge);
+      c.set("auth", { user, tokenId: null, isSessionAuth: true });
+      return next();
+    }
+
+    c.set("auth", null);
     return next();
   };
 }
