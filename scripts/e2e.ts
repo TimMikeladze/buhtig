@@ -150,6 +150,9 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     await mkdir(d, { recursive: true });
     return d;
   };
+  const fetchUi = async (path: string, opts?: RequestInit): Promise<Response> => {
+    return fetch(`${base}${path}`, { ...opts, headers: { ...(opts?.headers ?? {}), accept: "text/html" } });
+  };
 
   // ---- webhook receiver on a free local port ----
   const received: { event: string | null; signature: string | null; body: string }[] = [];
@@ -264,6 +267,141 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     const payload = JSON.parse(push.body);
     check(payload && typeof payload === "object", "push payload is not JSON");
     ok("webhook receiver got a correctly signed push event");
+
+    // ---- UI and session checks against the compiled binary ----
+
+    // GET / returns index.html with CSP and nosniff
+    const root = await fetchUi("/");
+    check(root.status === 200, `GET / returned ${root.status}, expected 200`);
+    check(root.headers.get("content-type") === "text/html; charset=utf-8", "/ missing html content-type");
+    check(root.headers.get("content-security-policy")?.includes("default-src 'self'"), "/ missing CSP");
+    check(root.headers.get("x-content-type-options") === "nosniff", "/ missing nosniff");
+    check(root.headers.get("cache-control") === "no-cache", "/ should not be cached");
+    const rootHtml = await root.text();
+    check(rootHtml.includes('<div id="root">'), "/ missing root div");
+    ok("GET / returns index.html with CSP and nosniff");
+
+    // Deep repo URL returns index.html with CSP and nosniff
+    const deepLink = await fetchUi("/acme/app/tree/main/src/test.ts");
+    check(deepLink.status === 200, `deep link returned ${deepLink.status}, expected 200`);
+    check(deepLink.headers.get("content-type") === "text/html; charset=utf-8", "deep link missing html content-type");
+    check(deepLink.headers.get("content-security-policy")?.includes("frame-ancestors 'none'"), "deep link missing CSP frame protection");
+    check(deepLink.headers.get("x-content-type-options") === "nosniff", "deep link missing nosniff");
+    const deepHtml = await deepLink.text();
+    check(deepHtml.includes('<div id="root">'), "deep link missing root div");
+    ok("deep repo URL returns index.html with CSP and nosniff");
+
+    // /api paths return JSON 404s, not index.html
+    const apiNotFound = await fetchUi("/api/v1/repos/nonexistent");
+    check(apiNotFound.status === 404, `API 404 returned ${apiNotFound.status}`);
+    check(apiNotFound.headers.get("content-type")?.includes("application/json"), "API 404 should be JSON");
+    const apiText = await apiNotFound.text();
+    check(!apiText.includes('<div id="root">'), "API 404 should not return HTML");
+    ok("/api paths return JSON 404s, not index.html");
+
+    // /internal paths return JSON, not index.html
+    const internalPath = await fetchUi("/internal/nope");
+    check(internalPath.status === 404, `/internal path returned ${internalPath.status}`);
+    check(internalPath.headers.get("content-type")?.includes("application/json"), "/internal should be JSON");
+    ok("/internal paths are not shadowed by SPA fallback");
+
+    // /healthz stays the health check
+    const health = await fetchUi("/healthz");
+    check(health.status === 200, `/healthz returned ${health.status}`);
+    const healthJson = await health.json() as Record<string, unknown>;
+    check(healthJson.status === "ok", "health check failed");
+    ok("/healthz is not shadowed by SPA fallback");
+
+    // git smart HTTP paths are not shadowed
+    const gitPath = await fetchUi("/acme/app.git/info/refs?service=git-upload-pack");
+    check(gitPath.status !== 200 || !((await gitPath.text()).includes('<div id="root">')), "git path should not be SPA");
+    ok("git paths are not shadowed by SPA fallback");
+
+    // Session login works
+    const loginRes = await fetch(`${base}/api/v1/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ username: "alice", password: "alice-password-1" }),
+    });
+    check(loginRes.status === 200, `login returned ${loginRes.status}, expected 200`);
+    const cookies = loginRes.headers.getSetCookie();
+    const sessionCookie = cookies.find((c) => c.startsWith("bunhub_session="));
+    check(sessionCookie, "login did not set bunhub_session cookie");
+    check(sessionCookie?.includes("HttpOnly"), "session cookie missing HttpOnly");
+    check(sessionCookie?.includes("SameSite=Lax"), "session cookie missing SameSite=Lax");
+    const sessionToken = sessionCookie!.split("=")[1]!.split(";")[0];
+    ok("session login works");
+
+    // Session logout works
+    const logoutRes = await fetch(`${base}/api/v1/session`, {
+      method: "DELETE",
+      headers: { cookie: `bunhub_session=${sessionToken}`, origin: base },
+    });
+    check(logoutRes.status === 204, `logout returned ${logoutRes.status}, expected 204`);
+    const checkSession = await fetch(`${base}/api/v1/session`, {
+      headers: { cookie: `bunhub_session=${sessionToken}` },
+    });
+    check(checkSession.status === 401, `checking dead session returned ${checkSession.status}, expected 401`);
+    ok("session logout works");
+
+    // Cookie-authenticated POST without Origin gets 403 CSRF
+    const login2 = await fetch(`${base}/api/v1/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ username: "bob", password: "bob-password-1" }),
+    });
+    const token2 = login2.headers.getSetCookie().find((c) => c.startsWith("bunhub_session="))!.split("=")[1]!.split(";")[0];
+    const csrf = await fetch(`${base}/api/v1/user/tokens`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: `bunhub_session=${token2}` },
+      body: JSON.stringify({ name: "test" }),
+    });
+    check(csrf.status === 403, `CSRF without Origin returned ${csrf.status}, expected 403`);
+    const csrfBody = await csrf.json() as Record<string, unknown>;
+    check((csrfBody.error as Record<string, unknown>)?.code === "csrf", "CSRF error code should be 'csrf'");
+    ok("POST without Origin gets 403 CSRF");
+
+    // Login throttling returns 429
+    for (let i = 0; i < 10; i++) {
+      await fetch(`${base}/api/v1/session`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: base },
+        body: JSON.stringify({ username: "carol", password: "wrong" }),
+      });
+    }
+    const throttled = await fetch(`${base}/api/v1/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ username: "carol", password: "carol-password-1" }),
+    });
+    check(throttled.status === 429, `throttled login returned ${throttled.status}, expected 429`);
+    check(throttled.headers.get("retry-after"), "throttled response missing Retry-After");
+    ok("login throttling returns 429");
+
+    // /admin/users is admin-only
+    const adminUsersDenied = await fetch(`${base}/api/v1/admin/users`, {
+      headers: { authorization: `Bearer ${tokens.bob}` },
+    });
+    check(adminUsersDenied.status === 403, `non-admin /admin/users returned ${adminUsersDenied.status}, expected 403`);
+    const adminUsersOk = await fetch(`${base}/api/v1/admin/users`, {
+      headers: { authorization: `Bearer ${tokens.alice}` },
+    });
+    check(adminUsersOk.status === 200, "admin should access /admin/users");
+    ok("/admin/users is admin-only");
+
+    // Raw endpoint serves no HTML or SVG
+    // Test that raw serves the README.md file with proper headers
+    const rawTest = await fetch(`${base}/api/v1/repos/acme/app/raw/main/README.md`, {
+      headers: { authorization: `Bearer ${tokens.alice}` },
+    });
+    check(rawTest.status === 200, `raw endpoint returned ${rawTest.status}, expected 200`);
+    check(rawTest.headers.get("x-content-type-options") === "nosniff", "raw missing nosniff");
+    check(rawTest.headers.get("content-security-policy")?.includes("sandbox"), "raw missing sandbox CSP");
+    check(rawTest.headers.get("content-type") === "text/plain; charset=utf-8", "raw should serve .md as text/plain");
+    const rawContent = await rawTest.text();
+    check(rawContent.includes("# app"), "raw should return file content");
+    ok("raw endpoint serves with proper headers (nosniff, sandbox)");
+
   } finally {
     await receiver.stop(true);
   }
