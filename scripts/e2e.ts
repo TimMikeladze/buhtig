@@ -1,0 +1,289 @@
+// End-to-end run against the compiled binary: `bun run e2e`.
+// Uses only dist/bunhub (built first if missing), the real git CLI and fetch, all on 127.0.0.1.
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const ROOT = resolve(import.meta.dir, "..");
+const BINARY = join(ROOT, "dist", "bunhub");
+const SECRET = "e2e-webhook-secret";
+
+let step = 0;
+const ok = (name: string) => console.log(`ok ${String(++step).padStart(2, "0")}  ${name}`);
+
+class Failure extends Error {}
+function check(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Failure(message);
+}
+
+/** Env for every child we spawn: no host git config, no prompts, no keychain. */
+function isolatedEnv(home: string): Record<string, string> {
+  return {
+    PATH: Bun.env.PATH ?? "/usr/bin:/bin:/usr/local/bin",
+    HOME: home,
+    LANG: "C",
+    LC_ALL: "C",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_AUTHOR_NAME: "e2e",
+    GIT_AUTHOR_EMAIL: "e2e@localhost",
+    GIT_COMMITTER_NAME: "e2e",
+    GIT_COMMITTER_EMAIL: "e2e@localhost",
+  };
+}
+
+interface Run {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+async function run(cmd: string[], opts: { cwd: string; env: Record<string, string> }): Promise<Run> {
+  const proc = Bun.spawn(cmd, { cwd: opts.cwd, env: opts.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, code] = await Promise.all([proc.stdout.text(), proc.stderr.text(), proc.exited]);
+  return { code, stdout, stderr };
+}
+
+async function freePort(): Promise<number> {
+  const s = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("") });
+  const port = s.port as number;
+  await s.stop(true);
+  return port;
+}
+
+async function main(tmp: string, cleanups: (() => Promise<void> | void)[]): Promise<void> {
+  if (!existsSync(BINARY)) {
+    console.log("dist/bunhub missing, building it first");
+    const build = await run(["bun", "run", "build"], { cwd: ROOT, env: { ...(Bun.env as Record<string, string>) } });
+    check(build.code === 0, `build failed:\n${build.stdout}${build.stderr}`);
+  }
+  check(existsSync(BINARY), "dist/bunhub was not produced");
+
+  const env = isolatedEnv(join(tmp, "home"));
+  const dataDir = join(tmp, "data");
+  const workDir = join(tmp, "work"); // the server runs here: not the repo, so nothing can come from the source tree
+  await mkdir(env.HOME!, { recursive: true });
+  await mkdir(workDir, { recursive: true });
+
+  const cli = (args: string[]) => run([BINARY, ...args], { cwd: workDir, env });
+
+  // ---- bootstrap through the CLI ----
+  const tokens: Record<string, string> = {};
+  for (const [name, admin] of [["alice", true], ["bob", false], ["carol", false]] as const) {
+    const args = ["admin", "create-user", name, "--email", `${name}@example.test`, "--password", `${name}-password-1`, "--data", dataDir];
+    if (admin) args.push("--admin");
+    const r = await cli(args);
+    check(r.code === 0, `create-user ${name} failed: ${r.stderr}`);
+    const t = await cli(["admin", "create-token", name, "--name", "e2e", "--data", dataDir]);
+    check(t.code === 0 && t.stdout.trim().length > 0, `create-token ${name} failed: ${t.stderr}`);
+    tokens[name] = t.stdout.trim();
+  }
+  ok("admin create-user and create-token (alice admin, bob, carol)");
+
+  // ---- start the server ----
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const server = Bun.spawn([BINARY, "serve", "--port", String(port), "--host", "127.0.0.1", "--data", dataDir], {
+    cwd: workDir,
+    env,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  let serverLog = "";
+  const drain = async (s: ReadableStream<Uint8Array>) => {
+    for await (const chunk of s) serverLog += new TextDecoder().decode(chunk);
+  };
+  void drain(server.stdout as ReadableStream<Uint8Array>);
+  void drain(server.stderr as ReadableStream<Uint8Array>);
+  cleanups.push(async () => {
+    server.kill();
+    await server.exited;
+  });
+  const failWithLog = (e: unknown): never => {
+    if (serverLog) console.error(`--- server log ---\n${serverLog.trimEnd()}\n------------------`);
+    throw e;
+  };
+
+  let healthy = false;
+  for (let i = 0; i < 100 && !healthy; i++) {
+    if (server.exitCode !== null) failWithLog(new Failure(`server exited early (code ${server.exitCode})`));
+    healthy = await fetch(`${base}/healthz`).then((r) => r.ok, () => false);
+    if (!healthy) await Bun.sleep(100);
+  }
+  if (!healthy) failWithLog(new Failure("server did not become healthy"));
+  ok(`server healthy at ${base}`);
+
+  try {
+    await scenario(base, tokens, tmp, env);
+  } catch (e) {
+    failWithLog(e);
+  }
+}
+
+async function scenario(base: string, tokens: Record<string, string>, tmp: string, env: Record<string, string>): Promise<void> {
+  const api = async (as: string, method: string, path: string, body?: unknown): Promise<{ status: number; json: any }> => {
+    const res = await fetch(`${base}/api/v1${path}`, {
+      method,
+      headers: { authorization: `Bearer ${tokens[as]}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    return { status: res.status, json: text ? JSON.parse(text) : null };
+  };
+  const expectApi = async (as: string, method: string, path: string, body: unknown, status: number) => {
+    const r = await api(as, method, path, body);
+    check(r.status === status, `${method} ${path} as ${as}: expected ${status}, got ${r.status} ${JSON.stringify(r.json)}`);
+    return r.json;
+  };
+  const remote = (as: string) => `http://${as}:${tokens[as]}@${new URL(base).host}/acme/app.git`;
+  const git = (cwd: string, ...args: string[]) => run(["git", "-c", "credential.helper=", ...args], { cwd, env });
+  const mustGit = async (cwd: string, ...args: string[]) => {
+    const r = await git(cwd, ...args);
+    check(r.code === 0, `git ${args[0]} failed (${r.code}): ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const dir = async (name: string) => {
+    const d = join(tmp, name);
+    await mkdir(d, { recursive: true });
+    return d;
+  };
+
+  // ---- webhook receiver on a free local port ----
+  const received: { event: string | null; signature: string | null; body: string }[] = [];
+  const receiver = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(req) {
+      received.push({ event: req.headers.get("x-bunhub-event"), signature: req.headers.get("x-bunhub-signature-256"), body: await req.text() });
+      return new Response("ok");
+    },
+  });
+  try {
+    // ---- org, team, repo ----
+    await expectApi("alice", "POST", "/orgs", { name: "acme" }, 201);
+    await expectApi("alice", "PUT", "/orgs/acme/members/bob", { role: "member" }, 200);
+    await expectApi("alice", "PUT", "/orgs/acme/members/carol", { role: "member" }, 200);
+    ok("create org acme with members bob and carol");
+
+    const readers = await expectApi("alice", "POST", "/orgs/acme/teams", { name: "readers" }, 201);
+    const writers = await expectApi("alice", "POST", "/orgs/acme/teams", { name: "writers" }, 201);
+    await expectApi("alice", "PUT", `/teams/${readers.id}/members/bob`, undefined, 200);
+    await expectApi("alice", "PUT", `/teams/${writers.id}/members/carol`, undefined, 200);
+    ok("create teams readers (bob) and writers (carol)");
+
+    await expectApi("alice", "POST", "/orgs/acme/repos", { name: "app" }, 201);
+    await expectApi("alice", "PUT", `/teams/${readers.id}/repos/acme/app`, { permission: "read" }, 200);
+    await expectApi("alice", "PUT", `/teams/${writers.id}/repos/acme/app`, { permission: "write" }, 200);
+    ok("create private repo acme/app; readers get read, writers get write");
+
+    await expectApi("alice", "POST", "/repos/acme/app/hooks", { url: `http://127.0.0.1:${receiver.port}/hook`, secret: SECRET, events: ["push"] }, 201);
+    ok("register push webhook to a local receiver");
+
+    // ---- push over HTTP ----
+    const alice = await dir("alice");
+    await mustGit(alice, "init", "-q", "-b", "main");
+    await writeFile(join(alice, "README.md"), "# app\n");
+    await mustGit(alice, "add", ".");
+    await mustGit(alice, "commit", "-q", "-m", "initial");
+    const initial = await mustGit(alice, "rev-parse", "HEAD");
+    await mustGit(alice, "push", "-q", remote("alice"), "main");
+    const branches = await expectApi("alice", "GET", "/repos/acme/app/branches", undefined, 200);
+    check(branches.some((b: any) => b.name === "main" && b.commit?.sha === initial), "main not at the pushed commit after push");
+    ok("push main over HTTP");
+
+    // ---- clone ----
+    const cloneDir = await dir("clone");
+    await mustGit(cloneDir, "clone", "-q", remote("carol"), "carol-clone");
+    const carolClone = join(cloneDir, "carol-clone");
+    check((await mustGit(carolClone, "rev-parse", "HEAD")) === initial, "clone is not at the pushed commit");
+    ok("clone over HTTP as carol");
+
+    // ---- open PR, approve, merge ----
+    await mustGit(alice, "checkout", "-q", "-b", "feature");
+    await writeFile(join(alice, "feature.txt"), "feature\n");
+    await mustGit(alice, "add", ".");
+    await mustGit(alice, "commit", "-q", "-m", "add feature");
+    await mustGit(alice, "push", "-q", remote("alice"), "feature");
+    const pr = await expectApi("alice", "POST", "/repos/acme/app/pulls", { title: "Add feature", head: "feature", base: "main" }, 201);
+    check(typeof pr.number === "number", "PR has no number");
+    ok(`open pull request #${pr.number}`);
+
+    await expectApi("carol", "POST", `/repos/acme/app/pulls/${pr.number}/reviews`, { event: "APPROVE" }, 201);
+    ok("carol approves the pull request");
+
+    const merged = await expectApi("alice", "PUT", `/repos/acme/app/pulls/${pr.number}/merge`, { merge_method: "merge" }, 200);
+    check(merged.merged === true || typeof merged.sha === "string", `unexpected merge response ${JSON.stringify(merged)}`);
+    ok("merge the pull request (merge commit)");
+
+    await mustGit(carolClone, "fetch", "-q", "origin");
+    const mainNow = await mustGit(carolClone, "rev-parse", "origin/main");
+    check(mainNow !== initial, "origin/main did not move after the merge");
+    await mustGit(carolClone, "merge", "-q", "--ff-only", "origin/main");
+    await mustGit(carolClone, "cat-file", "-e", "HEAD:feature.txt");
+    ok("fetch shows main moved and carries the merged file");
+
+    // ---- read-only push rejected ----
+    const bobDir = await dir("bob");
+    await mustGit(bobDir, "clone", "-q", remote("bob"), "bob-clone");
+    const bobClone = join(bobDir, "bob-clone");
+    await writeFile(join(bobClone, "bob.txt"), "bob\n");
+    await mustGit(bobClone, "add", ".");
+    await mustGit(bobClone, "commit", "-q", "-m", "bob was here");
+    const bobPush = await git(bobClone, "push", "origin", "HEAD:refs/heads/bob");
+    check(bobPush.code !== 0, "read-only member's push was accepted");
+    const bobBranches = await expectApi("alice", "GET", "/repos/acme/app/branches", undefined, 200);
+    check(!bobBranches.some((b: any) => b.name === "bob"), "bob's branch exists despite the rejection");
+    ok("read-only member's push is rejected");
+
+    // ---- protected branch rejects a force push ----
+    await expectApi("alice", "POST", "/repos/acme/app/branch-protections", { pattern: "main", block_force_push: true }, 201);
+    await mustGit(alice, "checkout", "-q", "-b", "rewrite", initial);
+    await writeFile(join(alice, "rewrite.txt"), "rewritten\n");
+    await mustGit(alice, "add", ".");
+    await mustGit(alice, "commit", "-q", "-m", "diverge from main");
+    const force = await git(alice, "push", "--force", remote("alice"), "rewrite:main");
+    check(force.code !== 0, "force push to a protected branch was accepted");
+    // "bunhub:" prefixes what the pre-receive hook (the compiled binary, re-run by git) prints
+    check(/bunhub: .*(protect|force)/i.test(force.stderr), `rejection did not come from the pre-receive hook: ${force.stderr}`);
+    const after = await expectApi("alice", "GET", "/repos/acme/app/branches", undefined, 200);
+    check(after.find((b: any) => b.name === "main")?.commit?.sha === mainNow, "protected main moved despite the rejection");
+    ok("protected branch rejects a force push");
+
+    // ---- webhook ----
+    let push = received.find((r) => r.event === "push");
+    for (let i = 0; i < 50 && !push; i++) {
+      await Bun.sleep(100);
+      push = received.find((r) => r.event === "push");
+    }
+    check(push, "receiver got no push event");
+    const expected = `sha256=${new Bun.CryptoHasher("sha256", SECRET).update(push.body).digest("hex")}`;
+    check(push.signature === expected, `bad signature: got ${push.signature}, expected ${expected}`);
+    const payload = JSON.parse(push.body);
+    check(payload && typeof payload === "object", "push payload is not JSON");
+    ok("webhook receiver got a correctly signed push event");
+  } finally {
+    await receiver.stop(true);
+  }
+}
+
+async function cli(): Promise<void> {
+  const tmp = await mkdtemp(join(tmpdir(), "bunhub-e2e-"));
+  const cleanups: (() => Promise<void> | void)[] = [];
+  let failed = false;
+  try {
+    await main(tmp, cleanups);
+  } catch (err) {
+    failed = true;
+    console.error(`FAIL  ${err instanceof Error ? err.message : err}`);
+  } finally {
+    for (const c of cleanups.reverse()) await Promise.resolve(c()).catch(() => {});
+    await rm(tmp, { recursive: true, force: true });
+  }
+  if (failed) process.exit(1);
+  console.log(`e2e passed (${step} steps)`);
+}
+
+await cli();
