@@ -17,7 +17,7 @@ function resolvesTo(url: string, origin: string): boolean {
 /** A same-site absolute path (`/x?y#z`): the only kind of `?next=` we follow. */
 export function isSafePath(path: unknown): path is string {
   if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//") || FORBIDDEN.test(path)) return false;
-  return resolvesTo(path, "http://bunhub.invalid");
+  return resolvesTo(path, "http://buhtig.invalid");
 }
 
 /** A URL that may go in a link href or img src: a same-site path or an absolute URL on this origin. */

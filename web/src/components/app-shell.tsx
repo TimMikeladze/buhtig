@@ -45,7 +45,7 @@ export function AppShell({ user, children }: AppShellProps) {
       <header className="flex h-8 flex-shrink-0 items-center gap-3.5 border-b border-[var(--bd)] bg-[var(--hd)] px-2.5 md:px-3.5">
         <Link to="/" className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--tx)]">
           <BrandIcon />
-          bunhub
+          buhtig
         </Link>
         <nav aria-label="Main" className="hidden items-center gap-3.5 md:flex">
           <Link to="/" activeOptions={{ exact: true }} className="text-[var(--mu)] hover:text-[var(--tx)] [&.active]:font-semibold [&.active]:text-[var(--tx)]">

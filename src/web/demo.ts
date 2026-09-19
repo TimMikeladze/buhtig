@@ -3,7 +3,7 @@ import type { AppContext } from "../server.ts";
 import { createSession, getSessionUser } from "../services/sessions.ts";
 import { getUserByUsername } from "../services/users.ts";
 
-const COOKIE = "bunhub_session";
+const COOKIE = "buhtig_session";
 const ATTRS = "Path=/; HttpOnly; SameSite=Lax";
 
 /** One demo session per process, handed to every browser that loads a page, so page loads never pile up session rows. */

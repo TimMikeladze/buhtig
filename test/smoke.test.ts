@@ -30,7 +30,7 @@ describe("server", () => {
   });
 
   test("creates the data dir with a WAL database", () => {
-    expect(existsSync(join(srv.dataDir, "bunhub.db"))).toBe(true);
+    expect(existsSync(join(srv.dataDir, "buhtig.db"))).toBe(true);
     const mode = srv.ctx.db.query<{ journal_mode: string }, []>("PRAGMA journal_mode").get();
     expect(mode?.journal_mode).toBe("wal");
     const fk = srv.ctx.db.query<{ foreign_keys: number }, []>("PRAGMA foreign_keys").get();

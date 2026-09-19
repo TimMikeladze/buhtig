@@ -17,7 +17,7 @@ export class ApiError extends Error {
   }
 }
 
-export const unauthorized = (message = "Authentication required", scheme = 'Bearer realm="bunhub"') =>
+export const unauthorized = (message = "Authentication required", scheme = 'Bearer realm="buhtig"') =>
   new ApiError(401, "unauthorized", message, { "WWW-Authenticate": scheme });
 export const forbidden = (message = "Forbidden") => new ApiError(403, "forbidden", message);
 export const notFound = (message = "Not found") => new ApiError(404, "not_found", message);

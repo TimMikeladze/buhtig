@@ -71,7 +71,7 @@ function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] px-4">
       <div className="w-full max-w-sm">
         <div className="mb-8">
-          <h1 className="text-xl font-semibold text-[var(--tx)] mb-2">Sign in to bunhub</h1>
+          <h1 className="text-xl font-semibold text-[var(--tx)] mb-2">Sign in to buhtig</h1>
           <p className="text-xs text-[var(--mu)]">Enter your credentials to continue</p>
         </div>
 

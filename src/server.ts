@@ -130,7 +130,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
   await checkGit();
   const web = opts.web ?? (await resolveWebAssets());
   mkdirSync(join(opts.dataDir, "repos"), { recursive: true });
-  const db = openDb(join(opts.dataDir, "bunhub.db"));
+  const db = openDb(join(opts.dataDir, "buhtig.db"));
   const ctx: AppContext = {
     db,
     dataDir: opts.dataDir,

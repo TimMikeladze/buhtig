@@ -1,7 +1,7 @@
 import { join } from "node:path";
 
 /** Identity for commits the server writes (merges, squashes). */
-export const SERVER_IDENTITY = { name: "bunhub", email: "bunhub@localhost" };
+export const SERVER_IDENTITY = { name: "buhtig", email: "buhtig@localhost" };
 
 const OWNER_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$/;
 const REPO_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
@@ -101,11 +101,11 @@ export async function checkGit(): Promise<string> {
   try {
     out = await gitOk(["--version"]);
   } catch {
-    throw new Error("git was not found on PATH; bunhub needs git >= 2.38");
+    throw new Error("git was not found on PATH; buhtig needs git >= 2.38");
   }
   const v = parseGitVersion(out);
   if (!v || v[0] < MIN_GIT_VERSION[0] || (v[0] === MIN_GIT_VERSION[0] && v[1] < MIN_GIT_VERSION[1])) {
-    throw new Error(`bunhub needs git >= ${MIN_GIT_VERSION.join(".")}, found: ${out}`);
+    throw new Error(`buhtig needs git >= ${MIN_GIT_VERSION.join(".")}, found: ${out}`);
   }
   return out;
 }

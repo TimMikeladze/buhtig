@@ -9,7 +9,7 @@ const HTML = "text/html";
 
 /** A stand-in for web/dist so these tests don't depend on a local build. */
 async function makeFixtureDist(): Promise<string> {
-  const dir = await makeTempDir("bunhub-dist-");
+  const dir = await makeTempDir("buhtig-dist-");
   await mkdir(join(dir, "assets"));
   await writeFile(join(dir, "index.html"), '<!doctype html><div id="root"></div><script src="/theme-init.js"></script>');
   await writeFile(join(dir, "theme-init.js"), "document.documentElement.className = 'dark';");

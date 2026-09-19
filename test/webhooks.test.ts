@@ -139,11 +139,11 @@ describe("delivery", () => {
     const list = await settled(hookId, 1);
     expect(received).toHaveLength(1);
     const { headers, body } = received[0]!;
-    expect(headers.get("x-bunhub-event")).toBe("push");
-    expect(headers.get("x-bunhub-signature-256")).toBe(signBody(SECRET, body));
+    expect(headers.get("x-buhtig-event")).toBe("push");
+    expect(headers.get("x-buhtig-signature-256")).toBe(signBody(SECRET, body));
     const expected = "sha256=" + new Bun.CryptoHasher("sha256", SECRET).update(body).digest("hex");
-    expect(headers.get("x-bunhub-signature-256")).toBe(expected);
-    expect(headers.get("x-bunhub-delivery")).toBe(list[0].guid);
+    expect(headers.get("x-buhtig-signature-256")).toBe(expected);
+    expect(headers.get("x-buhtig-delivery")).toBe(list[0].guid);
     expect(headers.get("content-type")).toBe("application/json");
 
     const payload = JSON.parse(body);
@@ -167,7 +167,7 @@ describe("delivery", () => {
     const r = await api("olivia", "POST", "/repos/acme/widgets/issues", { title: "hello" });
     expect(r.status).toBe(201);
     await settled(hookId, 2);
-    expect(received.map((x) => x.headers.get("x-bunhub-event"))).toEqual(["issues"]);
+    expect(received.map((x) => x.headers.get("x-buhtig-event"))).toEqual(["issues"]);
     const before = (await deliveries(hookId)).length;
     await api("olivia", "POST", "/repos/acme/widgets/issues/1/comments", { body: "a comment" });
     await Bun.sleep(150);
@@ -182,7 +182,7 @@ describe("delivery", () => {
     expect(a).toMatchObject({ attempt: 1, status_code: 200, error: null });
     expect(a.response_snippet).toStartWith("answer ");
     expect(a.duration_ms).toBeGreaterThanOrEqual(0);
-    expect(a.request_headers["x-bunhub-event"]).toBe("push");
+    expect(a.request_headers["x-buhtig-event"]).toBe("push");
     expect(JSON.stringify(d)).not.toContain(SECRET);
     expect((await api("olivia", "GET", `/repos/acme/widgets/hooks/${hookId}/deliveries/99999`)).status).toBe(404);
     expect((await api("wes", "GET", `/repos/acme/widgets/hooks/${hookId}/deliveries`)).status).toBe(403);
@@ -200,7 +200,7 @@ describe("delivery", () => {
     expect(list[0].attempts).toBe(3);
     const d = await j(await api("olivia", "GET", `/repos/acme/widgets/hooks/${hookId}/deliveries/${list[0].id}`));
     expect(d.attempt_log.map((a: { status_code: number }) => a.status_code)).toEqual([500, 503, 200]);
-    expect(new Set(received.map((r) => r.headers.get("x-bunhub-delivery"))).size).toBe(1);
+    expect(new Set(received.map((r) => r.headers.get("x-buhtig-delivery"))).size).toBe(1);
   });
 
   test("retries are bounded: a receiver that always fails ends up failed after 3 attempts", async () => {
@@ -229,7 +229,7 @@ describe("delivery", () => {
     expect(d.attempt_log[0].status_code).toBeNull();
     expect(d.attempt_log[0].error).toBeTruthy();
     // no secret set: no signature header
-    expect(d.attempt_log[0].request_headers["x-bunhub-signature-256"]).toBeUndefined();
+    expect(d.attempt_log[0].request_headers["x-buhtig-signature-256"]).toBeUndefined();
 
     await api("olivia", "PATCH", `/repos/acme/widgets/hooks/${hook.id}`, { url: hookUrl() });
     delayMs = 900;
@@ -258,8 +258,8 @@ describe("delivery", () => {
     await waitFor(async () => (await j(await api("olivia", "GET", `${path.replace(String(firstDelivery), String(created.id))}`))).status === "success", "redelivery");
     expect(received).toHaveLength(1);
     expect(JSON.parse(received[0]!.body)).toEqual(original.payload);
-    expect(received[0]!.headers.get("x-bunhub-delivery")).toBe(created.guid);
-    expect(received[0]!.headers.get("x-bunhub-signature-256")).toBe(signBody(SECRET, received[0]!.body));
+    expect(received[0]!.headers.get("x-buhtig-delivery")).toBe(created.guid);
+    expect(received[0]!.headers.get("x-buhtig-signature-256")).toBe(signBody(SECRET, received[0]!.body));
 
     expect((await api("olivia", "POST", `/repos/acme/widgets/hooks/${hookId}/deliveries/99999/redeliver`)).status).toBe(404);
   });

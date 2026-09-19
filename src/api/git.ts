@@ -9,7 +9,7 @@ import { recordPush } from "../services/pushes.ts";
 import { callerOf, ctxOf } from "./access.ts";
 import { ApiError, forbidden, notFound, unauthorized } from "./errors.ts";
 
-const CHALLENGE = 'Basic realm="bunhub"';
+const CHALLENGE = 'Basic realm="buhtig"';
 const gitAuth = authenticate({ allowPassword: true, challenge: CHALLENGE });
 
 export const gitRouter = new Hono<AppEnv>();
@@ -19,11 +19,11 @@ const REPO_PARAM = ":repo{[^/]+\\.git}";
 /** Env every git child of the server gets: where the pre-receive hook calls back and the secret it presents. */
 export function hookEnv(ctx: AppContext, repo: Repo, pusher: string | null): Record<string, string> {
   return {
-    BUNHUB_URL: ctx.url,
-    BUNHUB_INTERNAL_SECRET: ctx.internalSecret,
-    BUNHUB_REPO_ID: String(repo.id),
-    BUNHUB_REPO: `${repo.owner}/${repo.name}`,
-    BUNHUB_PUSHER: pusher ?? "",
+    BUHTIG_URL: ctx.url,
+    BUHTIG_INTERNAL_SECRET: ctx.internalSecret,
+    BUHTIG_REPO_ID: String(repo.id),
+    BUHTIG_REPO: `${repo.owner}/${repo.name}`,
+    BUHTIG_PUSHER: pusher ?? "",
   };
 }
 

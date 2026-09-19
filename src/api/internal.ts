@@ -16,12 +16,12 @@ const preReceiveBody = z.object({
   alternate_object_dirs: z.string().nullable().optional(),
 });
 
-/** Endpoints for bunhub's own processes (the git hooks). Guarded by the per-process secret, not by user credentials. */
+/** Endpoints for buhtig's own processes (the git hooks). Guarded by the per-process secret, not by user credentials. */
 export const internalRouter = new Hono<AppEnv>();
 
 internalRouter.post("/pre-receive", async (c) => {
   const ctx = ctxOf(c);
-  const given = c.req.header("x-bunhub-internal-secret") ?? "";
+  const given = c.req.header("x-buhtig-internal-secret") ?? "";
   if (!safeEqual(given, ctx.internalSecret)) throw new ApiError(403, "forbidden", "Forbidden");
   const body = await parseBody(c, preReceiveBody);
   const repo = getRepoById(ctx.db, body.repo_id);

@@ -1,4 +1,4 @@
-// Response shapes of the bunhub JSON API (docs/spec.md); they mirror the server's services.
+// Response shapes of the buhtig JSON API (docs/spec.md); they mirror the server's services.
 
 export type Permission = "none" | "read" | "write" | "admin";
 export type Grant = "read" | "write" | "admin";

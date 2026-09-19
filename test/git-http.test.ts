@@ -160,7 +160,7 @@ describe("who may push and clone", () => {
   test("anonymous clients are challenged for credentials, and refused a push", async () => {
     const res = await srv.fetch("/acme/widgets.git/info/refs?service=git-receive-pack");
     expect(res.status).toBe(401);
-    expect(res.headers.get("www-authenticate")).toBe('Basic realm="bunhub"');
+    expect(res.headers.get("www-authenticate")).toBe('Basic realm="buhtig"');
     // A private repo and a missing one look the same to anonymous callers.
     expect((await srv.fetch("/acme/nothing.git/info/refs?service=git-upload-pack")).status).toBe(401);
 
@@ -206,7 +206,7 @@ describe("who may push and clone", () => {
     expect(post.status).toBe(404);
     const bad = await srv.fetch("/acme/widgets.git/info/refs?service=git-upload-pack", { headers: basic("olivia", "wrong") });
     expect(bad.status).toBe(401);
-    expect(bad.headers.get("www-authenticate")).toBe('Basic realm="bunhub"');
+    expect(bad.headers.get("www-authenticate")).toBe('Basic realm="buhtig"');
     // A token belongs to its user only.
     expect((await srv.fetch("/acme/widgets.git/info/refs?service=git-upload-pack", { headers: basic("rita", tokens.olivia!) })).status).toBe(401);
   });

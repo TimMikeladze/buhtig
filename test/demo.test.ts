@@ -10,7 +10,7 @@ import { makeTempDir, startTestServer, type TestServer } from "./helpers.ts";
 const HTML = { accept: "text/html" };
 
 async function fixtureWeb(): Promise<{ dir: string; assets: ReturnType<typeof loadDistDir> }> {
-  const dir = await makeTempDir("bunhub-dist-");
+  const dir = await makeTempDir("buhtig-dist-");
   await mkdir(join(dir, "assets"));
   await writeFile(join(dir, "index.html"), '<!doctype html><div id="root"></div>');
   await writeFile(join(dir, "assets/x-abc123.js"), "export {};");
@@ -18,7 +18,7 @@ async function fixtureWeb(): Promise<{ dir: string; assets: ReturnType<typeof lo
 }
 
 const cookieOf = (res: Response): string | null => res.headers.get("set-cookie");
-const tokenOf = (setCookie: string): string => /bunhub_session=([0-9a-f]+)/.exec(setCookie)?.[1] ?? "";
+const tokenOf = (setCookie: string): string => /buhtig_session=([0-9a-f]+)/.exec(setCookie)?.[1] ?? "";
 
 describe("demo seed", () => {
   let srv: TestServer;
@@ -41,7 +41,7 @@ describe("demo seed", () => {
   });
 
   const api = (path: string, init: RequestInit = {}) =>
-    srv.fetch(`/api/v1${path}`, { ...init, headers: { cookie: `bunhub_session=${session}`, "sec-fetch-site": "same-origin", ...init.headers } });
+    srv.fetch(`/api/v1${path}`, { ...init, headers: { cookie: `buhtig_session=${session}`, "sec-fetch-site": "same-origin", ...init.headers } });
 
   test("users: demo is an admin, ana and ben exist", () => {
     expect(data.demo.is_admin).toBe(true);
@@ -137,10 +137,10 @@ describe("demo sign-in", () => {
   test("a page load without a cookie is signed in as demo", async () => {
     const res = await srv.fetch("/acme/hello", { headers: HTML });
     const cookie = cookieOf(res) ?? "";
-    expect(cookie).toMatch(/^bunhub_session=[0-9a-f]{64}; /);
+    expect(cookie).toMatch(/^buhtig_session=[0-9a-f]{64}; /);
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("SameSite=Lax");
-    const me = await srv.fetch("/api/v1/session", { headers: { cookie: `bunhub_session=${tokenOf(cookie)}` } });
+    const me = await srv.fetch("/api/v1/session", { headers: { cookie: `buhtig_session=${tokenOf(cookie)}` } });
     expect(me.status).toBe(200);
     expect(JSON.stringify(await me.json())).toContain('"demo"');
   });
@@ -151,26 +151,26 @@ describe("demo sign-in", () => {
     const second = tokenOf(cookieOf(await srv.fetch("/other", { headers: HTML })) ?? "");
     expect(first).toBe(second);
     expect(sessionCount()).toBeLessThanOrEqual(before + 1);
-    const kept = await srv.fetch("/", { headers: { ...HTML, cookie: `bunhub_session=${first}` } });
+    const kept = await srv.fetch("/", { headers: { ...HTML, cookie: `buhtig_session=${first}` } });
     expect(cookieOf(kept)).toBeNull();
   });
 
   test("a stale cookie from a previous demo run is replaced", async () => {
-    const res = await srv.fetch("/", { headers: { ...HTML, cookie: `bunhub_session=${"ab".repeat(32)}` } });
+    const res = await srv.fetch("/", { headers: { ...HTML, cookie: `buhtig_session=${"ab".repeat(32)}` } });
     const token = tokenOf(cookieOf(res) ?? "");
     expect(token.length).toBe(64);
-    const me = await srv.fetch("/api/v1/session", { headers: { cookie: `bunhub_session=${token}` } });
+    const me = await srv.fetch("/api/v1/session", { headers: { cookie: `buhtig_session=${token}` } });
     expect(me.status).toBe(200);
   });
 
-  test("a cookie merely ending in bunhub_session does not count", async () => {
-    const res = await srv.fetch("/", { headers: { ...HTML, cookie: "x_bunhub_session=abc" } });
-    expect(cookieOf(res)).toContain("bunhub_session=");
+  test("a cookie merely ending in buhtig_session does not count", async () => {
+    const res = await srv.fetch("/", { headers: { ...HTML, cookie: "x_buhtig_session=abc" } });
+    expect(cookieOf(res)).toContain("buhtig_session=");
   });
 
   test("/login stays signed out, and only a stale cookie is cleared there", async () => {
     expect(cookieOf(await srv.fetch("/login", { headers: HTML }))).toBeNull();
-    const stale = await srv.fetch("/login", { headers: { ...HTML, cookie: "bunhub_session=nope" } });
+    const stale = await srv.fetch("/login", { headers: { ...HTML, cookie: "buhtig_session=nope" } });
     expect(cookieOf(stale)).toContain("Max-Age=0");
   });
 
@@ -191,8 +191,8 @@ describe("demo sign-in", () => {
   test("a foreign Host or a cross-site navigation gets no session", async () => {
     const { ctx } = srv;
     const port = new URL(ctx.url).port;
-    expect(await demoCookie(ctx, "/", new Headers({ host: `127.0.0.1:${port}` }))).toContain("bunhub_session=");
-    expect(await demoCookie(ctx, "/", new Headers({ host: `localhost:${port}` }))).toContain("bunhub_session=");
+    expect(await demoCookie(ctx, "/", new Headers({ host: `127.0.0.1:${port}` }))).toContain("buhtig_session=");
+    expect(await demoCookie(ctx, "/", new Headers({ host: `localhost:${port}` }))).toContain("buhtig_session=");
     expect(await demoCookie(ctx, "/", new Headers({ host: `evil.example:${port}` }))).toBeNull();
     expect(await demoCookie(ctx, "/", new Headers({ host: `127.0.0.1.evil.example:${port}` }))).toBeNull();
     expect(await demoCookie(ctx, "/", new Headers({ host: "127.0.0.1" }))).toBeNull();

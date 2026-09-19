@@ -169,14 +169,14 @@ describe("git-style basic auth", () => {
       await cli(["admin", "create-user", "gitter", "--email", "g@example.com", "--password", "s3cret-pass", "--data", srv.dataDir]);
       const app = new Hono<AppEnv>();
       app.use("*", async (c, next) => (c.set("ctx", srv.ctx), next()));
-      app.use("*", authenticate({ allowPassword: true, challenge: 'Basic realm="bunhub"' }));
+      app.use("*", authenticate({ allowPassword: true, challenge: 'Basic realm="buhtig"' }));
       app.get("/", (c) => c.json({ user: requireAuth(c).user.username }));
       app.onError(handleError);
       const ok = await app.request("/", { headers: basic("gitter", "s3cret-pass") });
       expect(await ok.json()).toEqual({ user: "gitter" });
       const bad = await app.request("/", { headers: basic("gitter", "wrong-pass") });
       expect(bad.status).toBe(401);
-      expect(bad.headers.get("www-authenticate")).toBe('Basic realm="bunhub"');
+      expect(bad.headers.get("www-authenticate")).toBe('Basic realm="buhtig"');
       expect((await app.request("/", { headers: basic("nobody", "s3cret-pass") })).status).toBe(401);
     } finally {
       await srv.cleanup();

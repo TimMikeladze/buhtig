@@ -11,7 +11,7 @@ export type { WebAssets } from "./assets.ts";
 const IMMUTABLE = "public, max-age=31536000, immutable";
 const NO_CACHE = "no-cache";
 
-const NOT_BUILT = "<!doctype html><meta charset=\"utf-8\"><title>bunhub</title><p>The web UI is not built. Run <code>bun run build:web</code> and restart.</p>\n";
+const NOT_BUILT = "<!doctype html><meta charset=\"utf-8\"><title>buhtig</title><p>The web UI is not built. Run <code>bun run build:web</code> and restart.</p>\n";
 
 /** Where the UI comes from: the assets embedded in the compiled binary, else `web/dist` when running from source. */
 export async function resolveWebAssets(): Promise<WebAssets> {

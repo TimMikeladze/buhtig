@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
-const api = process.env.BUNHUB_API ?? "http://127.0.0.1:7070";
+const api = process.env.BUHTIG_API ?? "http://127.0.0.1:7070";
 const proxy = { target: api, changeOrigin: false };
 
 // Run from the repo root or from web/: paths are relative to this file.

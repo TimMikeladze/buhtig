@@ -78,6 +78,6 @@ export interface MergeRequest {
 export async function writeMerge(req: MergeRequest): Promise<MergeResult> {
   const parents = req.method === "merge" ? [req.base, req.head] : [req.base];
   const sha = await commitTree(req.dir, req.tree, parents, req.message);
-  await updateRef(req.dir, req.baseRef, sha, req.base, `bunhub: ${req.method}`);
+  await updateRef(req.dir, req.baseRef, sha, req.base, `buhtig: ${req.method}`);
   return { sha, previous: req.base };
 }

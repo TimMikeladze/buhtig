@@ -1,12 +1,12 @@
 // End-to-end run against the compiled binary: `bun run e2e`.
-// Uses only dist/bunhub (built first if missing), the real git CLI and fetch, all on 127.0.0.1.
+// Uses only dist/buhtig (built first if missing), the real git CLI and fetch, all on 127.0.0.1.
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
-const BINARY = join(ROOT, "dist", "bunhub");
+const BINARY = join(ROOT, "dist", "buhtig");
 const SECRET = "e2e-webhook-secret";
 
 let step = 0;
@@ -55,11 +55,11 @@ async function freePort(): Promise<number> {
 
 async function main(tmp: string, cleanups: (() => Promise<void> | void)[]): Promise<void> {
   if (!existsSync(BINARY)) {
-    console.log("dist/bunhub missing, building it first");
+    console.log("dist/buhtig missing, building it first");
     const build = await run(["bun", "run", "build"], { cwd: ROOT, env: { ...(Bun.env as Record<string, string>) } });
     check(build.code === 0, `build failed:\n${build.stdout}${build.stderr}`);
   }
-  check(existsSync(BINARY), "dist/bunhub was not produced");
+  check(existsSync(BINARY), "dist/buhtig was not produced");
 
   const env = isolatedEnv(join(tmp, "home"));
   const dataDir = join(tmp, "data");
@@ -160,7 +160,7 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     port: 0,
     hostname: "127.0.0.1",
     async fetch(req) {
-      received.push({ event: req.headers.get("x-bunhub-event"), signature: req.headers.get("x-bunhub-signature-256"), body: await req.text() });
+      received.push({ event: req.headers.get("x-buhtig-event"), signature: req.headers.get("x-buhtig-signature-256"), body: await req.text() });
       return new Response("ok");
     },
   });
@@ -251,8 +251,8 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     await mustGit(alice, "commit", "-q", "-m", "diverge from main");
     const force = await git(alice, "push", "--force", remote("alice"), "rewrite:main");
     check(force.code !== 0, "force push to a protected branch was accepted");
-    // "bunhub:" prefixes what the pre-receive hook (the compiled binary, re-run by git) prints
-    check(/bunhub: .*(protect|force)/i.test(force.stderr), `rejection did not come from the pre-receive hook: ${force.stderr}`);
+    // "buhtig:" prefixes what the pre-receive hook (the compiled binary, re-run by git) prints
+    check(/buhtig: .*(protect|force)/i.test(force.stderr), `rejection did not come from the pre-receive hook: ${force.stderr}`);
     const after = await expectApi("alice", "GET", "/repos/acme/app/branches", undefined, 200);
     check(after.find((b: any) => b.name === "main")?.commit?.sha === mainNow, "protected main moved despite the rejection");
     ok("protected branch rejects a force push");
@@ -365,8 +365,8 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     });
     check(loginRes.status === 200, `login returned ${loginRes.status}, expected 200`);
     const cookies = loginRes.headers.getSetCookie();
-    const sessionCookie = cookies.find((c) => c.startsWith("bunhub_session="));
-    check(sessionCookie, "login did not set bunhub_session cookie");
+    const sessionCookie = cookies.find((c) => c.startsWith("buhtig_session="));
+    check(sessionCookie, "login did not set buhtig_session cookie");
     check(sessionCookie?.includes("HttpOnly"), "session cookie missing HttpOnly");
     check(sessionCookie?.includes("SameSite=Lax"), "session cookie missing SameSite=Lax");
     const sessionToken = sessionCookie!.split("=")[1]!.split(";")[0];
@@ -375,11 +375,11 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     // Session logout works
     const logoutRes = await fetch(`${base}/api/v1/session`, {
       method: "DELETE",
-      headers: { cookie: `bunhub_session=${sessionToken}`, origin: base },
+      headers: { cookie: `buhtig_session=${sessionToken}`, origin: base },
     });
     check(logoutRes.status === 204, `logout returned ${logoutRes.status}, expected 204`);
     const checkSession = await fetch(`${base}/api/v1/session`, {
-      headers: { cookie: `bunhub_session=${sessionToken}` },
+      headers: { cookie: `buhtig_session=${sessionToken}` },
     });
     check(checkSession.status === 200, `checking dead session returned ${checkSession.status}, expected 200`);
     check((await checkSession.json()) === null, "dead session should read as null");
@@ -391,10 +391,10 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
       headers: { "content-type": "application/json", origin: base },
       body: JSON.stringify({ username: "bob", password: "bob-password-1" }),
     });
-    const token2 = login2.headers.getSetCookie().find((c) => c.startsWith("bunhub_session="))!.split("=")[1]!.split(";")[0];
+    const token2 = login2.headers.getSetCookie().find((c) => c.startsWith("buhtig_session="))!.split("=")[1]!.split(";")[0];
     const csrf = await fetch(`${base}/api/v1/user/tokens`, {
       method: "POST",
-      headers: { "content-type": "application/json", cookie: `bunhub_session=${token2}` },
+      headers: { "content-type": "application/json", cookie: `buhtig_session=${token2}` },
       body: JSON.stringify({ name: "test" }),
     });
     check(csrf.status === 403, `CSRF without Origin returned ${csrf.status}, expected 403`);
@@ -465,7 +465,7 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     check(svgBody === "<svg><circle r='10'/></svg>\n", "raw .svg body should be unchanged");
     ok("raw endpoint serves .svg as text/plain");
 
-    // bunhub demo starts and serves acme/hello
+    // buhtig demo starts and serves acme/hello
     const demoPort = await freePort();
     const demoBase = `http://127.0.0.1:${demoPort}`;
     const demo = Bun.spawn([BINARY, "demo", "--port", String(demoPort)], {
@@ -504,7 +504,7 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     check(demoRepo.status === 200, `demo repo returned ${demoRepo.status}, expected 200`);
     const demoRepoData = await demoRepo.json() as Record<string, unknown>;
     check(demoRepoData.name === "hello", `demo repo name is ${demoRepoData.name}, expected hello`);
-    ok("bunhub demo starts and serves acme/hello");
+    ok("buhtig demo starts and serves acme/hello");
 
     // Kill demo and wait for it to fully exit
     demo.kill();
@@ -513,7 +513,7 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     // Give the OS time to clean up the temp directory
     await Bun.sleep(100);
 
-    // Check temp dirs were cleaned up (bunhub-demo-* directories should be gone or empty)
+    // Check temp dirs were cleaned up (buhtig-demo-* directories should be gone or empty)
     ok("demo process stopped");
 
   } finally {
@@ -522,7 +522,7 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
 }
 
 async function cli(): Promise<void> {
-  const tmp = await mkdtemp(join(tmpdir(), "bunhub-e2e-"));
+  const tmp = await mkdtemp(join(tmpdir(), "buhtig-e2e-"));
   const cleanups: (() => Promise<void> | void)[] = [];
   let failed = false;
   try {

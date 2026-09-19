@@ -34,9 +34,9 @@ test("isSafeUrl rejects backslash and control-character tricks", () => {
 });
 
 test("isSafeUrl accepts absolute URLs on the given origin only", () => {
-  expect(isSafeUrl("https://bunhub.test/acme/hello", "https://bunhub.test")).toBe(true);
-  expect(isSafeUrl("https://bunhub.test.evil.com/x", "https://bunhub.test")).toBe(false);
-  expect(isSafeUrl("http://bunhub.test/x", "https://bunhub.test")).toBe(false);
+  expect(isSafeUrl("https://buhtig.test/acme/hello", "https://buhtig.test")).toBe(true);
+  expect(isSafeUrl("https://buhtig.test.evil.com/x", "https://buhtig.test")).toBe(false);
+  expect(isSafeUrl("http://buhtig.test/x", "https://buhtig.test")).toBe(false);
 });
 
 test("isSafePath only allows same-site absolute paths", () => {

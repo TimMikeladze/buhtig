@@ -1,8 +1,8 @@
-# bunhub
+# buhtig
 
 Self-hostable git hosting for teams, shipped as **one Bun binary**. It has GitHub's core: repos, orgs, teams, issues, pull requests, branch protection and webhooks. You reach it through a web UI (built into the binary), a JSON API at `/api/v1` and git smart HTTP.
 
-All you need on the server is the `bunhub` file and `git` (2.38 or newer) on `PATH`. Git is checked at startup.
+All you need on the server is the `buhtig` file and `git` (2.38 or newer) on `PATH`. Git is checked at startup.
 
 ## Quick start
 
@@ -10,21 +10,21 @@ Build the binary (needs [Bun](https://bun.sh) 1.4+):
 
 ```sh
 bun install
-bun run build          # -> dist/bunhub (bun build --compile --minify)
+bun run build          # -> dist/buhtig (bun build --compile --minify)
 ```
 
 Create the first admin and a token, then serve:
 
 ```sh
-$ ./dist/bunhub admin create-user alice --email alice@example.com --password 'correct-horse-battery' --admin --data ./bunhub-data
+$ ./dist/buhtig admin create-user alice --email alice@example.com --password 'correct-horse-battery' --admin --data ./buhtig-data
 created admin user alice (id 1)
 
-$ TOKEN=$(./dist/bunhub admin create-token alice --name laptop --expires 30d --data ./bunhub-data)
+$ TOKEN=$(./dist/buhtig admin create-token alice --name laptop --expires 30d --data ./buhtig-data)
 created token "laptop" for alice, expires 2026-10-19T06:25:27.615Z
 this is the only time the token is shown:
 
-$ ./dist/bunhub serve --data ./bunhub-data
-bunhub listening on http://127.0.0.1:7070 (data: /path/to/bunhub-data)
+$ ./dist/buhtig serve --data ./buhtig-data
+buhtig listening on http://127.0.0.1:7070 (data: /path/to/buhtig-data)
 ```
 
 `create-token` prints the token alone on stdout (the notes go to stderr), so `TOKEN=$(...)` captures just the token. Only its SHA-256 hash is stored, so it cannot be shown again.
@@ -59,7 +59,7 @@ A repo has to exist (created through the API) before you can push to it; pushing
 
 ## Web UI
 
-`bunhub serve` serves the UI from the same port as the API and git, so a browser at `http://127.0.0.1:7070` gets the app after `bun run build`. The UI is Vite, React 19, TanStack Router and Query, and shadcn/ui on Tailwind v4, with light and dark mode (system default plus a toggle). Its files are embedded in `dist/bunhub`; nothing sits next to the binary but `git`. Every screen talks to `/api/v1` only. The spec is `docs/ui-spec.md`.
+`buhtig serve` serves the UI from the same port as the API and git, so a browser at `http://127.0.0.1:7070` gets the app after `bun run build`. The UI is Vite, React 19, TanStack Router and Query, and shadcn/ui on Tailwind v4, with light and dark mode (system default plus a toggle). Its files are embedded in `dist/buhtig`; nothing sits next to the binary but `git`. Every screen talks to `/api/v1` only. The spec is `docs/ui-spec.md`.
 
 Screens:
 
@@ -77,16 +77,16 @@ Controls follow permission: write and admin actions are hidden from readers, and
 ### Demo mode
 
 ```sh
-bun run demo           # runs ./dist/bunhub demo (builds first if dist/bunhub is missing); honours $PORT
-./dist/bunhub demo --port 7070
+bun run demo           # runs ./dist/buhtig demo (builds first if dist/buhtig is missing); honours $PORT
+./dist/buhtig demo --port 7070
 ```
 
 ```
-bunhub demo on http://127.0.0.1:7070: seeded sample data in /tmp/bunhub-demo-XXXXXX, page loads are signed in as "demo".
+buhtig demo on http://127.0.0.1:7070: seeded sample data in /tmp/buhtig-demo-XXXXXX, page loads are signed in as "demo".
 This is a demo: the data is deleted when it stops. Ctrl-C to stop.
 ```
 
-`demo` seeds a temp data dir and serves it on `127.0.0.1` only: admin `demo`, users `ana` and `ben` (all with password `demo-password`), org `acme` with a team, the public repo `acme/hello` (history on `main`, branches `feature/greeting` and `fix/typo`, tag `v0.1.0`, an issue, PRs #2 and #3, protection on `main`, a webhook with a delivery) and the private repo `demo/notes`. Page loads without a session, other than `/login`, are signed in as `demo`. The data is deleted on exit. `bun run demo` reuses an existing `dist/bunhub`, so run `bun run build` after code changes.
+`demo` seeds a temp data dir and serves it on `127.0.0.1` only: admin `demo`, users `ana` and `ben` (all with password `demo-password`), org `acme` with a team, the public repo `acme/hello` (history on `main`, branches `feature/greeting` and `fix/typo`, tag `v0.1.0`, an issue, PRs #2 and #3, protection on `main`, a webhook with a delivery) and the private repo `demo/notes`. Page loads without a session, other than `/login`, are signed in as `demo`. The data is deleted on exit. `bun run demo` reuses an existing `dist/buhtig`, so run `bun run build` after code changes.
 
 ### Dev loop
 
@@ -94,7 +94,7 @@ This is a demo: the data is deleted when it stops. Ctrl-C to stop.
 
 ### Sessions and CSRF
 
-- `POST /api/v1/session` with `{username, password}` sets `bunhub_session`: 32 random bytes, stored only as a SHA-256 hash, `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` over https (or `X-Forwarded-Proto: https`), 30-day expiry. `DELETE /api/v1/session` ends it. `GET /api/v1/session` returns the user, or `200 null` when signed out (never a 401, so `/login` logs no console error).
+- `POST /api/v1/session` with `{username, password}` sets `buhtig_session`: 32 random bytes, stored only as a SHA-256 hash, `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` over https (or `X-Forwarded-Proto: https`), 30-day expiry. `DELETE /api/v1/session` ends it. `GET /api/v1/session` returns the user, or `200 null` when signed out (never a 401, so `/login` logs no console error).
 - The API accepts a Bearer token or the session cookie. Git endpoints never take the cookie.
 - CSRF: a cookie-authenticated `POST`, `PUT`, `PATCH` or `DELETE` must carry an `Origin` equal to the request's own origin (or `Sec-Fetch-Site: same-origin`), else `403 {"error":{"code":"csrf",...}}`. Bearer requests are unaffected. Behind a TLS-terminating proxy, pass the public host and `X-Forwarded-Proto` through, since the origin is compared with the URL the server sees.
 - Login throttle: 10 failures per username and IP in 15 minutes, then `429 {"error":{"code":"too_many_requests",...}}` with `Retry-After`. The counters are in memory. A failure never says whether the user exists.
@@ -111,11 +111,11 @@ Search, notifications, editing files in the browser, line comments on diffs, for
 ## CLI
 
 ```
-bunhub serve [--port 7070] [--host 0.0.0.0] [--data ./bunhub-data]
-bunhub admin create-user <username> --email <e> --password <p> [--admin] [--data <dir>]
-bunhub admin create-token <username> [--name ci] [--expires 30d] [--data <dir>]
-bunhub demo [--port 7070]      (seeded sample data on 127.0.0.1, signed in as "demo")
-bunhub hook pre-receive        (internal: run by git)
+buhtig serve [--port 7070] [--host 0.0.0.0] [--data ./buhtig-data]
+buhtig admin create-user <username> --email <e> --password <p> [--admin] [--data <dir>]
+buhtig admin create-token <username> [--name ci] [--expires 30d] [--data <dir>]
+buhtig demo [--port 7070]      (seeded sample data on 127.0.0.1, signed in as "demo")
+buhtig hook pre-receive        (internal: run by git)
 ```
 
 - `serve` starts the HTTP server. It stops cleanly on SIGINT/SIGTERM.
@@ -130,15 +130,15 @@ bunhub hook pre-receive        (internal: run by git)
 | --- | --- | --- |
 | Port | `--port`, else `$PORT` | `7070` |
 | Host | `--host` | `0.0.0.0` |
-| Data dir | `--data`, else `$BUNHUB_DATA` | `./bunhub-data` |
+| Data dir | `--data`, else `$BUHTIG_DATA` | `./buhtig-data` |
 
-If the port comes from the default and is busy, bunhub tries the next ports and logs the real URL. An explicit port (`--port` or `$PORT`) that is busy is an error.
+If the port comes from the default and is busy, buhtig tries the next ports and logs the real URL. An explicit port (`--port` or `$PORT`) that is busy is an error.
 
 Data dir layout:
 
 ```
-bunhub-data/
-  bunhub.db                       SQLite (WAL)
+buhtig-data/
+  buhtig.db                       SQLite (WAL)
   repos/<owner>/<name>.git        bare repos
 ```
 
@@ -146,7 +146,7 @@ Migrations are embedded in the binary and run at startup. The binary reads nothi
 
 ## API
 
-JSON under `/api/v1`. Authenticate with `Authorization: Bearer <token>` or, from a browser, the `bunhub_session` cookie (see Sessions and CSRF). Lists take `?page` and `?per_page` and return a `Link` header. Errors look like `{"error":{"code":"not_found","message":"..."}}`. "Read", "write" and "admin" below mean the caller's permission on the repo; an unreadable repo is a 404. Every route goes through one pure permission function (`src/perm.ts`).
+JSON under `/api/v1`. Authenticate with `Authorization: Bearer <token>` or, from a browser, the `buhtig_session` cookie (see Sessions and CSRF). Lists take `?page` and `?per_page` and return a `Link` header. Errors look like `{"error":{"code":"not_found","message":"..."}}`. "Read", "write" and "admin" below mean the caller's permission on the repo; an unreadable repo is a 404. Every route goes through one pure permission function (`src/perm.ts`).
 
 ### Users and tokens
 
@@ -154,7 +154,7 @@ JSON under `/api/v1`. Authenticate with `Authorization: Bearer <token>` or, from
 | --- | --- | --- |
 | GET | `/user` | The signed-in user |
 | GET | `/session` | The user behind the session cookie, or `200 null` when signed out (never 401) |
-| POST | `/session` | Sign in with `{username, password}`; sets the `bunhub_session` cookie. Throttled: `429` with `Retry-After` |
+| POST | `/session` | Sign in with `{username, password}`; sets the `buhtig_session` cookie. Throttled: `429` with `Retry-After` |
 | DELETE | `/session` | Sign out |
 | GET | `/users/:name` | Public profile (id, username, created_at) |
 | GET, POST | `/admin/users` | Admin only: list / create users |
@@ -247,7 +247,7 @@ Admin on the repo. `pattern` is a branch name or glob. Flags: `block_force_push`
 
 ### Webhooks
 
-Admin on the repo. Events: `push`, `issues`, `issue_comment`, `pull_request`, `pull_request_review`. Each delivery is a JSON body with headers `X-Bunhub-Event`, `X-Bunhub-Delivery` and `X-Bunhub-Signature-256: sha256=<hmac>` (HMAC-SHA256 of the raw body with the hook's secret). Failed deliveries are retried with backoff and every attempt is logged. Secrets are never returned by the API (only `has_secret`). Retries are in-memory timers: a restart marks pending deliveries `failed`, and you can redeliver them.
+Admin on the repo. Events: `push`, `issues`, `issue_comment`, `pull_request`, `pull_request_review`. Each delivery is a JSON body with headers `X-Buhtig-Event`, `X-Buhtig-Delivery` and `X-Buhtig-Signature-256: sha256=<hmac>` (HMAC-SHA256 of the raw body with the hook's secret). Failed deliveries are retried with backoff and every attempt is logged. Secrets are never returned by the API (only `has_secret`). Retries are in-memory timers: a restart marks pending deliveries `failed`, and you can redeliver them.
 
 | Method | Path |
 | --- | --- |
@@ -275,11 +275,11 @@ Not under `/api/v1`. HTTP basic auth (username + token). Protocol v2 is passed t
 ```sh
 bunx tsc --noEmit   # typecheck (also: bun run typecheck)
 bun test            # unit and integration tests
-bun run build       # web/dist, then dist/bunhub with the UI embedded
+bun run build       # web/dist, then dist/buhtig with the UI embedded
 bun run build:web   # web/dist only
 bun run dev         # server from source + Vite
 bun run demo        # the compiled binary in demo mode
-bun run e2e         # end-to-end run against dist/bunhub (builds it if missing)
+bun run e2e         # end-to-end run against dist/buhtig (builds it if missing)
 ```
 
 Tests run the real `git` CLI against an in-process server on port 0 with a fresh temp data dir, and never touch the network beyond `127.0.0.1`. `bun run e2e` starts the compiled binary on a free port, then drives it with git and fetch: admin and token, org, team, repo, push over HTTP, clone, PR, approve, merge, fetch shows `main` moved, a read-only member's push is rejected, a protected branch rejects a force push, and a local webhook receiver gets a correctly signed `push` event. It prints one line per step and exits non-zero on any failure.

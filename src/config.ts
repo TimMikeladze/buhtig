@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 
 export const DEFAULT_PORT = 7070;
 export const DEFAULT_HOST = "0.0.0.0";
-export const DEFAULT_DATA_DIR = "./bunhub-data";
+export const DEFAULT_DATA_DIR = "./buhtig-data";
 
 export interface Config {
   dataDir: string;
@@ -37,7 +37,7 @@ export function loadConfig(flags: ConfigFlags = {}, env: Record<string, string |
     portExplicit = true;
   }
   return {
-    dataDir: resolve(flags.data ?? env.BUNHUB_DATA ?? DEFAULT_DATA_DIR),
+    dataDir: resolve(flags.data ?? env.BUHTIG_DATA ?? DEFAULT_DATA_DIR),
     host: flags.host ?? DEFAULT_HOST,
     port,
     portExplicit,

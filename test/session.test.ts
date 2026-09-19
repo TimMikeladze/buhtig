@@ -44,7 +44,7 @@ describe("session auth", () => {
     const res = await srv.fetch("/api/v1/session", json({ username: "alice", password: "testpass1" }));
     expect(res.status).toBe(200);
     const setCookie = res.headers.get("set-cookie");
-    expect(setCookie?.includes("bunhub_session=")).toBe(true);
+    expect(setCookie?.includes("buhtig_session=")).toBe(true);
     expect(setCookie?.includes("HttpOnly")).toBe(true);
     expect(setCookie?.includes("SameSite=Lax")).toBe(true);
     expect(setCookie?.includes("Max-Age=2592000")).toBe(true);
@@ -54,7 +54,7 @@ describe("session auth", () => {
   });
 
   function getToken(cookies: string[]): string {
-    const sessionCookie = cookies.find((c) => c.startsWith("bunhub_session="));
+    const sessionCookie = cookies.find((c) => c.startsWith("buhtig_session="));
     const cookiePart = sessionCookie?.split(";")[0] ?? "";
     return cookiePart.split("=")[1] ?? "";
   }
@@ -66,7 +66,7 @@ describe("session auth", () => {
     const token = getToken(cookies);
 
     const user = await srv.fetch("/api/v1/session", {
-      headers: { cookie: `bunhub_session=${token}` },
+      headers: { cookie: `buhtig_session=${token}` },
     });
     expect(user.status).toBe(200);
     const userData = (await user.json()) as Record<string, unknown>;
@@ -94,12 +94,12 @@ describe("session auth", () => {
 
     const logout = await srv.fetch("/api/v1/session", {
       method: "DELETE",
-      headers: { cookie: `bunhub_session=${token}`, origin: srv.url },
+      headers: { cookie: `buhtig_session=${token}`, origin: srv.url },
     });
     expect(logout.status).toBe(204);
 
     const check = await srv.fetch("/api/v1/session", {
-      headers: { cookie: `bunhub_session=${token}` },
+      headers: { cookie: `buhtig_session=${token}` },
     });
     expect(check.status).toBe(200);
     const body = await check.json();
@@ -115,7 +115,7 @@ describe("session auth", () => {
       ...json({ name: "test", expires_at: null }, "POST"),
       headers: {
         "content-type": "application/json",
-        cookie: `bunhub_session=${token}`,
+        cookie: `buhtig_session=${token}`,
       },
     });
     expect(res.status).toBe(403);
@@ -132,7 +132,7 @@ describe("session auth", () => {
       ...json({ name: "test", expires_at: null }, "POST"),
       headers: {
         "content-type": "application/json",
-        cookie: `bunhub_session=${token}`,
+        cookie: `buhtig_session=${token}`,
         origin: srv.url,
       },
     });
@@ -148,7 +148,7 @@ describe("session auth", () => {
       ...json({ name: "test2", expires_at: null }, "POST"),
       headers: {
         "content-type": "application/json",
-        cookie: `bunhub_session=${token}`,
+        cookie: `buhtig_session=${token}`,
         origin: "https://evil.example.com",
       },
     });
@@ -202,7 +202,7 @@ describe("session auth", () => {
     const token = getToken(cookies);
 
     const noAdminRes = await srv.fetch("/api/v1/admin/users", {
-      headers: { cookie: `bunhub_session=${token}` },
+      headers: { cookie: `buhtig_session=${token}` },
     });
     expect(noAdminRes.status).toBe(403);
   });
@@ -240,7 +240,7 @@ describe("session auth", () => {
     srv.ctx.db.query("UPDATE sessions SET expires_at = ? WHERE token_hash IN (SELECT token_hash FROM sessions LIMIT 1)").run(expiresAtOneMinuteAgo);
 
     const res = await srv.fetch("/api/v1/session", {
-      headers: { cookie: `bunhub_session=${token}` },
+      headers: { cookie: `buhtig_session=${token}` },
     });
     expect(res.status).toBe(200);
     const body = await res.json();

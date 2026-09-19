@@ -1,4 +1,4 @@
-# bunhub — spec (v0.1)
+# buhtig — spec (v0.1)
 
 Self-hostable git hosting for teams, shipped as one Bun binary. GitHub's core
 (repos, orgs, teams, issues, pull requests, webhooks) over a JSON API and git
@@ -7,15 +7,15 @@ smart HTTP. The web UI is specified separately in `docs/ui-spec.md` (v0.2).
 ## Run it
 
 ```sh
-bunhub serve [--port 7070] [--host 0.0.0.0] [--data ./bunhub-data]
-bunhub admin create-user <username> --email <e> --password <p> [--admin]
-bunhub admin create-token <username> [--name ci] [--expires 30d]   # prints the token once
+buhtig serve [--port 7070] [--host 0.0.0.0] [--data ./buhtig-data]
+buhtig admin create-user <username> --email <e> --password <p> [--admin]
+buhtig admin create-token <username> [--name ci] [--expires 30d]   # prints the token once
 ```
 
 - Port: `--port`, else `$PORT`, else 7070. If the port came from the default
   and is busy, try the next ports and log the real URL. An explicit port
   that is busy is an error.
-- Data dir: `bunhub.db` (SQLite, WAL) and `repos/<owner>/<name>.git` (bare).
+- Data dir: `buhtig.db` (SQLite, WAL) and `repos/<owner>/<name>.git` (bare).
 - Needs `git` >= 2.38 on PATH (checked at startup with a clear error).
 
 ## Model
@@ -47,8 +47,8 @@ bunhub admin create-token <username> [--name ci] [--expires 30d]   # prints the 
   approvals before merge. Enforced on push by a `pre-receive` hook that
   calls back into the running server.
 - **Webhooks** (per repo): events `push`, `issues`, `issue_comment`,
-  `pull_request`, `pull_request_review`. JSON body, `X-Bunhub-Event`,
-  `X-Bunhub-Delivery`, `X-Bunhub-Signature-256: sha256=<hmac>`. Deliveries
+  `pull_request`, `pull_request_review`. JSON body, `X-Buhtig-Event`,
+  `X-Buhtig-Delivery`, `X-Buhtig-Signature-256: sha256=<hmac>`. Deliveries
   logged with status; retried with backoff; redeliver by id.
 
 ## API
@@ -73,7 +73,7 @@ repo that doesn't exist is a 404 (create it through the API first).
 
 ## Build
 
-- `bun build --compile` -> `dist/bunhub`. Migrations and everything else
+- `bun build --compile` -> `dist/buhtig`. Migrations and everything else
   embedded; the binary runs with nothing beside it but git.
 - Git is spawned with argument arrays (never a shell string) and an env that
   ignores the host's global/system git config.
@@ -82,7 +82,7 @@ repo that doesn't exist is a 404 (create it through the API first).
 
 - `bunx tsc --noEmit` and `bun test` pass. Tests run real git against a
   server on port 0 in a temp dir; no network beyond localhost.
-- `bun run build` produces `dist/bunhub`.
+- `bun run build` produces `dist/buhtig`.
 - `bun run e2e` drives the compiled binary: create admin and token, org,
   team, repo; push over HTTP; clone; open a PR; approve; merge; fetch and see
   main moved; a read-only member's push is rejected; a protected branch

@@ -56,7 +56,7 @@ function HooksPage() {
         ) : !list.data ? (
           <p className="px-2.5 py-2 text-[var(--mu)]">Loading…</p>
         ) : rows.length === 0 ? (
-          <p className="px-2.5 py-3 text-[var(--mu)]">No webhooks yet. bunhub sends a signed POST to the URL when a selected event happens.</p>
+          <p className="px-2.5 py-3 text-[var(--mu)]">No webhooks yet. buhtig sends a signed POST to the URL when a selected event happens.</p>
         ) : (
           rows.map((h) => (
             <AppLink key={h.id} href={`${base}/${h.id}`} className="flex min-h-[26px] items-center gap-2 border-b border-[var(--bd)] px-2.5 py-[3px] text-[var(--tx)] last:border-b-0 hover:bg-[var(--hd)]">

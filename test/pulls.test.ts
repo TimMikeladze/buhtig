@@ -196,7 +196,7 @@ describe("open, review and merge", () => {
     expect((await show("b.txt")).stdout).toBe("b\n");
     expect((await show("b2.txt")).stdout).toBe("b2\n");
     expect((await show("a.txt")).stdout).toBe("a\n");
-    expect((await runGit(["--git-dir", bare(), "log", "-1", "--format=%s%n%an", after])).stdout).toBe("Add b (#3)\nbunhub\n");
+    expect((await runGit(["--git-dir", bare(), "log", "-1", "--format=%s%n%an", after])).stdout).toBe("Add b (#3)\nbuhtig\n");
     expect(await j(await api("olivia", "GET", "/repos/acme/widgets/pulls/3"))).toMatchObject({ merged: true, merge_method: "squash", merge_commit_sha: after });
 
     await ok(["fetch", "--quiet", remote("olivia"), "main:refs/remotes/origin/main"]);

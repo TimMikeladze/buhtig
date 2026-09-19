@@ -87,7 +87,7 @@ describe("glob matching", () => {
 });
 
 describe("hook install", () => {
-  test("new repos get an executable pre-receive that runs bunhub hook pre-receive", async () => {
+  test("new repos get an executable pre-receive that runs buhtig hook pre-receive", async () => {
     const file = join(bare(), "hooks/pre-receive");
     expect((await stat(file)).mode & 0o111).not.toBe(0);
     const text = await readFile(file, "utf8");

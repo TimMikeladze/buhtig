@@ -14,7 +14,7 @@ export interface TestServer extends RunningServer {
   cleanup(): Promise<void>;
 }
 
-export async function makeTempDir(prefix = "bunhub-test-"): Promise<string> {
+export async function makeTempDir(prefix = "buhtig-test-"): Promise<string> {
   return mkdtemp(join(tmpdir(), prefix));
 }
 

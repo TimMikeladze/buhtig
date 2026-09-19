@@ -44,7 +44,7 @@ async function commit(dir: string, tree: Tree, message: string, date: string, pa
 
 const README = (extra: string) => `# hello
 
-A tiny greeting library, the demo repository for bunhub.
+A tiny greeting library, the demo repository for buhtig.
 ${extra}`;
 
 const USAGE = `
@@ -53,7 +53,7 @@ const USAGE = `
 \`\`\`ts
 import { greet } from "./src/utils";
 
-console.log(greet("bunhub"));
+console.log(greet("buhtig"));
 \`\`\`
 
 ## Features
@@ -67,13 +67,13 @@ console.log(greet("bunhub"));
 | \`bun run src/main.ts\` | Prints a greeting |
 `;
 
-const MAIN_V1 = `console.log("Hello, bunhub!");\n`;
-const MAIN_V2 = `import { greet } from "./utils";\n\nconsole.log(greet("bunhub"));\n`;
+const MAIN_V1 = `console.log("Hello, buhtig!");\n`;
+const MAIN_V2 = `import { greet } from "./utils";\n\nconsole.log(greet("buhtig"));\n`;
 const UTILS = `export function greet(name: string): string {\n  return \`Hello, \${name}!\`;\n}\n`;
 const VERSION = `export const version = "0.1.0";\n`;
 const PKG = `{\n  "name": "hello",\n  "version": "0.1.0",\n  "type": "module"\n}\n`;
 const GREETING = `import { greet } from "./utils";\n\nexport function greeting(name: string, excited = false): string {\n  const line = greet(name);\n  return excited ? line.toUpperCase() : line;\n}\n`;
-const MAIN_V3 = `import { greeting } from "./greeting";\n\nconsole.log(greeting("bunhub", true));\n`;
+const MAIN_V3 = `import { greeting } from "./greeting";\n\nconsole.log(greeting("buhtig", true));\n`;
 
 /** Builds acme/hello's history with plumbing: four commits on main, a tagged release, and two topic branches. */
 async function seedHistory(dir: string): Promise<void> {
@@ -101,7 +101,7 @@ async function seedHistory(dir: string): Promise<void> {
 }
 
 /**
- * Seeds `bunhub demo`: users demo (admin), ana and ben; org acme with a team; public acme/hello with history, branches,
+ * Seeds `buhtig demo`: users demo (admin), ana and ben; org acme with a team; public acme/hello with history, branches,
  * a tag, labels, an issue, two pull requests, branch protection and a webhook with one delivery; private demo/notes.
  * Goes through the services and git plumbing only; the webhook points at a name that can't resolve and its delivery is
  * recorded, not sent, so nothing leaves the machine.
@@ -159,7 +159,7 @@ export async function seedDemo(ctx: AppContext): Promise<DemoData> {
   await closePull(db, dataDir, hello, asDemo, closed.number);
 
   // Created last so none of the events above dispatch to it.
-  const hook = createWebhook(db, hello.id, { url: "http://hooks.demo.invalid/bunhub", secret: "demo-secret", events: ["push", "pull_request"] });
+  const hook = createWebhook(db, hello.id, { url: "http://hooks.demo.invalid/buhtig", secret: "demo-secret", events: ["push", "pull_request"] });
   const sample = JSON.stringify(buildPayload({ type: "pull_request", action: "opened", repo: hello, sender: ana, payload: { number: merge.number, pull_request: { number: merge.number, title: merge.title } } }));
   const delivery = db
     .query<{ id: number }, [number, string, string, string, string]>(
@@ -168,7 +168,7 @@ export async function seedDemo(ctx: AppContext): Promise<DemoData> {
     .get(hook.id, crypto.randomUUID(), "pull_request", "opened", sample) as { id: number };
   db.query("INSERT INTO webhook_attempts (delivery_id, attempt, request_headers, status_code, response_snippet, duration_ms) VALUES (?, 1, ?, 200, 'ok', 42)").run(
     delivery.id,
-    JSON.stringify({ "content-type": "application/json", "user-agent": "bunhub-webhook", "x-bunhub-event": "pull_request" }),
+    JSON.stringify({ "content-type": "application/json", "user-agent": "buhtig-webhook", "x-buhtig-event": "pull_request" }),
   );
 
   return { demo, acme, hello };

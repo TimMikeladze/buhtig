@@ -8,7 +8,7 @@ import { createToken, parseDuration } from "./services/tokens.ts";
 import { createUser, getUserByUsername } from "./services/users.ts";
 
 export interface Output {
-  /** Machine-readable result (the token itself goes here so `TOKEN=$(bunhub admin create-token ...)` works). */
+  /** Machine-readable result (the token itself goes here so `TOKEN=$(buhtig admin create-token ...)` works). */
   out(line: string): void;
   /** Human notes. */
   err(line: string): void;
@@ -18,7 +18,7 @@ const consoleOutput: Output = { out: (l) => console.log(l), err: (l) => console.
 
 const COMMON = { data: { type: "string" } } as const;
 
-/** `bunhub admin <create-user|create-token> ...`: works directly on the data dir, no running server needed. */
+/** `buhtig admin <create-user|create-token> ...`: works directly on the data dir, no running server needed. */
 export async function runAdmin(argv: string[], output: Output = consoleOutput): Promise<void> {
   const [sub, ...rest] = argv;
   switch (sub) {
@@ -27,14 +27,14 @@ export async function runAdmin(argv: string[], output: Output = consoleOutput): 
     case "create-token":
       return createTokenCommand(rest, output);
     default:
-      throw new Error(`usage: bunhub admin <create-user|create-token> ...${sub ? ` (unknown subcommand: ${sub})` : ""}`);
+      throw new Error(`usage: buhtig admin <create-user|create-token> ...${sub ? ` (unknown subcommand: ${sub})` : ""}`);
   }
 }
 
 function openData(dataFlag: string | undefined) {
   const config = loadConfig({ data: dataFlag });
   mkdirSync(join(config.dataDir, "repos"), { recursive: true });
-  return openDb(join(config.dataDir, "bunhub.db"));
+  return openDb(join(config.dataDir, "buhtig.db"));
 }
 
 async function createUserCommand(argv: string[], output: Output): Promise<void> {
@@ -45,7 +45,7 @@ async function createUserCommand(argv: string[], output: Output): Promise<void> 
   });
   const [username] = positionals;
   if (!username || positionals.length > 1 || !values.email || !values.password) {
-    throw new Error("usage: bunhub admin create-user <username> --email <e> --password <p> [--admin] [--data <dir>]");
+    throw new Error("usage: buhtig admin create-user <username> --email <e> --password <p> [--admin] [--data <dir>]");
   }
   const db = openData(values.data);
   try {
@@ -64,7 +64,7 @@ async function createTokenCommand(argv: string[], output: Output): Promise<void>
   });
   const [username] = positionals;
   if (!username || positionals.length > 1) {
-    throw new Error("usage: bunhub admin create-token <username> [--name ci] [--expires 30d] [--data <dir>]");
+    throw new Error("usage: buhtig admin create-token <username> [--name ci] [--expires 30d] [--data <dir>]");
   }
   const db = openData(values.data);
   try {

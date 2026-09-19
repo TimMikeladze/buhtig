@@ -214,7 +214,7 @@ export function getDelivery(db: Database, hookId: number, id: number): DeliveryD
 
 // ---- payloads and signing ----
 
-/** `sha256=<hex>` HMAC-SHA256 of the raw body, as sent in X-Bunhub-Signature-256. */
+/** `sha256=<hex>` HMAC-SHA256 of the raw body, as sent in X-Buhtig-Signature-256. */
 export function signBody(secret: string, body: string): string {
   return "sha256=" + new Bun.CryptoHasher("sha256", secret).update(body).digest("hex");
 }
@@ -334,11 +334,11 @@ export class WebhookDispatcher {
 
     const headers: Record<string, string> = {
       "content-type": "application/json",
-      "user-agent": "bunhub-webhook",
-      "x-bunhub-event": delivery.event,
-      "x-bunhub-delivery": delivery.guid,
+      "user-agent": "buhtig-webhook",
+      "x-buhtig-event": delivery.event,
+      "x-buhtig-delivery": delivery.guid,
     };
-    if (hook.secret) headers["x-bunhub-signature-256"] = signBody(hook.secret, delivery.payload);
+    if (hook.secret) headers["x-buhtig-signature-256"] = signBody(hook.secret, delivery.payload);
 
     const started = performance.now();
     let statusCode: number | null = null;

@@ -14,11 +14,11 @@ function freePort(): Promise<number> {
 
 const port = await freePort();
 const api = `http://127.0.0.1:${port}`;
-const env = { ...process.env, BUNHUB_API: api };
+const env = { ...process.env, BUHTIG_API: api };
 
 const server = Bun.spawn(["bun", "src/cli.ts", "serve", "--port", String(port), "--host", "127.0.0.1"], { env, stdio: ["inherit", "inherit", "inherit"] });
 const vite = Bun.spawn(["bunx", "--bun", "vite", "--config", "web/vite.config.ts"], { env, stdio: ["inherit", "inherit", "inherit"] });
-console.log(`bunhub dev: API on ${api}, UI via Vite (see its URL below)`);
+console.log(`buhtig dev: API on ${api}, UI via Vite (see its URL below)`);
 
 const stop = () => {
   server.kill();

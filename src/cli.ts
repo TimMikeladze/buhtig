@@ -8,14 +8,14 @@ import { runPreReceive } from "./hook.ts";
 import { startServer, type RunningServer } from "./server.ts";
 import { seedDemo } from "./services/demo.ts";
 
-const USAGE = `bunhub — self-hostable git hosting in one binary
+const USAGE = `buhtig — self-hostable git hosting in one binary
 
 Usage:
-  bunhub serve [--port 7070] [--host 0.0.0.0] [--data ./bunhub-data]
-  bunhub admin create-user <username> --email <e> --password <p> [--admin] [--data <dir>]
-  bunhub admin create-token <username> [--name ci] [--expires 30d] [--data <dir>]
-  bunhub demo [--port 7070]                      (seeded sample data on 127.0.0.1, signed in as "demo")
-  bunhub hook pre-receive        (internal: run by git)
+  buhtig serve [--port 7070] [--host 0.0.0.0] [--data ./buhtig-data]
+  buhtig admin create-user <username> --email <e> --password <p> [--admin] [--data <dir>]
+  buhtig admin create-token <username> [--name ci] [--expires 30d] [--data <dir>]
+  buhtig demo [--port 7070]                      (seeded sample data on 127.0.0.1, signed in as "demo")
+  buhtig hook pre-receive        (internal: run by git)
 `;
 
 async function serve(argv: string[]): Promise<void> {
@@ -25,7 +25,7 @@ async function serve(argv: string[]): Promise<void> {
   });
   const config = loadConfig(values);
   const server = await startServer(config);
-  console.log(`bunhub listening on ${server.url} (data: ${config.dataDir})`);
+  console.log(`buhtig listening on ${server.url} (data: ${config.dataDir})`);
   const shutdown = async () => {
     await server.stop();
     process.exit(0);
@@ -43,7 +43,7 @@ async function hook(argv: string[]): Promise<void> {
 async function demo(argv: string[]): Promise<void> {
   const { values } = parseArgs({ args: argv, options: { port: { type: "string" } } });
   const config = loadConfig({ port: values.port }, process.env);
-  const dataDir = mkdtempSync(join(tmpdir(), "bunhub-demo-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "buhtig-demo-"));
   const cleanup = () => rmSync(dataDir, { recursive: true, force: true });
   process.on("exit", cleanup);
 
@@ -68,7 +68,7 @@ async function demo(argv: string[]): Promise<void> {
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
-  console.log(`bunhub demo on ${running.url}: seeded sample data in ${dataDir}, page loads are signed in as "demo".`);
+  console.log(`buhtig demo on ${running.url}: seeded sample data in ${dataDir}, page loads are signed in as "demo".`);
   console.log("This is a demo: the data is deleted when it stops. Ctrl-C to stop.");
 }
 
@@ -96,6 +96,6 @@ async function main(argv: string[]): Promise<void> {
 }
 
 main(Bun.argv.slice(2)).catch((err) => {
-  console.error(`bunhub: ${err instanceof Error ? err.message : err}`);
+  console.error(`buhtig: ${err instanceof Error ? err.message : err}`);
   process.exit(1);
 });

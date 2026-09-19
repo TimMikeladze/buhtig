@@ -1,6 +1,6 @@
-# bunhub — web UI spec (v0.2)
+# buhtig — web UI spec (v0.2)
 
-A web UI for bunhub, shipped inside the same binary. `dist/bunhub serve`
+A web UI for buhtig, shipped inside the same binary. `dist/buhtig serve`
 serves the API, git smart HTTP and the UI from one port; nothing sits beside
 the binary but git. Everything in `docs/spec.md` still holds; this adds to it.
 
@@ -39,7 +39,7 @@ the binary but git. Everything in `docs/spec.md` still holds; this adds to it.
 ## Browser auth (server additions)
 
 - **Sessions.** `POST /api/v1/session` `{username, password}` sets
-  `bunhub_session`: 32 random bytes, stored only as a SHA-256 hash in a
+  `buhtig_session`: 32 random bytes, stored only as a SHA-256 hash in a
   `sessions` table (migration), `HttpOnly`, `SameSite=Lax`, `Path=/`,
   `Secure` when the request came over https (or `X-Forwarded-Proto: https`),
   30-day expiry. `DELETE /api/v1/session` deletes it. `GET /api/v1/session`
@@ -108,9 +108,9 @@ origin as a signed-in session.
   and the server still decides. A 404 from the API is a 404 page, never a
   crash.
 
-## Demo mode: `bunhub demo`
+## Demo mode: `buhtig demo`
 
-`bunhub demo [--port]` (and `bun run demo`, which runs the compiled binary)
+`buhtig demo [--port]` (and `bun run demo`, which runs the compiled binary)
 seeds a fresh temp data dir and serves it on **127.0.0.1 only**:
 
 - Admin `demo`, users `ana` and `ben`, org `acme` with a team.

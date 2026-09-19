@@ -5,13 +5,13 @@ interface Reply {
   rejections: { ref: string; message: string }[];
 }
 
-/** `bunhub hook pre-receive`, run by git: sends the ref updates from stdin to the server, which decides. Exit 1 rejects the push. */
+/** `buhtig hook pre-receive`, run by git: sends the ref updates from stdin to the server, which decides. Exit 1 rejects the push. */
 export async function runPreReceive(): Promise<void> {
-  const url = Bun.env.BUNHUB_URL;
-  const secret = Bun.env.BUNHUB_INTERNAL_SECRET;
-  const repoId = Number(Bun.env.BUNHUB_REPO_ID);
+  const url = Bun.env.BUHTIG_URL;
+  const secret = Bun.env.BUHTIG_INTERNAL_SECRET;
+  const repoId = Number(Bun.env.BUHTIG_REPO_ID);
   if (!url || !secret || !repoId) {
-    console.error("bunhub: this repository only accepts pushes through the bunhub server");
+    console.error("buhtig: this repository only accepts pushes through the buhtig server");
     process.exit(1);
   }
   const updates = (await Bun.stdin.text())
@@ -25,10 +25,10 @@ export async function runPreReceive(): Promise<void> {
   try {
     const res = await fetch(`${url}/internal/pre-receive`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-bunhub-internal-secret": secret },
+      headers: { "content-type": "application/json", "x-buhtig-internal-secret": secret },
       body: JSON.stringify({
         repo_id: repoId,
-        pusher: Bun.env.BUNHUB_PUSHER || null,
+        pusher: Bun.env.BUHTIG_PUSHER || null,
         updates,
         // During pre-receive the pushed objects are quarantined; the server needs to see them to judge history.
         object_dir: Bun.env.GIT_OBJECT_DIRECTORY ?? null,
@@ -38,10 +38,10 @@ export async function runPreReceive(): Promise<void> {
     if (!res.ok) throw new Error(`server answered ${res.status}`);
     reply = (await res.json()) as Reply;
   } catch (err) {
-    console.error(`bunhub: could not check branch protection (${err instanceof Error ? err.message : err}); push rejected`);
+    console.error(`buhtig: could not check branch protection (${err instanceof Error ? err.message : err}); push rejected`);
     process.exit(1);
   }
   if (reply.allowed) return;
-  for (const r of reply.rejections) console.error(`bunhub: ${r.ref}: ${r.message}`);
+  for (const r of reply.rejections) console.error(`buhtig: ${r.ref}: ${r.message}`);
   process.exit(1);
 }

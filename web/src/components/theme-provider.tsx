@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 export type Theme = "light" | "dark" | "system";
 
-const STORAGE_KEY = "bunhub-theme";
+const STORAGE_KEY = "buhtig-theme";
 
 interface ThemeState {
   theme: Theme;

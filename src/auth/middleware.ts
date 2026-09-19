@@ -72,7 +72,7 @@ export function authenticate(opts: AuthOptions = {}): MiddlewareHandler<AppEnv> 
     }
 
     const cookieHeader = c.req.header("cookie");
-    const sessionToken = getCookieValue(cookieHeader, "bunhub_session");
+    const sessionToken = getCookieValue(cookieHeader, "buhtig_session");
     if (sessionToken) {
       const user = await getSessionUser(c.get("ctx").db, sessionToken);
       if (!user) throw unauthorized("Invalid or expired session", opts.challenge);
