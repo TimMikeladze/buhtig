@@ -11,7 +11,14 @@ type AppLinkProps = Omit<ComponentProps<typeof Link>, "to" | "params" | "search"
  * `/:owner/:repo`. The typed `Link` can only name routes registered in the route tree.
  */
 export function AppLink({ href, ...props }: AppLinkProps) {
-  return <Link {...props} to={href as "/"} />;
+  const hashAt = href.indexOf("#");
+  const hash = hashAt === -1 ? undefined : href.slice(hashAt + 1);
+  const rest = hashAt === -1 ? href : href.slice(0, hashAt);
+  const queryAt = rest.indexOf("?");
+  const to = queryAt === -1 ? rest : rest.slice(0, queryAt);
+  const search = queryAt === -1 ? undefined : Object.fromEntries(new URLSearchParams(rest.slice(queryAt + 1)));
+  const extra = { ...(search && { search: search as never }), ...(hash && { hash }) };
+  return <Link {...props} {...extra} to={to as "/"} />;
 }
 
 const seg = encodeURIComponent;
