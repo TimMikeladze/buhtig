@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { isValidOwner } from "../git/exec.ts";
 import { ServiceError } from "./errors.ts";
+import { isReservedName } from "../api/session.ts";
 
 export const MIN_PASSWORD_LENGTH = 8;
 
@@ -35,6 +36,9 @@ export interface NewUser {
 export async function createUser(db: Database, input: NewUser): Promise<User> {
   if (!isValidOwner(input.username)) {
     throw new ServiceError("invalid", "username must be 1-39 characters: letters, digits, '-' and '_', starting with a letter or digit");
+  }
+  if (isReservedName(input.username)) {
+    throw new ServiceError("conflict", `username ${input.username} is reserved`);
   }
   if (!/^[^\s@]+@[^\s@]+$/.test(input.email)) throw new ServiceError("invalid", "email is not valid");
   if (input.password.length < MIN_PASSWORD_LENGTH) {

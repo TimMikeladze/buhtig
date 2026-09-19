@@ -236,6 +236,18 @@ CREATE TABLE webhook_attempts (
 CREATE INDEX webhook_attempts_delivery_id ON webhook_attempts(delivery_id, id);
 `;
 
+const M012_SESSIONS = `
+CREATE TABLE sessions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX sessions_user_id ON sessions(user_id);
+CREATE INDEX sessions_expires_at ON sessions(expires_at);
+`;
+
 export const migrations: Migration[] = [
   { id: 1, name: "settings", sql: M001_SETTINGS },
   { id: 2, name: "users", sql: M002_USERS },
@@ -248,4 +260,5 @@ export const migrations: Migration[] = [
   { id: 9, name: "pulls", sql: M009_PULLS },
   { id: 10, name: "branch_protections", sql: M010_BRANCH_PROTECTIONS },
   { id: 11, name: "webhooks", sql: M011_WEBHOOKS },
+  { id: 12, name: "sessions", sql: M012_SESSIONS },
 ];

@@ -21,8 +21,8 @@ const j = async (r: Response): Promise<any> => r.json();
 
 beforeAll(async () => {
   srv = await startTestServer();
-  for (const name of ["olivia", "tara", "sam", "outsider", "admin"]) {
-    const user = await createUser(srv.ctx.db, { username: name, email: `${name}@example.com`, password: "password-" + name, isAdmin: name === "admin" });
+  for (const name of ["olivia", "tara", "sam", "outsider", "root"]) {
+    const user = await createUser(srv.ctx.db, { username: name, email: `${name}@example.com`, password: "password-" + name, isAdmin: name === "root" });
     tokens[name] = createToken(srv.ctx.db, user.id, { name: "t" }).token;
   }
 });
@@ -191,7 +191,7 @@ describe("repos: create, update, delete", () => {
   });
 
   test("site admin status does not bypass repo permissions", async () => {
-    expect((await api("admin", "GET", "/repos/acme/widgets")).status).toBe(404);
+    expect((await api("root", "GET", "/repos/acme/widgets")).status).toBe(404);
   });
 });
 

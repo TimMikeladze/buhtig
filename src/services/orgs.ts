@@ -5,6 +5,7 @@ import { isValidOwner, repoPath } from "../git/exec.ts";
 import type { OrgRole } from "../perm.ts";
 import { ServiceError } from "./errors.ts";
 import { getUserByUsername, type User } from "./users.ts";
+import { isReservedName } from "../api/session.ts";
 
 export interface Org {
   id: number;
@@ -61,6 +62,9 @@ export function listOrgsForUser(db: Database, userId: number): Org[] {
 export function createOrg(db: Database, creator: User, input: { name: string; description?: string }): Org {
   if (!isValidOwner(input.name)) {
     throw new ServiceError("invalid", "org name must be 1-39 characters: letters, digits, '-' and '_', starting with a letter or digit");
+  }
+  if (isReservedName(input.name)) {
+    throw new ServiceError("conflict", `the name ${input.name} is reserved`);
   }
   if (resolveOwner(db, input.name)) throw new ServiceError("conflict", `the name ${input.name} is taken`);
   return db.transaction(() => {
