@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Hono } from "hono";
+import { browseRouter } from "./api/browse.ts";
 import { handleError } from "./api/errors.ts";
 import { gitRouter } from "./api/git.ts";
 import { issuesRouter } from "./api/issues.ts";
@@ -44,6 +45,7 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   api.route("/", orgsRouter);
   api.route("/", teamsRouter);
   api.route("/", reposRouter);
+  api.route("/", browseRouter);
   api.route("/", issuesRouter);
   app.route("/api/v1", api);
 
