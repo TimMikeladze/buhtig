@@ -1,11 +1,13 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { LogOut, Plus, Settings } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { LogOut, Plus, Search, Settings } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { User } from "@/lib/types";
 import { api } from "@/lib/api";
 import { SESSION_KEY } from "@/lib/session";
 import { Avatar } from "./avatar";
+import { AppLink, ownerPath } from "./app-link";
+import { cn } from "@/lib/utils";
 import { ThemeToggle } from "./theme-toggle";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -21,6 +23,7 @@ export function AppShell({ user, children }: AppShellProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const newMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const userMenuTriggerRef = useRef<HTMLButtonElement>(null);
 
   const logoutMutation = useMutation({
@@ -39,21 +42,39 @@ export function AppShell({ user, children }: AppShellProps) {
 
   return (
     <div className="flex h-dvh flex-col bg-[var(--bg)]">
-      <header className="h-8 border-b border-[var(--bd)] bg-[var(--hd)] flex items-center px-3.5 gap-3.5 flex-shrink-0">
-        <Link to="/" className="font-semibold text-[var(--tx)] text-sm hover:text-[var(--ac)]">
+      <header className="flex h-8 flex-shrink-0 items-center gap-3.5 border-b border-[var(--bd)] bg-[var(--hd)] px-2.5 md:px-3.5">
+        <Link to="/" className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--tx)]">
+          <BrandIcon />
           bunhub
         </Link>
+        <nav aria-label="Main" className="hidden items-center gap-3.5 md:flex">
+          <Link to="/" activeOptions={{ exact: true }} className="text-[var(--mu)] hover:text-[var(--tx)] [&.active]:font-semibold [&.active]:text-[var(--tx)]">
+            Dashboard
+          </Link>
+          <AppLink href={ownerPath(user.username)} className="text-[var(--mu)] hover:text-[var(--tx)]">
+            Repositories
+          </AppLink>
+        </nav>
+        <JumpBox className="hidden md:flex" />
 
-        <div className="flex-1" />
-
+        <div className="ml-auto flex items-center gap-3.5 text-[var(--mu)]">
+          <button
+            type="button"
+            className="inline-flex items-center hover:text-[var(--tx)] md:hidden"
+            aria-label="Jump to repo or user"
+            onClick={() => setSearchOpen((v) => !v)}
+          >
+            <Search size={14} strokeWidth={1.5} />
+          </button>
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
             <button
               ref={newMenuTriggerRef}
-              className="inline-flex items-center gap-1 px-2 py-1 text-xs text-[var(--tx)] hover:bg-[var(--bd)] rounded transition-colors"
+              className="inline-flex items-center gap-1 text-[var(--mu)] hover:text-[var(--tx)]"
               title="New repo or org"
             >
-              <Plus size={13} />
+              <Plus size={13} strokeWidth={1.5} />
+              <span className="hidden md:inline">New</span>
             </button>
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="start" className="bg-[var(--pn)] border border-[var(--bd)] rounded shadow-lg">
@@ -83,11 +104,11 @@ export function AppShell({ user, children }: AppShellProps) {
           <DropdownMenu.Trigger asChild>
             <button
               ref={userMenuTriggerRef}
-              className="inline-flex items-center gap-1 px-2 py-1 text-xs text-[var(--mu)] hover:text-[var(--tx)] hover:bg-[var(--bd)] rounded transition-colors"
+              className="inline-flex items-center gap-[5px] text-[var(--tx)] hover:text-[var(--ac)]"
               title="User menu"
             >
-              <Avatar username={user.username} className="w-4 h-4" />
-              <span>{user.username}</span>
+              <Avatar username={user.username} className="size-[14px] text-[9px]" />
+              <span className="hidden md:inline">{user.username}</span>
             </button>
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" className="bg-[var(--pn)] border border-[var(--bd)] rounded shadow-lg">
@@ -127,9 +148,71 @@ export function AppShell({ user, children }: AppShellProps) {
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Root>
+        </div>
       </header>
+      {searchOpen && (
+        <div className="border-b border-[var(--bd)] bg-[var(--hd)] px-2.5 py-1.5 md:hidden">
+          <JumpBox autoFocus className="flex max-w-none" />
+        </div>
+      )}
 
       <main className="flex-1 overflow-auto">{children}</main>
     </div>
+  );
+}
+
+/** The bun mark from the design mockups. */
+function BrandIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0">
+      <ellipse cx="8" cy="9.5" rx="6.5" ry="5" fill="var(--ac)" />
+      <circle cx="5.8" cy="9.5" r=".9" fill="var(--bg)" />
+      <circle cx="10.2" cy="9.5" r=".9" fill="var(--bg)" />
+    </svg>
+  );
+}
+
+/** Jump box: `owner/repo` opens a repo, a bare name opens a user or org. `/` focuses it. */
+function JumpBox({ className, autoFocus }: { className?: string; autoFocus?: boolean }) {
+  const navigate = useNavigate();
+  const ref = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState("");
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      if (!ref.current || ref.current.offsetParent === null) return;
+      e.preventDefault();
+      ref.current.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const go = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parts = value.trim().replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+    if (parts.length === 0) return;
+    const to = "/" + parts.slice(0, 2).map(encodeURIComponent).join("/");
+    setValue("");
+    ref.current?.blur();
+    void navigate({ to: to as "/" });
+  };
+
+  return (
+    <form onSubmit={go} role="search" className={cn("min-w-0 max-w-[340px] flex-1 items-center gap-2 rounded-[3px] border border-[var(--bd)] bg-[var(--bg)] px-2 py-px", className)}>
+      <input
+        ref={ref}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        autoFocus={autoFocus}
+        aria-label="Jump to repo or user"
+        placeholder="Jump to repo, user…"
+        className="min-w-0 flex-1 bg-transparent text-[var(--tx)] outline-none placeholder:text-[var(--mu)]"
+      />
+      <kbd className="rounded-[2px] border border-[var(--bd)] bg-[var(--hd)] px-1 text-[10px] text-[var(--mu)]">/</kbd>
+    </form>
   );
 }

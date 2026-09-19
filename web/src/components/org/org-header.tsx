@@ -51,7 +51,7 @@ export function Header({ title, kind, description, avatar, children }: { title: 
   return (
     <div className="border-b border-[var(--bd)] bg-[var(--pn)] px-2.5 pt-2 md:px-3.5 md:pt-2.5">
       <div className="flex items-center gap-2 text-sm md:text-[15px]">
-        <Avatar username={avatar} className="size-[18px] shrink-0 text-[10px]" />
+        <Avatar username={avatar} className="size-[14px] shrink-0 text-[9px]" />
         <h1 className="min-w-0 truncate text-sm font-semibold text-[var(--tx)] md:text-[15px]">{title}</h1>
         <Pill className="shrink-0">{kind}</Pill>
         {description && <span className="hidden min-w-0 truncate text-[11px] text-[var(--mu)] md:inline">{description}</span>}
