@@ -8,3 +8,7 @@ dist-web/
 .ship/worktrees/
 
 .ship/live/
+
+bunhub-data/
+bunhub-test-*/
+*.tmp-bunhub/

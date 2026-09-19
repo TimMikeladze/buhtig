@@ -1,0 +1,105 @@
+import type { Database } from "bun:sqlite";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { Hono } from "hono";
+import { openDb } from "./db/index.ts";
+import { checkGit } from "./git/exec.ts";
+
+/** Shared, HTTP-free state handed to routers and services. */
+export interface AppContext {
+  db: Database;
+  dataDir: string;
+  /** Per-process secret the pre-receive hook presents when it calls back into the server. */
+  internalSecret: string;
+  /** Base URL of the running server; set once it is listening. */
+  url: string;
+}
+
+export type AppEnv = { Variables: { ctx: AppContext } };
+
+export function createApp(ctx: AppContext): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+  app.use("*", async (c, next) => {
+    c.set("ctx", ctx);
+    await next();
+  });
+
+  const health = (c: { json: (v: unknown) => Response }) => c.json({ status: "ok" });
+  app.get("/healthz", health);
+  app.get("/api/v1/healthz", health);
+
+  app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found" } }, 404));
+  app.onError((err, c) => {
+    console.error(err);
+    return c.json({ error: { code: "internal", message: "Internal server error" } }, 500);
+  });
+  return app;
+}
+
+export interface StartOptions {
+  /** 0 picks any free port (tests). */
+  port: number;
+  dataDir: string;
+  host?: string;
+  /** When false and the port is busy, try the next ports. Default true. */
+  portExplicit?: boolean;
+}
+
+export interface RunningServer {
+  url: string;
+  port: number;
+  ctx: AppContext;
+  stop(): Promise<void>;
+}
+
+const MAX_PORT_TRIES = 20;
+
+function listen(app: Hono<AppEnv>, host: string, port: number, explicit: boolean): Bun.Server<undefined> {
+  const tries = explicit || port === 0 ? 1 : MAX_PORT_TRIES;
+  let lastErr: unknown;
+  for (let i = 0; i < tries && port + i <= 65535; i++) {
+    try {
+      return Bun.serve({ hostname: host, port: port + i, idleTimeout: 120, fetch: app.fetch });
+    } catch (err) {
+      lastErr = err;
+      if ((err as { code?: string }).code !== "EADDRINUSE") throw err;
+    }
+  }
+  if ((lastErr as { code?: string })?.code === "EADDRINUSE") {
+    throw new Error(explicit ? `port ${port} is already in use` : `no free port in ${port}-${port + tries - 1}`);
+  }
+  throw lastErr;
+}
+
+/** Opens the data dir and database, checks git, and starts listening. */
+export async function startServer(opts: StartOptions): Promise<RunningServer> {
+  await checkGit();
+  mkdirSync(join(opts.dataDir, "repos"), { recursive: true });
+  const db = openDb(join(opts.dataDir, "bunhub.db"));
+  const ctx: AppContext = {
+    db,
+    dataDir: opts.dataDir,
+    internalSecret: crypto.randomUUID() + crypto.randomUUID(),
+    url: "",
+  };
+  const host = opts.host ?? "127.0.0.1";
+  let server: Bun.Server<undefined>;
+  try {
+    server = listen(createApp(ctx), host, opts.port, opts.portExplicit ?? true);
+  } catch (err) {
+    db.close();
+    throw err;
+  }
+  const port = server.port as number;
+  const urlHost = host === "0.0.0.0" || host === "::" ? "localhost" : host;
+  ctx.url = `http://${urlHost}:${port}`;
+  return {
+    url: ctx.url,
+    port,
+    ctx,
+    async stop() {
+      await server.stop(true);
+      db.close();
+    },
+  };
+}
