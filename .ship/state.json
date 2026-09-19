@@ -55,9 +55,15 @@
     "(from T11's review) `RuleForm` in `settings.branches.tsx` uses fixed ids (`prot-pattern`, `prot-force`, and so on). You can open the create form and an edit form at once, which gives duplicate DOM ids and mismatched label targets. Make the ids unique per form, for example with `useId`.",
     "(from T11's review) The diff includes changes outside this task: a restyle of `settings/tokens.tsx`, a new JumpBox, Search and Dashboard nav in `app-shell.tsx`, a smaller avatar in `org-header.tsx`, and a `theme-toggle.tsx` rewrite. The change is far larger than repo settings needs, and unrelated shell and token-page changes are hard to review and revert. Consider splitting them into a separate commit.",
     "(from T11's review) In `Danger`, `onSuccess` calls `removeQueries` on the repo key while `RepoLayout` is still mounted and observing it. The layout may refetch and briefly render Not Found before navigation to `/` completes. Navigate first, or cancel the queries before removing them.",
-    "(from T11's review) Delivery rows for `redeliver` all share one `isPending`, so every Redeliver button is disabled while one request is in flight. This is harmless but slightly confusing."
+    "(from T11's review) Delivery rows for `redeliver` all share one `isPending`, so every Redeliver button is disabled while one request is in flight. This is harmless but slightly confusing.",
+    "(from T10's review) I found no blockers. I read the diff and the server merge code, and `bun test src/lib` passes with 74 tests. `bunx tsc --noEmit` printed nothing, so it looks clean. I did not run `bun run demo`, so the seeded approve and squash-merge flow and the 390px layout are unverified.",
+    "(from T10's review) Minor wrong information in `web/src/lib/pulls.ts` (`defaultMergeTitle`) and `merge-box.tsx`. For the merge-commit method, the commit-title input shows `Merge pull request #N from <owner>/<ref>`. An untouched title is not sent, and the server default in `src/services/pulls.ts` (`mergeMessage`) is `Merge pull request #N from <ref>`, without the owner. The commit message therefore differs from what the input showed. Either drop the owner prefix in `defaultMergeTitle` or always send the shown title.",
+    "(from T10's review) `mergeStatus` computes `ready` but nothing uses it. The merge button stays enabled when the PR has conflicts or too few approvals, so the server rejects the click and the error is shown. That is acceptable because the server is authoritative. Consider a warning style or disabled state for the known-blocked case.",
+    "(from T10's review) Changes outside the pulls scope alter the T8 and T9 screens. The unicode minus in the diff viewer and commit page became `-`, the assignees empty state changed from 'Nobody' to 'None yet', and the gear icon colour and size changed. The `+/-` totals were also removed from the Files tab, and the `btnPrimary` disabled style changed. These look like mockup-matching tweaks, but they affect shared components. Check that no T8 or T9 tests or screenshots depend on the old text.",
+    "(from T10's review) The protections query only runs for admins. A writer therefore sees 'Approvals: checked when merging' with a warn tone, not the real requirement. The code documents this, and the server enforces the rule at merge time.",
+    "(from T10's review) In `open-pull-form.tsx` and `compare.$.tsx`, `canOpen` requires write access (`canTriage`). I did not check whether the server allows PR creation for lower-permission users, so anyone with read access sees no form and no explanation."
   ],
-  "spent": 23.18072220000001,
+  "spent": 24.391798800000004,
   "tasks": {
     "T1": {
       "attempts": 2,
@@ -77,19 +83,20 @@
       "worktree": null
     },
     "T10": {
-      "attempts": 4,
+      "attempts": 1,
       "branch": "ship/T10-1",
+      "built_with": 1,
       "carry": null,
-      "cost": 2.3617377999999998,
-      "failures": 1,
-      "kept": "ship/T10-kept",
-      "last_failure": [
-        "Check `visual_pulls` failed:\n[blocking] visual_pulls-0.png, right sidebar, ASSIGNEES section: the empty-state text \"Nobody\": \"Nobody\" is drawn in a proportional sans-serif face. The neighbouring \"None yet\" and the other sidebar text are mono. The design system allows sans only inside rendered markdown, so this is a font-family violation and looks inconsistent.\n[minor] visual_pulls-0.png and visual_pulls-1.png, \"Submit review\" button in the review box: The disabled button is a flat beige/grey block with faint grey text, so it is low contrast and hard to read. It doesn't look like either the primary amber or the secondary --pn/--bd button. Its disabled state is hard to tell from a filled chip.\n[minor] visual_pulls-0.png, sidebar gear icons on ASSIGNEES and LABELS: The gear icons are tiny and very pale grey, so they are almost invisible. They are also a heavier, different glyph style from the 13px stroke-1.5 icon set used elsewhere.\n[minor] visual_pulls-1.png, file summary box header \"2 files changed\" directly under the \"Files changed 2\" sub-tab: The same information appears twice within a few pixels (\"Files changed 2 +8 −2\" and \"2 files changed +8 −2\"). This reads as a duplicated header.\n[minor] visual_pulls-1.png, hunk headers (\"@@ −0,0 +1,6 @@\", \"@@ −1,3 +1,3 @@\") and the \"−\" markers on removed lines: A Unicode minus is used in place of an ASCII hyphen. The ranges look odd, and the removed-line markers sit tight against the code with no spacing.\n[minor] visual_pulls-1.png, 5-square change bars on the file rows: The empty squares are a pale greenish-grey that is barely distinguishable from the white panel. The bar reads as only 2 squares wide rather than a 5-square bar.\n[minor] visual_pulls-0.png, top nav bar: The bar has only a brand, a \"+\" icon, a theme toggle and the user. The large empty middle differs from the mockup's structure of nav links plus a centred search field with a kbd hint. The right cluster is spaced loosely.\n[minor] visual_pulls-0.png, merge-box footer (Merge commit / Squash / message / Merge pull request / Close) and the check rows above it: The footer sits flush against the check rows with no separating gap. The segmented control's active state is an amber-tinted fill, which is not a design-system state (the active state should be --tx/600 or an underline). The check rows also lack the right-aligned rule/info metadata the mockup shows."
-      ],
+      "cost": 2.9555439999999997,
+      "failures": 0,
+      "kept": null,
+      "last_failure": [],
       "last_signature": [],
       "notes": [],
-      "status": "failed",
-      "summary": "T10 is finished. I did not start the app or a browser.\n\n**Checks run:** `bun run typecheck` passes (server and web). `bun test` passes: 295 pass, 0 fail. `bun run build` passes and embeds 110 files.\n\n**What's built:**\n- **Routes:** all five acceptance routes are implemented, plus the `/compare` index that leads into them:\n  - `/:owner/:repo/compare` (index)\n  - `/:owner/:repo/compare/$` (`base...head`, with the open-PR form)\n  - `/:owner/:repo/pulls`\n  - `/:owner/:repo/pull/:number`\n  - `/:owner/:repo/pull/:number/commits`\n  - `/:owner/:repo/pull/:number/files`\n- **Components:** the PR components are in `web/src/components/pulls/` (open form, state badge, review box and cards, merge box). Pure helpers and their tests are in `web/src/lib/pulls.ts` and `pulls.test.ts`. The files tab reuses T8's diff viewer, and the conversation reuses T9's timeline and sidebar.\n- **Reviews and merge:** the review box offers comment, approve and request changes. The merge box shows mergeability and branch-protection status, and lets you pick merge commit or squash. API errors are shown in the UI.\n\n**Fixes from the failed attempt that are in the tree:**\n- `.prose-md` sets the sans font stack literally, so it can't fall back to monospace.\n- The brand icon is in the top bar.\n- The PR conversation hides the timeline rail between cards. Issues keep it.\n- The sidebar is aligned with the first card.\n- Disabled primary buttons use the `--hd` fill with muted text.\n- The state badge is a bordered pill.\n- The merge/squash toggle uses `--acb`.\n- The review header hash is amber.",
+      "rebuild": false,
+      "recipe_tried": false,
+      "status": "done",
+      "summary": "I resolved the merge conflicts and fixed the eight `visual_pulls` findings. `bun run typecheck`, `bun test` (295 pass, 0 fail) and `bun run build` all pass; I did not open a browser, so the fixes are checked only by the build and typecheck.\n\n**Merge conflicts:** `app-shell.tsx` and `routeTree.gen.ts` still had conflict markers. I kept HEAD's versions, which have the nav links and jump-search box. I regenerated the route tree with a one-shot `vite build` so it includes the compare and pull routes. Both files are re-added, so nothing is left unmerged.\n\n**Visual fixes:**\n- **\"Nobody\" font:** the assignees empty state now reads \"None yet\" and both empty-state lines carry an explicit `font-mono`. I found no sans rule that would have applied to it, so I can't say why it rendered in sans. Confirm in the screenshot.\n- **Submit review button:** the disabled primary button is now the normal amber at 60% opacity, instead of a flat beige block.\n- **Sidebar gear icons:** they are now 13px with stroke 1.5 in `--tx`, so they read as the same icon set.\n- **Duplicate \"files changed\":** the `+/-` counts are removed from the Files tab, so the summary box header is the only place they show.\n- **Diff minus signs:** the `−` in the removed-line marker, the counts and the commit page stats is now ASCII `-`. The marker has a 12px slot so it no longer sits tight against the code.\n- **Change bar:** empty squares are now `--mu` at 30% opacity, so all five squares show.\n- **Top nav bar:** taking HEAD's `app-shell.tsx` restores the nav links and jump search. Nothing else was changed for this finding.\n- **Merge box:**\n  - The footer is separated from the check rows by a gap and a border.\n  - The Merge commit / Squash choice now marks the active option with `--tx`, weight 600 and a 2px `--ac` underline, replacing the amber fill.\n  - The Mergeable and Approvals rows show a right-aligned muted rule note (\"vs main\", \"protection on <pattern>\"). It is hidden on narrow screens.",
       "tier": "standard",
       "worktree": null
     },
@@ -143,11 +150,21 @@
       "worktree": null
     },
     "T13": {
-      "attempts": 0,
-      "cost": 0,
+      "attempts": 1,
+      "branch": "ship/T13-1",
+      "built_with": 1,
+      "carry": null,
+      "cost": 0.36049239999999994,
       "failures": 0,
+      "kept": null,
+      "last_failure": [],
       "notes": [],
-      "status": "blocked"
+      "rebuild": false,
+      "recipe_tried": false,
+      "status": "done",
+      "summary": "`bun run typecheck`, `bun test` (295 pass), `bun run build` and `bun run e2e` (35 steps) all pass. I started with no `web/dist`: typecheck and test passed there, so a fresh checkout works.\n\n**Fixes**\n- `scripts/e2e.ts`: the logout step expected a 401 from `GET /session` for a dead session. The spec and server return `200 null`, so it now checks for that. That was the only failing check.\n- `src/web/demo.ts`: `demoToken` re-checks the cached demo session and mints a new one if a logout deleted it. Before, a logout left every later page load handed a dead cookie. This was a follow-up from T3's review.\n- The unused `isReservedName` import in `src/api/session.ts` was already gone.\n\n**Docs**\n- `README.md` has a new Web UI section:\n  - the screens table;\n  - demo mode (`bun run demo`, `bunhub demo`, its startup output, what gets seeded);\n  - the `bun run dev` loop;\n  - sessions, CSRF by Origin and the login throttle;\n  - reserved names;\n  - untrusted-content rules;\n  - what's not in v0.2.\n- The README's API table already listed session login, logout, current user and `/admin/users`. I updated the auth sentence to mention the cookie, and added `demo` to the CLI block. The Development commands now include `build:web`, `dev` and `demo`. \"Not in v0.1\" no longer lists the UI, and the intro no longer says there is no UI.\n- `docs/spec.md`: the intro and \"Not in v0.1\" no longer say there is no web UI. Both now point to `docs/ui-spec.md`.\n- I wrote the demo startup output from `src/cli.ts`, not from a run, because I wasn't allowed to start the demo. The e2e output is real.",
+      "tier": "standard",
+      "worktree": null
     },
     "T14": {
       "attempts": 2,

@@ -403,3 +403,46 @@ T10 and T11 won't run together (likely to edit the same files)
 [T11]   finish: accept
 [T11]   merge: merged
 nothing left to do
+
+T1  done  [setup]  Scaffold web/ (Vite, React 19, Tailwind v4, shadcn/ui, TanStack Router + Query, typed API client, theming)  tier standard  attempts 2  $0.75
+T2  done  [code]  Server browser auth: sessions, CSRF, login throttle, reserved names, admin users, safe raw endpoint  tier standard  attempts 1  $0.97
+T3  done  [code]  Serve the embedded UI from the binary, add `bunhub demo` and `bun run demo`  tier deep  attempts 3  $4.89
+T4  done  [design]  Design: code browser  tier design  attempts 0  $0.65
+T5  done  [design]  Design: pull request conversation and files  tier design  attempts 0  $0.58
+T6  done  [code]  App shell, sign in, dashboard, new repo/org, tokens, admin users  tier deep  attempts 3  $3.59
+T7  done  [code]  User, org, people, teams, team page, org settings  tier standard  attempts 1  $0.96
+T8  done  [code]  Code browser, commits, commit diff, branches and tags  tier standard  attempts 2  $1.79
+T9  done  [code]  Issues list, new, detail, and labels  tier standard  attempts 1  $1.25
+T10  failed  [code]  Compare, open PR, PR list, conversation, commits, files, reviews and merge  tier standard  attempts 4  $2.36
+T11  done  [code]  Repo settings: general, access, branch protections, webhooks and deliveries  tier standard  attempts 2  $1.47
+T12  done  [test]  Extend e2e with session and UI checks  tier standard  attempts 3  $1.82
+T14  done  [code]  Harden browser auth (review of T2)  tier standard  attempts 2  $0.77
+T13  blocked  [docs]  Final integration, README Web UI section and spec update  attempts 0  $0.00
+spent $23.18
+running up to 3 tasks at once
+[T10] T10 Compare, open PR, PR list, conversation, commits, files, reviews and merge → standard
+[T10]   attempt 1 on standard in T10-1
+[T10]   worker done, 23 files changed, $0.40
+[T10]   check typecheck: ok
+[T10]   check test: ok
+[T10]   check build: ok
+[T10]   check smoke_pulls: ok
+[T10]   check visual_pulls: ok
+[T10]   risky: reviewing
+[T10]   finish: accept
+[T10]   merge: merged
+[T13] T13 Final integration, README Web UI section and spec update → standard (unsure how big this is)
+[T13]   attempt 1 on standard in T13-1
+[T13]   worker done, 4 files changed, $0.36
+[T13]   check typecheck: ok
+[T13]   check test: ok
+[T13]   check build: ok
+[T13]   check e2e: ok
+[T13]   check smoke: ok
+[T13]   check visual_code: ok
+[T13]   check visual_issues: ok
+[T13]   check visual_pulls: ok
+[T13]   check visual_settings: ok
+[T13]   finish: accept
+[T13]   merge: merged
+nothing left to do
