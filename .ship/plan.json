@@ -1,0 +1,184 @@
+{
+  "tasks": [
+    {
+      "checks": [
+        "typecheck",
+        "test",
+        "build"
+      ],
+      "depends_on": [],
+      "description": "Read docs/spec.md first. Scaffold in place, leaving .ship/, .git/ and docs/spec.md untouched: package.json (scripts: build=`bun build --compile --minify src/cli.ts --outfile dist/bunhub`, test=`bun test`, e2e=`bun run scripts/e2e.ts`, typecheck=`tsc --noEmit`), a strict tsconfig.json, and a .gitignore covering node_modules/, dist/, bunhub-data/, .ship/smoke/ and test temp dirs. Add hono and zod, with typescript and @types/bun as dev deps. Create src/config.ts: data dir, and a port taken from --port, else $PORT, else 7070, trying the next ports if the default is busy and logging the real URL. Create src/db/: open bun:sqlite with WAL and foreign keys on, keep migrations as TypeScript string constants, apply them in order and record them in a migrations table. Create src/git/exec.ts: one Bun.spawn helper that takes argument arrays and uses the isolated env (GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL=/dev/null, GIT_TERMINAL_PROMPT=0, explicit author/committer identity), plus a strict owner/repo name regex validator. Create src/cli.ts dispatching serve, admin and hook, and src/server.ts with a Hono app on Bun.serve that exposes /api/v1 health and a startServer({port:0, dataDir}) helper for tests. Add test/helpers.ts (temp data dir, in-process server, git runner with `-c credential.helper=`, cleanup) and a smoke test.",
+      "done_when": "`bun test` passes a test that starts the server on port 0 with a temp data dir and gets 200 from the health endpoint, and `bun run build` produces dist/bunhub.",
+      "id": "t1",
+      "kind": "setup",
+      "recipe": "",
+      "surface": "",
+      "title": "Scaffold Bun project, config, DB migrations, git helper and CLI skeleton"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test"
+      ],
+      "depends_on": [
+        "t1"
+      ],
+      "description": "Follow the spec's user and token sections. Add a migration for users (hash passwords with Bun.password argon2id; admin flag) and tokens (store only the SHA-256 hash; name, scopes if the spec defines them, expiry, revoked_at, last_used). Put the logic in src/services/users.ts and src/services/tokens.ts, and put constant-time hash comparison in src/auth/. Auth middleware accepts Bearer for the API and HTTP Basic (username plus token as password) for later git use. It rejects expired or revoked tokens and never logs secrets. The admin CLI provides `bunhub admin create-user` (username, password, --admin) and `bunhub admin create-token` (prints the token once). API routes in src/api/users.ts: GET /api/v1/user, admin user creation, and list/create/revoke of the caller's tokens, all validated with zod. Error JSON must use the spec's shape.",
+      "done_when": "Tests show a CLI-created admin token authenticates GET /api/v1/user, while expired, revoked and wrong tokens get 401 and the tokens table holds no plaintext tokens.",
+      "id": "t2",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "Users, personal access tokens, auth middleware and admin CLI"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test"
+      ],
+      "depends_on": [
+        "t2"
+      ],
+      "description": "Follow the spec's orgs, teams, collaborators and repositories sections. Add migrations for orgs, org memberships (owner/member), teams, team members, team repo grants (read/write/admin), collaborators and repos (visibility private/internal/public, default branch). src/perm.ts exports one pure function that takes the actor, the repo and its facts and returns none/read/write/admin, with table-driven unit tests covering every role and visibility combination. Services under src/services/ and Hono routers under src/api/ (orgs.ts, teams.ts, repos.ts) cover the spec's CRUD endpoints. Creating a repo runs `git init --bare` under repos/<owner>/<name>.git using the validated names and the git helper. Every route checks access through perm.ts, and a repo the caller can't read returns 404, not 403.",
+      "done_when": "perm.ts unit tests and API tests pass: an org owner creates a team and a repo and grants the team read, a team member can read the repo but not administer it, and an outsider gets 404 on a private repo.",
+      "id": "t3",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "Orgs, teams, collaborators, repos and the pure permission function"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test"
+      ],
+      "depends_on": [
+        "t3"
+      ],
+      "description": "Add src/git/http.ts and an api router for /<owner>/<repo>.git/info/refs, git-upload-pack and git-receive-pack. Spawn the host's `git upload-pack`/`git receive-pack --stateless-rpc` through the git helper, stream request and response bodies, handle gzip request bodies, and pass the Git-Protocol header through as GIT_PROTOCOL for v2. Read the Basic auth credentials; send a 401 with WWW-Authenticate when credentials are needed; upload-pack needs read and receive-pack needs write, both through perm.ts. Unreadable repos return 404. Set up the server env passed to git (server URL plus a per-process internal secret) so a later hook can call back. After a successful push, record ref updates through a service function so later tasks can hook in. Integration tests push to and clone from the in-process server with the real git CLI.",
+      "done_when": "Integration tests push a commit over HTTP, clone it back with protocol v2, and show that an anonymous client and a read-only team member are refused a push.",
+      "id": "t4",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "Git smart HTTP (info/refs, upload-pack, receive-pack, protocol v2)"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test"
+      ],
+      "depends_on": [
+        "t4"
+      ],
+      "description": "Implement the spec's browse endpoints in src/api/browse.ts, with git plumbing wrappers in src/git/ (for-each-ref, rev-list/log with a fixed format, cat-file, ls-tree, diff --numstat/patch, merge-base). Endpoints: list branches and tags, list commits (ref plus pagination), commit detail with files and stats, tree at a ref and path, raw file content with the right content type, and compare base...head. Validate ref and path input so nothing can be read as an option or escape the repo. Permission must be read via perm.ts.",
+      "done_when": "Tests push a fixture history and check that branches, tags, commits, commit detail, tree, raw and compare responses match the spec's shapes, and that a reader without access gets 404.",
+      "id": "t5",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "Browse API: branches, tags, commits, tree, raw, compare"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test"
+      ],
+      "depends_on": [
+        "t3"
+      ],
+      "description": "Follow the spec's issues section. Add migrations for a per-repo number sequence shared by issues and pull requests (one table with a kind column, or a counter), labels, issue_labels, assignees and comments. Services in src/services/issues.ts; router in src/api/issues.ts: create, list with filters, get, edit, close/reopen, label CRUD, add/remove labels and assignees (assignees must have read access), and comment CRUD. Readers can comment and writers can triage, per the spec. Services emit domain events (issues, issue_comment) on a small in-process event bus in src/services/events.ts for the webhook task.",
+      "done_when": "Tests create issues with labels, assignees and comments, show numbers increment per repo, and show that permission rules and 404 for unreadable repos hold.",
+      "id": "t6",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "Issues, labels, assignees and comments"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test"
+      ],
+      "depends_on": [
+        "t5",
+        "t6"
+      ],
+      "description": "Follow the spec's pull request section. PRs share the issue number sequence. Routes cover create, list, get, update, close/reopen, files/commits, reviews (APPROVE, REQUEST_CHANGES, COMMENT) and merge. Compute mergeability with `git merge-tree --write-tree` (clean, conflict or unknown). Merge methods: merge commit via commit-tree with two parents, and squash via commit-tree on the merged tree with one parent. Server identity comes from the git helper env, and update-ref uses the old value for compare-and-swap; there is no working tree. Merging requires write access and records the merge sha. Emit pull_request and pull_request_review events on the bus. Keep the merge logic in src/services/pulls.ts and src/git/merge.ts, testable without HTTP.",
+      "done_when": "Tests open a PR over pushed branches, approve it, merge it with both merge and squash so that a fetch shows main moved, and report a conflicting PR as not mergeable.",
+      "id": "t7",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "Pull requests, reviews, mergeability and plumbing merges"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test",
+        "build"
+      ],
+      "depends_on": [
+        "t7"
+      ],
+      "description": "Follow the spec's branch protection section. Rules match an exact name or a glob and can block force pushes, block deletion, require a PR and require N approvals. Add a migration, a service and admin-only API routes. At repo creation (and lazily for existing repos), install a hooks/pre-receive script that runs `bunhub hook pre-receive`. The hook detects at runtime whether it is running from source (`bun <abs path>/src/cli.ts`) or from the compiled binary (process.execPath). The hook reads stdin ref updates and POSTs them with the internal secret and pusher identity to an internal endpoint. The server decides force push via merge-base --is-ancestor and rejects with a clear message. Server-side PR merges must satisfy required approvals and bypass the require-PR rule. After a push, emit a push event on the bus.",
+      "done_when": "Integration tests show that a protected branch rejects a force push, deletion and a direct push when a PR is required, that unprotected branches accept them, and that a PR merge succeeds only with the required approvals.",
+      "id": "t8",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "Branch protection enforced by a pre-receive hook"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test"
+      ],
+      "depends_on": [
+        "t8"
+      ],
+      "description": "Follow the spec's webhooks section. Webhook CRUD requires repo admin; the secret is write-only and never returned or logged. The service subscribes to the event bus for push, issues, issue_comment, pull_request and pull_request_review. It builds payloads per the spec, signs them as `sha256=<hex>` HMAC-SHA256 with Bun.CryptoHasher in X-Bunhub-Signature-256, and sends event and delivery-id headers. Delivery happens async with a timeout and bounded retries with backoff. Every attempt is recorded (request, status, response snippet, duration). Endpoints list deliveries and redeliver one. Tests use a local Bun.serve receiver on port 0.",
+      "done_when": "Tests show a local receiver gets a push event whose signature verifies against the secret, a failing receiver is retried and logged, redelivery works, and no API response contains the secret.",
+      "id": "t9",
+      "kind": "code",
+      "recipe": "",
+      "surface": "",
+      "title": "Repo webhooks with HMAC signatures, delivery log, retries and redelivery"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "build",
+        "e2e"
+      ],
+      "depends_on": [
+        "t9"
+      ],
+      "description": "Write scripts/e2e.ts. It builds dist/bunhub if missing, creates a temp data dir, runs `dist/bunhub admin create-user`/`create-token`, starts `dist/bunhub serve` on a free port from a directory other than the repo, and waits for health. It drives the server with fetch and the isolated real git CLI, printing one line per step: create org, team, repo; push over HTTP; clone; open PR; approve; merge; fetch shows main moved; a read-only member's push is rejected; a protected branch rejects a force push; a local webhook receiver gets a correctly signed push event. It always kills the server and removes temp dirs, and exits non-zero on any failure. Fix any product bugs the binary exposes, such as the hook path or runtime reads from the source tree.",
+      "done_when": "`bun run e2e` prints a passing line for every listed step and exits 0 using only dist/bunhub.",
+      "id": "t10",
+      "kind": "test",
+      "recipe": "",
+      "surface": "",
+      "title": "End-to-end script against the compiled binary"
+    },
+    {
+      "checks": [
+        "typecheck",
+        "test",
+        "build",
+        "e2e"
+      ],
+      "depends_on": [
+        "t10"
+      ],
+      "description": "Write README.md: what bunhub is, a quick start (build, create-admin, create-token, serve, push/clone), the CLI reference, config (port, $PORT, data dir layout), an API table of every /api/v1 route and the git endpoints, how to run tests and e2e, and what's not in v0.1 (web UI, SSH, forks, CI, LFS, email, OAuth, search). Take samples from real output of the built binary. Run typecheck, test, build and e2e together and fix anything that fails.",
+      "done_when": "All four checks pass together, and README.md has a quick start, the CLI, an API table matching the routes, config and the not-in-v0.1 list, with samples copied from real output.",
+      "id": "t11",
+      "kind": "docs",
+      "recipe": "",
+      "surface": "",
+      "title": "README and final all-checks pass"
+    }
+  ]
+}

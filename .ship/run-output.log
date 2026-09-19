@@ -1,0 +1,100 @@
+running up to 3 tasks at once
+[t1] t1 Scaffold Bun project, config, DB migrations, git helper and CLI skeleton → standard
+[t1]   attempt 1 on standard in t1-1
+[t1]   worker done, 12 files changed, $0.22
+[t1]   check typecheck: ok
+[t1]   check test: ok
+[t1]   check build: ok
+[t1]   risky: reviewing
+[t1]   finish: accept
+[t1]   merge: merged
+[t1]   saved as recipe bunhub-t1 (12 files)
+[t2] t2 Users, personal access tokens, auth middleware and admin CLI → standard
+[t2]   attempt 1 on standard in t2-1
+[t2]   worker done, 12 files changed, $0.35
+[t2]   check typecheck: ok
+[t2]   check test: ok
+[t2]   risky: reviewing
+[t2]   finish: accept
+[t2]   merge: merged
+[t3] t3 Orgs, teams, collaborators, repos and the pure permission function → standard (unsure how big this is)
+[t3]   attempt 1 on standard in t3-1
+[t3]   worker done, 14 files changed, $0.74
+[t3]   check typecheck: ok
+[t3]   check test: ok
+[t3]   finish: accept
+[t3]   merge: merged
+[t4] t4 Git smart HTTP (info/refs, upload-pack, receive-pack, protocol v2) → standard
+[t6] t6 Issues, labels, assignees and comments → standard
+[t4]   attempt 1 on standard in t4-1
+[t6]   attempt 1 on standard in t6-1
+[t6]   worker done, 6 files changed, $0.49
+[t6]   check typecheck: ok
+[t6]   check test: ok
+[t6]   risky: reviewing
+[t4]   worker done, 6 files changed, $0.48
+[t4]   check typecheck: ok
+[t4]   check test: ok
+[t4]   risky: reviewing
+[t6]   finish: accept
+[t6]   merge: merged
+[t4]   finish: accept
+[t4]   merge: conflict
+[t4] t4 Git smart HTTP (info/refs, upload-pack, receive-pack, protocol v2) → standard
+[t4]   attempt 2 on standard in t4-2
+[t4]   worker done, 6 files changed, $0.05
+[t4]   check typecheck: ok
+[t4]   check test: ok
+[t4]   risky: reviewing
+[t4]   finish: accept
+[t4]   merge: merged
+[t5] t5 Browse API: branches, tags, commits, tree, raw, compare → standard
+[t5]   attempt 1 on standard in t5-1
+[t5]   worker done, 6 files changed, $0.59
+[t5]   check typecheck: ok
+[t5]   check test: ok
+[t5]   risky: reviewing
+[t5]   finish: accept
+[t5]   merge: merged
+[t7] t7 Pull requests, reviews, mergeability and plumbing merges → standard
+[t7]   attempt 1 on standard in t7-1
+[t7]   worker done, 8 files changed, $0.73
+[t7]   check typecheck: ok
+[t7]   check test: ok
+[t7]   risky: reviewing
+[t7]   finish: accept
+[t7]   merge: merged
+[t8] t8 Branch protection enforced by a pre-receive hook → standard (unsure how big this is)
+[t8]   attempt 1 on standard in t8-1
+[t8]   worker done, 14 files changed, $0.76
+[t8]   check typecheck: ok
+[t8]   check test: ok
+[t8]   check build: ok
+[t8]   finish: accept
+[t8]   merge: merged
+[t9] t9 Repo webhooks with HMAC signatures, delivery log, retries and redelivery → standard
+[t9]   attempt 1 on standard in t9-1
+[t9]   worker done, 5 files changed, $0.49
+[t9]   check typecheck: ok
+[t9]   check test: ok
+[t9]   risky: reviewing
+[t9]   finish: accept
+[t9]   merge: merged
+[t10] t10 End-to-end script against the compiled binary → standard (unsure how big this is)
+[t10]   attempt 1 on standard in t10-1
+[t10]   worker done, 1 file changed, $0.32
+[t10]   check typecheck: ok
+[t10]   check build: ok
+[t10]   check e2e: ok
+[t10]   finish: accept
+[t10]   merge: merged
+[t11] t11 README and final all-checks pass → standard (unsure how big this is)
+[t11]   attempt 1 on standard in t11-1
+[t11]   worker done, 3 files changed, $0.35
+[t11]   check typecheck: ok
+[t11]   check test: ok
+[t11]   check build: ok
+[t11]   check e2e: ok
+[t11]   finish: accept
+[t11]   merge: merged
+nothing left to do

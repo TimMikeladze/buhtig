@@ -1,0 +1,68 @@
+{
+  "brief": "bunhub is self-hostable git hosting for teams, shipped as one Bun binary: GitHub's core (repos, orgs, teams, issues, pull requests, branch protection, webhooks) over a JSON API at /api/v1 and git smart HTTP. Audience: small teams who want their own git server with nothing to install but one file (and git). No web UI in this version.\n\nThe full spec is docs/spec.md in the repository (already committed). It is the contract: follow it, and read it before planning or working. In short:\n1. `bunhub serve` (port from --port, else $PORT, else 7070; if the default is busy try the next ports and log the real URL) with a data dir holding bunhub.db (bun:sqlite, WAL) and bare repos under repos/<owner>/<name>.git. `bunhub admin create-user` and `bunhub admin create-token` bootstrap the first admin.\n2. Users (argon2id passwords, admin-created, no sign-up), personal access tokens (hashed, expiring, revocable; Bearer for the API, HTTP basic for git).\n3. Orgs with owner/member roles; teams with per-repo read/write/admin; direct collaborators; repo visibility private/internal/public. One pure permission function; unreadable repos are 404.\n4. Git smart HTTP (info/refs, upload-pack, receive-pack, protocol v2 passthrough) by spawning the host's git; never reimplement pack formats.\n5. Browse API: branches, tags, commits, commit detail, tree, raw file, compare.\n6. Issues and pull requests sharing one number sequence per repo; labels, assignees, comments; PR reviews (approve / request changes / comment); mergeability via `git merge-tree --write-tree`; merge commit and squash written with plumbing, no working tree.\n7. Branch protection (name or glob): block force push, block deletion, require a PR, required approvals. Enforced by a pre-receive hook that calls back into the server.\n8. Repo webhooks (push, issues, issue_comment, pull_request, pull_request_review) signed with HMAC-SHA256 in X-Bunhub-Signature-256, with a delivery log, retries and redelivery.\n\nDone means: `bunx tsc --noEmit` and `bun test` pass (real git against an in-process server on port 0, temp dirs, no network beyond localhost); `bun run build` makes dist/bunhub with `bun build --compile`; `bun run e2e` drives that compiled binary through: admin + token, org, team, repo, push over HTTP, clone, open PR, approve, merge, fetch shows main moved, a read-only member's push is rejected, a protected branch rejects a force push, a local webhook receiver gets a correctly signed push event. README has a quick start, the CLI, an API table and what's not in v0.1 (web UI, SSH, forks, CI, LFS, email, OAuth, search).",
+  "budgets": {
+    "plan": 2.0,
+    "review": 1.5,
+    "total": 40
+  },
+  "checks": {
+    "typecheck": {
+      "cmd": "bunx tsc --noEmit",
+      "timeout": 300
+    },
+    "test": {
+      "cmd": "bun test",
+      "timeout": 900
+    },
+    "build": {
+      "cmd": "bun run build",
+      "timeout": 300
+    },
+    "e2e": {
+      "cmd": "bun run e2e",
+      "timeout": 600
+    }
+  },
+  "design": {
+    "candidates": 4,
+    "references": []
+  },
+  "max_attempts": 4,
+  "max_parallel": 3,
+  "models": {
+    "plan": "opus",
+    "review": "sonnet"
+  },
+  "name": "bunhub",
+  "stack": [
+    "Bun (1.4+) and TypeScript with \"strict\": true. Use Bun's built-ins: bun:sqlite, Bun.serve, Bun.spawn, Bun.password, Bun.CryptoHasher, bun test. No Node-only tooling, no ORM, no Express.",
+    "The repository already contains .ship/, .git/ and docs/spec.md. Scaffold in place (package.json, tsconfig.json, src/) and keep those untouched. .gitignore ignores node_modules/, dist/, bunhub-data/, .ship/smoke/ and any temp dirs tests create.",
+    "Dependencies: hono (routing on Bun.serve) and zod (request validation) only, unless a task can't be done without another; say why in the summary if you add one.",
+    "Layout: src/cli.ts (entry: serve, admin, hook), src/config.ts, src/db/ (SQL migrations as TypeScript string constants, run in order at startup, recorded in a migrations table), src/git/ (thin wrappers over git plumbing), src/auth/, src/perm.ts (the pure permission function), src/api/<area>.ts (one Hono router per area), src/services/ (domain logic, no HTTP). Keep domain logic testable without HTTP.",
+    "Spawn git with argument arrays through one helper, never a shell string. Its env sets GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL=/dev/null, GIT_TERMINAL_PROMPT=0 and explicit committer/author identity for server-written commits, so the host's git config (signing, credential helpers, hooks) never leaks in. Validate owner and repo names with a strict regex before they touch a path.",
+    "The pre-receive hook must work both from source (`bun src/cli.ts hook pre-receive`) and from the compiled binary (process.execPath): detect which at runtime. The server passes its URL and a per-process internal secret to git through env so the hook can call back.",
+    "Tests: `bun test`, files under test/ or next to the code as *.test.ts. Integration tests start the server in-process on port 0 with a fresh temp data dir, run the real git CLI against it (same isolated git env, plus `-c credential.helper=` so nothing reaches the macOS keychain), and remove their temp dirs. Never bind fixed ports, never touch the network beyond 127.0.0.1.",
+    "`bun run build` runs `bun build --compile --minify src/cli.ts --outfile dist/bunhub`. Nothing may be read from the source tree at runtime (migrations, templates): the binary must run from any directory.",
+    "`bun run e2e` runs scripts/e2e.ts, which requires dist/bunhub (it builds first if missing), starts it on a free port with a temp data dir, drives it with the real git CLI and fetch, stops it and exits non-zero on any failure. It prints one line per step.",
+    "Never start long-running processes outside tests and the e2e script (no `bun run dev` left running, no watchers). Never commit, push or deploy; the orchestrator commits.",
+    "Security: tokens stored only as SHA-256 hashes and compared in constant time; passwords with Bun.password (argon2id); every API route and git endpoint checks permission through src/perm.ts; unreadable private repos return 404; webhook secrets never appear in API responses or logs.",
+    "Keep README.md current with what exists: quick start, CLI, API table, config, what's not in v0.1. Samples must come from real output."
+  ],
+  "tiers": {
+    "deep": {
+      "budget": 6.0,
+      "effort": "high",
+      "model": "opus"
+    },
+    "light": {
+      "budget": 1.0,
+      "effort": "low",
+      "model": "haiku"
+    },
+    "standard": {
+      "budget": 3.0,
+      "effort": "medium",
+      "model": "sonnet"
+    }
+  }
+}
