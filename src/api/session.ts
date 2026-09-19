@@ -1,33 +1,17 @@
 import { Hono } from "hono";
+import { getConnInfo } from "hono/bun";
 import { z } from "zod";
 import type { AppEnv } from "../server.ts";
+import { getCookieValue } from "../auth/cookies.ts";
 import { createSession, deleteSession, getSessionUser } from "../services/sessions.ts";
 import { verifyPassword } from "../services/users.ts";
+import { isReservedName } from "../services/names.ts";
 import { ApiError, forbidden, parseBody, unauthorized } from "./errors.ts";
 
 const loginBody = z.object({
   username: z.string().min(1).max(39),
   password: z.string().min(1).max(1024),
 });
-
-const RESERVED_NAMES = new Set([
-  "api",
-  "admin",
-  "login",
-  "logout",
-  "new",
-  "orgs",
-  "settings",
-  "assets",
-  "internal",
-  "healthz",
-  "explore",
-  "dashboard",
-]);
-
-export function isReservedName(name: string): boolean {
-  return RESERVED_NAMES.has(name.toLowerCase());
-}
 
 interface ThrottleEntry {
   failures: number;
@@ -37,9 +21,25 @@ interface ThrottleEntry {
 const loginThrottle = new Map<string, ThrottleEntry>();
 const THROTTLE_WINDOW_MS = 15 * 60 * 1000;
 const MAX_FAILURES = 10;
+const MAX_THROTTLE_ENTRIES = 10000;
 
 function getThrottleKey(username: string, ip: string): string {
   return `${username.toLowerCase()}:${ip}`;
+}
+
+function pruneExpiredEntries(): void {
+  if (loginThrottle.size > MAX_THROTTLE_ENTRIES) {
+    const now = Date.now();
+    const toDelete: string[] = [];
+    for (const [key, entry] of loginThrottle) {
+      if (now >= entry.resetAt) {
+        toDelete.push(key);
+      }
+    }
+    for (const key of toDelete) {
+      loginThrottle.delete(key);
+    }
+  }
 }
 
 function checkThrottle(key: string): { allowed: boolean; retryAfter?: number } {
@@ -47,7 +47,6 @@ function checkThrottle(key: string): { allowed: boolean; retryAfter?: number } {
   const entry = loginThrottle.get(key);
 
   if (!entry || now >= entry.resetAt) {
-    loginThrottle.set(key, { failures: 0, resetAt: now + THROTTLE_WINDOW_MS });
     return { allowed: true };
   }
 
@@ -60,10 +59,16 @@ function checkThrottle(key: string): { allowed: boolean; retryAfter?: number } {
 }
 
 function recordFailure(key: string): void {
+  const now = Date.now();
   const entry = loginThrottle.get(key);
-  if (entry && Date.now() < entry.resetAt) {
+
+  if (entry && now < entry.resetAt) {
     entry.failures++;
+  } else {
+    loginThrottle.set(key, { failures: 1, resetAt: now + THROTTLE_WINDOW_MS });
   }
+
+  pruneExpiredEntries();
 }
 
 function clearFailures(key: string): void {
@@ -73,10 +78,30 @@ function clearFailures(key: string): void {
 export const sessionRouter = new Hono<AppEnv>();
 
 sessionRouter.post("/session", async (c) => {
+  const origin = c.req.header("origin");
+  const secFetchSite = c.req.header("sec-fetch-site");
+
+  if (origin) {
+    const requestUrl = new URL(c.req.url);
+    const requestOrigin = `${requestUrl.protocol}//${requestUrl.host}`;
+
+    if (secFetchSite !== "same-origin" && origin !== requestOrigin) {
+      throw new ApiError(403, "csrf", "CSRF token invalid or missing");
+    }
+  }
+
   const body = await parseBody(c, loginBody);
   const { db } = c.get("ctx");
 
-  const clientIp = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
+  let clientIp = "127.0.0.1";
+  try {
+    const connInfo = getConnInfo(c);
+    if (connInfo?.remote.address) {
+      clientIp = connInfo.remote.address;
+    }
+  } catch {
+    // c.env has no server; fall back to default
+  }
   const throttleKey = getThrottleKey(body.username, clientIp);
   const throttle = checkThrottle(throttleKey);
 
@@ -103,16 +128,6 @@ sessionRouter.post("/session", async (c) => {
 
   return c.json({ id: user.id, username: user.username, email: user.email, is_admin: user.is_admin, created_at: user.created_at });
 });
-
-function getCookieValue(cookieHeader: string | undefined, name: string): string | null {
-  if (!cookieHeader) return null;
-  const cookies = cookieHeader.split(";");
-  for (const cookie of cookies) {
-    const [key, value] = cookie.trim().split("=");
-    if (key === name) return value || null;
-  }
-  return null;
-}
 
 sessionRouter.delete("/session", async (c) => {
   const cookieHeader = c.req.header("cookie");

@@ -1,4 +1,5 @@
 import type { MiddlewareHandler } from "hono";
+import { getCookieValue } from "./cookies.ts";
 import { unauthorized } from "../api/errors.ts";
 import type { AppContext, AppEnv } from "../server.ts";
 import { authenticateToken } from "../services/tokens.ts";
@@ -52,16 +53,6 @@ async function resolveCredentials(ctx: AppContext, header: string, opts: AuthOpt
       const user = await verifyPassword(ctx.db, username, secret);
       if (user) return { user, tokenId: null };
     }
-  }
-  return null;
-}
-
-function getCookieValue(cookieHeader: string | undefined, name: string): string | null {
-  if (!cookieHeader) return null;
-  const cookies = cookieHeader.split(";");
-  for (const cookie of cookies) {
-    const [key, value] = cookie.trim().split("=");
-    if (key === name) return value || null;
   }
   return null;
 }

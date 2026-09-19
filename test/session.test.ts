@@ -204,4 +204,91 @@ describe("session auth", () => {
     });
     expect(noAdminRes.status).toBe(403);
   });
+
+  test("Login throttle keys on socket address, not X-Forwarded-For", async () => {
+    const CLI = new URL("../src/cli.ts", import.meta.url).pathname;
+    await Bun.spawn([process.execPath, CLI, "admin", "create-user", "bob", "--email", "bob@example.com", "--password", "bobpass1", "--data", srv.dataDir], {
+      stdout: "pipe",
+      stderr: "pipe",
+      stdin: "ignore",
+    }).exited;
+
+    for (let i = 0; i < 11; i++) {
+      const res = await srv.fetch("/api/v1/session", {
+        ...json({ username: "bob", password: "wrong" }),
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": `192.168.1.${i}`,
+        },
+      });
+      if (i < 10) {
+        expect(res.status).toBe(401);
+      } else {
+        expect(res.status).toBe(429);
+      }
+    }
+  });
+
+  test("Expired sessions are rejected", async () => {
+    const login = await srv.fetch("/api/v1/session", json({ username: "alice", password: "testpass1" }));
+    const cookies = login.headers.getSetCookie();
+    const token = getToken(cookies);
+
+    const expiresAtOneMinuteAgo = new Date(Date.now() - 60 * 1000).toISOString();
+    srv.ctx.db.query("UPDATE sessions SET expires_at = ? WHERE token_hash IN (SELECT token_hash FROM sessions LIMIT 1)").run(expiresAtOneMinuteAgo);
+
+    const res = await srv.fetch("/api/v1/session", {
+      headers: { cookie: `bunhub_session=${token}` },
+    });
+    expect(res.status).toBe(401);
+  });
+
+  test("POST /session rejects cross-origin requests with 403", async () => {
+    const res = await srv.fetch("/api/v1/session", {
+      ...json({ username: "alice", password: "testpass1" }),
+      headers: {
+        "content-type": "application/json",
+        origin: "https://evil.example.com",
+      },
+    });
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ error: { code: "csrf" } });
+  });
+
+  test("POST /session accepts same-origin Origin header", async () => {
+    const CLI = new URL("../src/cli.ts", import.meta.url).pathname;
+    await Bun.spawn([process.execPath, CLI, "admin", "create-user", "charlie", "--email", "charlie@example.com", "--password", "charliepass1", "--data", srv.dataDir], {
+      stdout: "pipe",
+      stderr: "pipe",
+      stdin: "ignore",
+    }).exited;
+
+    const res = await srv.fetch("/api/v1/session", {
+      ...json({ username: "charlie", password: "charliepass1" }),
+      headers: {
+        "content-type": "application/json",
+        origin: srv.url,
+      },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.username).toBe("charlie");
+  });
+
+  test("POST /session accepts missing Origin header", async () => {
+    const CLI = new URL("../src/cli.ts", import.meta.url).pathname;
+    await Bun.spawn([process.execPath, CLI, "admin", "create-user", "david", "--email", "david@example.com", "--password", "davidpass1", "--data", srv.dataDir], {
+      stdout: "pipe",
+      stderr: "pipe",
+      stdin: "ignore",
+    }).exited;
+
+    const res = await srv.fetch("/api/v1/session", {
+      ...json({ username: "david", password: "davidpass1" }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.username).toBe("david");
+  });
 });

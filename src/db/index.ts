@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { migrations as allMigrations, type Migration } from "./migrations.ts";
+import { cleanExpiredSessions } from "../services/sessions.ts";
 
 export type { Migration };
 
@@ -30,5 +31,6 @@ export function openDb(path: string, list: Migration[] = allMigrations): Databas
   db.run("PRAGMA foreign_keys = ON");
   db.run("PRAGMA busy_timeout = 5000");
   runMigrations(db, list);
+  cleanExpiredSessions(db);
   return db;
 }

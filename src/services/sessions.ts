@@ -51,7 +51,7 @@ export async function getSessionUser(db: Database, token: string): Promise<User 
   const tokenHash = await hashToken(token);
   const row = db
     .query<SessionRow, [string]>(
-      "SELECT * FROM sessions WHERE token_hash = ? AND expires_at > datetime('now') LIMIT 1",
+      "SELECT * FROM sessions WHERE token_hash = ? AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now') LIMIT 1",
     )
     .get(tokenHash);
   if (!row) return null;
@@ -65,5 +65,5 @@ export async function deleteSession(db: Database, token: string): Promise<boolea
 }
 
 export function cleanExpiredSessions(db: Database): void {
-  db.query("DELETE FROM sessions WHERE expires_at < datetime('now')").run();
+  db.query("DELETE FROM sessions WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')").run();
 }
