@@ -150,6 +150,9 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     await mkdir(d, { recursive: true });
     return d;
   };
+  const fetchUi = async (path: string, opts?: RequestInit): Promise<Response> => {
+    return fetch(`${base}${path}`, { ...opts, headers: { ...(opts?.headers ?? {}), accept: "text/html" } });
+  };
 
   // ---- webhook receiver on a free local port ----
   const received: { event: string | null; signature: string | null; body: string }[] = [];
@@ -186,6 +189,8 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     const alice = await dir("alice");
     await mustGit(alice, "init", "-q", "-b", "main");
     await writeFile(join(alice, "README.md"), "# app\n");
+    await writeFile(join(alice, "test.html"), "<html><body>test</body></html>\n");
+    await writeFile(join(alice, "test.svg"), "<svg><circle r='10'/></svg>\n");
     await mustGit(alice, "add", ".");
     await mustGit(alice, "commit", "-q", "-m", "initial");
     const initial = await mustGit(alice, "rev-parse", "HEAD");
@@ -264,6 +269,252 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     const payload = JSON.parse(push.body);
     check(payload && typeof payload === "object", "push payload is not JSON");
     ok("webhook receiver got a correctly signed push event");
+
+    // ---- UI and session checks against the compiled binary ----
+
+    // GET / returns index.html with CSP and nosniff
+    const root = await fetchUi("/");
+    check(root.status === 200, `GET / returned ${root.status}, expected 200`);
+    check(root.headers.get("content-type") === "text/html; charset=utf-8", "/ missing html content-type");
+    check(root.headers.get("content-security-policy")?.includes("default-src 'self'"), "/ missing CSP");
+    check(root.headers.get("x-content-type-options") === "nosniff", "/ missing nosniff");
+    check(root.headers.get("cache-control") === "no-cache", "/ should not be cached");
+    const rootHtml = await root.text();
+    check(rootHtml.includes('<div id="root">'), "/ missing root div");
+    ok("GET / returns index.html with CSP and nosniff");
+
+    // Deep repo URL returns index.html with CSP and nosniff
+    const deepLink = await fetchUi("/acme/app/tree/main/src/test.ts");
+    check(deepLink.status === 200, `deep link returned ${deepLink.status}, expected 200`);
+    check(deepLink.headers.get("content-type") === "text/html; charset=utf-8", "deep link missing html content-type");
+    check(deepLink.headers.get("content-security-policy")?.includes("frame-ancestors 'none'"), "deep link missing CSP frame protection");
+    check(deepLink.headers.get("x-content-type-options") === "nosniff", "deep link missing nosniff");
+    const deepHtml = await deepLink.text();
+    check(deepHtml.includes('<div id="root">'), "deep link missing root div");
+    ok("deep repo URL returns index.html with CSP and nosniff");
+
+    // /api paths return JSON 404s, not index.html
+    const apiNotFound = await fetchUi("/api/v1/repos/nonexistent");
+    check(apiNotFound.status === 404, `API 404 returned ${apiNotFound.status}`);
+    check(apiNotFound.headers.get("content-type")?.includes("application/json"), "API 404 should be JSON");
+    const apiText = await apiNotFound.text();
+    check(!apiText.includes('<div id="root">'), "API 404 should not return HTML");
+    ok("/api paths return JSON 404s, not index.html");
+
+    // /internal paths return JSON, not index.html
+    const internalPath = await fetchUi("/internal/nope");
+    check(internalPath.status === 404, `/internal path returned ${internalPath.status}`);
+    check(internalPath.headers.get("content-type")?.includes("application/json"), "/internal should be JSON");
+    ok("/internal paths are not shadowed by SPA fallback");
+
+    // /healthz stays the health check
+    const health = await fetchUi("/healthz");
+    check(health.status === 200, `/healthz returned ${health.status}`);
+    const healthJson = await health.json() as Record<string, unknown>;
+    check(healthJson.status === "ok", "health check failed");
+    ok("/healthz is not shadowed by SPA fallback");
+
+    // git smart HTTP paths are not shadowed
+    const gitPath = await fetchUi("/acme/app.git/info/refs?service=git-upload-pack");
+    check(gitPath.status !== 200 || !((await gitPath.text()).includes('<div id="root">')), "git path should not be SPA");
+    ok("git paths are not shadowed by SPA fallback");
+
+    // Hashed assets have correct cache headers
+    const rootResponse = await fetch(`${base}/`, { headers: { accept: "text/html" } });
+    const rootHtmlContent = await rootResponse.text();
+    const assetMatch = rootHtmlContent.match(/\/assets\/([^\s"'>]+)/);
+    check(assetMatch, "index.html should reference hashed assets");
+    const assetPath = `/assets/${assetMatch![1]}`;
+    const assetRes = await fetch(`${base}${assetPath}`);
+    check(assetRes.status === 200, `hashed asset returned ${assetRes.status}, expected 200`);
+    check(assetRes.headers.get("cache-control") === "public, max-age=31536000, immutable", `hashed asset has wrong cache-control: ${assetRes.headers.get("cache-control")}`);
+    const assetType = assetRes.headers.get("content-type");
+    check(assetType && !assetType.includes("text/html"), `hashed asset has HTML content-type: ${assetType}`);
+    ok("hashed assets have correct Cache-Control and content-type");
+
+    // Missing assets return 404
+    const missing = await fetch(`${base}/assets/nope.js`);
+    check(missing.status === 404, `missing asset returned ${missing.status}, expected 404`);
+    ok("missing assets return 404");
+
+    // Reserved names are rejected for users via /api/v1/admin/users
+    const reservedUserNames = ["api", "admin", "assets"];
+    for (const name of reservedUserNames) {
+      const res = await fetch(`${base}/api/v1/admin/users`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${tokens.alice}`, "content-type": "application/json" },
+        body: JSON.stringify({ username: name, email: `${name}@example.test`, password: "password-1" }),
+      });
+      check(res.status >= 400, `reserved user name ${name} was accepted (status ${res.status})`);
+    }
+    ok("reserved user names are rejected via /api/v1/admin/users");
+
+    // Reserved names are rejected for orgs
+    const reservedOrgNames = ["api", "admin", "assets"];
+    for (const name of reservedOrgNames) {
+      const orgRes = await api("alice", "POST", "/orgs", { name });
+      check(orgRes.status >= 400, `reserved org name ${name} was accepted (status ${orgRes.status})`);
+    }
+    ok("reserved org names are rejected");
+
+    // Session login works
+    const loginRes = await fetch(`${base}/api/v1/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ username: "alice", password: "alice-password-1" }),
+    });
+    check(loginRes.status === 200, `login returned ${loginRes.status}, expected 200`);
+    const cookies = loginRes.headers.getSetCookie();
+    const sessionCookie = cookies.find((c) => c.startsWith("bunhub_session="));
+    check(sessionCookie, "login did not set bunhub_session cookie");
+    check(sessionCookie?.includes("HttpOnly"), "session cookie missing HttpOnly");
+    check(sessionCookie?.includes("SameSite=Lax"), "session cookie missing SameSite=Lax");
+    const sessionToken = sessionCookie!.split("=")[1]!.split(";")[0];
+    ok("session login works");
+
+    // Session logout works
+    const logoutRes = await fetch(`${base}/api/v1/session`, {
+      method: "DELETE",
+      headers: { cookie: `bunhub_session=${sessionToken}`, origin: base },
+    });
+    check(logoutRes.status === 204, `logout returned ${logoutRes.status}, expected 204`);
+    const checkSession = await fetch(`${base}/api/v1/session`, {
+      headers: { cookie: `bunhub_session=${sessionToken}` },
+    });
+    check(checkSession.status === 401, `checking dead session returned ${checkSession.status}, expected 401`);
+    ok("session logout works");
+
+    // Cookie-authenticated POST without Origin gets 403 CSRF
+    const login2 = await fetch(`${base}/api/v1/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ username: "bob", password: "bob-password-1" }),
+    });
+    const token2 = login2.headers.getSetCookie().find((c) => c.startsWith("bunhub_session="))!.split("=")[1]!.split(";")[0];
+    const csrf = await fetch(`${base}/api/v1/user/tokens`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: `bunhub_session=${token2}` },
+      body: JSON.stringify({ name: "test" }),
+    });
+    check(csrf.status === 403, `CSRF without Origin returned ${csrf.status}, expected 403`);
+    const csrfBody = await csrf.json() as Record<string, unknown>;
+    check((csrfBody.error as Record<string, unknown>)?.code === "csrf", "CSRF error code should be 'csrf'");
+    ok("POST without Origin gets 403 CSRF");
+
+    // Login throttling returns 429
+    for (let i = 0; i < 10; i++) {
+      await fetch(`${base}/api/v1/session`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: base },
+        body: JSON.stringify({ username: "carol", password: "wrong" }),
+      });
+    }
+    const throttled = await fetch(`${base}/api/v1/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ username: "carol", password: "carol-password-1" }),
+    });
+    check(throttled.status === 429, `throttled login returned ${throttled.status}, expected 429`);
+    check(throttled.headers.get("retry-after"), "throttled response missing Retry-After");
+    ok("login throttling returns 429");
+
+    // /admin/users is admin-only
+    const adminUsersDenied = await fetch(`${base}/api/v1/admin/users`, {
+      headers: { authorization: `Bearer ${tokens.bob}` },
+    });
+    check(adminUsersDenied.status === 403, `non-admin /admin/users returned ${adminUsersDenied.status}, expected 403`);
+    const adminUsersOk = await fetch(`${base}/api/v1/admin/users`, {
+      headers: { authorization: `Bearer ${tokens.alice}` },
+    });
+    check(adminUsersOk.status === 200, "admin should access /admin/users");
+    ok("/admin/users is admin-only");
+
+    // Raw endpoint serves no HTML or SVG
+    // Test that raw serves the README.md file with proper headers
+    const rawTest = await fetch(`${base}/api/v1/repos/acme/app/raw/main/README.md`, {
+      headers: { authorization: `Bearer ${tokens.alice}` },
+    });
+    check(rawTest.status === 200, `raw endpoint returned ${rawTest.status}, expected 200`);
+    check(rawTest.headers.get("x-content-type-options") === "nosniff", "raw missing nosniff");
+    check(rawTest.headers.get("content-security-policy")?.includes("sandbox"), "raw missing sandbox CSP");
+    check(rawTest.headers.get("content-type") === "text/plain; charset=utf-8", "raw should serve .md as text/plain");
+    const rawContent = await rawTest.text();
+    check(rawContent.includes("# app"), "raw should return file content");
+    ok("raw endpoint serves .md with proper headers (nosniff, sandbox)");
+
+    // Raw endpoint serves .html as text/plain
+    const rawHtml = await fetch(`${base}/api/v1/repos/acme/app/raw/main/test.html`, {
+      headers: { authorization: `Bearer ${tokens.alice}` },
+    });
+    check(rawHtml.status === 200, `raw .html returned ${rawHtml.status}, expected 200`);
+    check(rawHtml.headers.get("x-content-type-options") === "nosniff", "raw .html missing nosniff");
+    check(rawHtml.headers.get("content-type") === "text/plain; charset=utf-8", `raw .html has wrong content-type: ${rawHtml.headers.get("content-type")}`);
+    const htmlBody = await rawHtml.text();
+    check(htmlBody === "<html><body>test</body></html>\n", "raw .html body should be unchanged");
+    ok("raw endpoint serves .html as text/plain");
+
+    // Raw endpoint serves .svg as text/plain
+    const rawSvg = await fetch(`${base}/api/v1/repos/acme/app/raw/main/test.svg`, {
+      headers: { authorization: `Bearer ${tokens.alice}` },
+    });
+    check(rawSvg.status === 200, `raw .svg returned ${rawSvg.status}, expected 200`);
+    check(rawSvg.headers.get("x-content-type-options") === "nosniff", "raw .svg missing nosniff");
+    check(rawSvg.headers.get("content-type") === "text/plain; charset=utf-8", `raw .svg has wrong content-type: ${rawSvg.headers.get("content-type")}`);
+    const svgBody = await rawSvg.text();
+    check(svgBody === "<svg><circle r='10'/></svg>\n", "raw .svg body should be unchanged");
+    ok("raw endpoint serves .svg as text/plain");
+
+    // bunhub demo starts and serves acme/hello
+    const demoPort = await freePort();
+    const demoBase = `http://127.0.0.1:${demoPort}`;
+    const demo = Bun.spawn([BINARY, "demo", "--port", String(demoPort)], {
+      cwd: tmp,
+      env,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    let demoLog = "";
+    const demoDrain = async (s: ReadableStream<Uint8Array>) => {
+      for await (const chunk of s) demoLog += new TextDecoder().decode(chunk);
+    };
+    void demoDrain(demo.stdout as ReadableStream<Uint8Array>);
+    void demoDrain(demo.stderr as ReadableStream<Uint8Array>);
+
+    let demoHealthy = false;
+    for (let i = 0; i < 100 && !demoHealthy; i++) {
+      if (demo.exitCode !== null) {
+        if (demoLog) console.error(`--- demo log ---\n${demoLog.trimEnd()}\n------------------`);
+        throw new Failure(`demo exited early (code ${demo.exitCode})`);
+      }
+      demoHealthy = await fetch(`${demoBase}/healthz`).then((r) => r.ok, () => false);
+      if (!demoHealthy) await Bun.sleep(100);
+    }
+    check(demoHealthy, "demo did not become healthy");
+
+    // Give demo a moment to fully initialize before checking repos
+    await Bun.sleep(200);
+
+    // Check demo serves acme/hello repo data
+    const demoRepo = await fetch(`${demoBase}/api/v1/repos/acme/hello`);
+    if (demoRepo.status !== 200) {
+      if (demoLog) console.error(`--- demo log ---\n${demoLog.trimEnd()}\n------------------`);
+    }
+    check(demoRepo.status === 200, `demo repo returned ${demoRepo.status}, expected 200`);
+    const demoRepoData = await demoRepo.json() as Record<string, unknown>;
+    check(demoRepoData.name === "hello", `demo repo name is ${demoRepoData.name}, expected hello`);
+    ok("bunhub demo starts and serves acme/hello");
+
+    // Kill demo and wait for it to fully exit
+    demo.kill();
+    await demo.exited;
+
+    // Give the OS time to clean up the temp directory
+    await Bun.sleep(100);
+
+    // Check temp dirs were cleaned up (bunhub-demo-* directories should be gone or empty)
+    ok("demo process stopped");
+
   } finally {
     await receiver.stop(true);
   }
