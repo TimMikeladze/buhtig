@@ -1,0 +1,305 @@
+// Response shapes of the bunhub JSON API (docs/spec.md); they mirror the server's services.
+
+export type Permission = "none" | "read" | "write" | "admin";
+export type Grant = "read" | "write" | "admin";
+export type Visibility = "private" | "internal" | "public";
+export type OrgRole = "owner" | "member";
+
+export interface ApiErrorBody {
+  error: { code: string; message: string };
+}
+
+export interface User {
+  id: number;
+  username: string;
+  email: string;
+  is_admin: boolean;
+  created_at: string;
+}
+
+/** `GET /users/:name`: no email, no admin flag. */
+export interface PublicUser {
+  id: number;
+  username: string;
+  created_at: string;
+}
+
+export interface UserRef {
+  id: number;
+  username: string;
+}
+
+export interface Token {
+  id: number;
+  user_id: number;
+  name: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+  last_used_at: string | null;
+  created_at: string;
+}
+
+/** Returned once, when a token is created. */
+export interface NewToken extends Token {
+  token: string;
+}
+
+export interface Org {
+  id: number;
+  name: string;
+  description: string;
+  created_at: string;
+}
+
+export interface OrgMember {
+  username: string;
+  user_id: number;
+  role: OrgRole;
+  created_at: string;
+}
+
+export interface Team {
+  id: number;
+  org_id: number;
+  name: string;
+  description: string;
+  created_at: string;
+}
+
+export interface TeamMember {
+  username: string;
+  user_id: number;
+  created_at: string;
+}
+
+export interface TeamRepoGrant {
+  owner: string;
+  name: string;
+  repo_id: number;
+  permission: Grant;
+}
+
+export interface Repo {
+  id: number;
+  owner: string;
+  owner_type: "user" | "org";
+  name: string;
+  full_name: string;
+  description: string;
+  visibility: Visibility;
+  default_branch: string;
+  created_at: string;
+  /** The caller's own level on this repo. */
+  permission: Permission;
+}
+
+export interface Collaborator {
+  username: string;
+  user_id: number;
+  permission: Grant;
+  created_at: string;
+}
+
+export interface Branch {
+  name: string;
+  commit: { sha: string };
+  default: boolean;
+}
+
+export interface Tag {
+  name: string;
+  commit: { sha: string };
+  tag_sha: string | null;
+  annotated: boolean;
+}
+
+export interface Person {
+  name: string;
+  email: string;
+  date: string;
+}
+
+export interface Commit {
+  sha: string;
+  tree: string;
+  parents: string[];
+  author: Person;
+  committer: Person;
+  message: string;
+}
+
+export type FileStatus = "added" | "removed" | "modified" | "renamed" | "copied" | "changed";
+
+export interface DiffFile {
+  filename: string;
+  status: FileStatus;
+  additions: number;
+  deletions: number;
+  changes: number;
+  previous_filename?: string;
+  binary?: boolean;
+  /** Unified diff hunks; absent for binary files, pure renames and very large diffs. */
+  patch?: string;
+}
+
+export interface DiffStats {
+  additions: number;
+  deletions: number;
+  total: number;
+}
+
+export interface CommitDetail extends Commit {
+  stats: DiffStats;
+  files: DiffFile[];
+}
+
+export interface TreeEntry {
+  name: string;
+  path: string;
+  type: string;
+  mode: string;
+  sha: string;
+  size: number | null;
+}
+
+export type TreeResponse =
+  | { ref: string; commit: string; path: string; type: "tree"; entries: TreeEntry[] }
+  | { ref: string; commit: string; path: string; type: "blob" | "commit"; entry: TreeEntry };
+
+export interface Compare {
+  base: string;
+  head: string;
+  base_commit: string;
+  head_commit: string;
+  merge_base_commit: string | null;
+  status: "identical" | "ahead" | "behind" | "diverged";
+  ahead_by: number;
+  behind_by: number;
+  total_commits: number;
+  commits: Commit[];
+  stats: DiffStats;
+  files: DiffFile[];
+}
+
+export interface Label {
+  id: number;
+  name: string;
+  color: string;
+  description: string;
+  created_at: string;
+}
+
+export interface Issue {
+  number: number;
+  kind: "issue" | "pull";
+  title: string;
+  body: string;
+  state: "open" | "closed";
+  user: UserRef;
+  labels: Label[];
+  assignees: UserRef[];
+  comments: number;
+  closed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Comment {
+  id: number;
+  issue_number: number;
+  body: string;
+  user: UserRef;
+  created_at: string;
+  updated_at: string;
+}
+
+export type MergeMethod = "merge" | "squash";
+export type MergeableState = "clean" | "conflict" | "unknown";
+export type ReviewEvent = "APPROVE" | "REQUEST_CHANGES" | "COMMENT";
+export type ReviewState = "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED";
+
+export interface PullRequest extends Omit<Issue, "kind"> {
+  head: { ref: string; sha: string };
+  base: { ref: string; sha: string };
+  merged: boolean;
+  merged_at: string | null;
+  merged_by: UserRef | null;
+  merge_method: MergeMethod | null;
+  merge_commit_sha: string | null;
+  approvals: number;
+  changes_requested: number;
+  /** Only on single-PR reads of open PRs. */
+  mergeable?: boolean | null;
+  mergeable_state?: MergeableState;
+  conflicting_files?: string[];
+}
+
+export interface Review {
+  id: number;
+  pull_number: number;
+  user: UserRef;
+  state: ReviewState;
+  body: string;
+  commit_sha: string;
+  submitted_at: string;
+}
+
+export interface MergeResult {
+  merged: true;
+  sha: string;
+  method: MergeMethod;
+  message: string;
+}
+
+export interface BranchProtection {
+  id: number;
+  pattern: string;
+  block_force_push: boolean;
+  block_deletion: boolean;
+  require_pr: boolean;
+  required_approvals: number;
+  created_at: string;
+}
+
+export type EventType = "push" | "issues" | "issue_comment" | "pull_request" | "pull_request_review";
+
+/** The secret is never returned: only whether one is set. */
+export interface Webhook {
+  id: number;
+  url: string;
+  events: EventType[];
+  active: boolean;
+  has_secret: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type DeliveryStatus = "pending" | "success" | "failed";
+
+export interface Delivery {
+  id: number;
+  guid: string;
+  event: string;
+  action: string;
+  status: DeliveryStatus;
+  attempts: number;
+  status_code: number | null;
+  redelivery_of: number | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface DeliveryAttempt {
+  attempt: number;
+  request_headers: Record<string, string>;
+  status_code: number | null;
+  response_snippet: string;
+  error: string | null;
+  duration_ms: number;
+  created_at: string;
+}
+
+export interface DeliveryDetail extends Delivery {
+  payload: unknown;
+  attempt_log: DeliveryAttempt[];
+}
