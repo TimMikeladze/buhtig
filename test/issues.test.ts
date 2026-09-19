@@ -225,8 +225,14 @@ describe("events", () => {
     const off = events.subscribe(() => {
       throw new Error("boom");
     });
-    const res = await api("olivia", "POST", "/repos/acme/gadgets/issues", { title: "still works" });
-    off();
-    expect(res.status).toBe(201);
+    const original = console.error;
+    console.error = () => {};
+    try {
+      const res = await api("olivia", "POST", "/repos/acme/gadgets/issues", { title: "still works" });
+      expect(res.status).toBe(201);
+    } finally {
+      console.error = original;
+      off();
+    }
   });
 });

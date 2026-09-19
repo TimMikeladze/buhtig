@@ -1,0 +1,4 @@
+[test]
+# Only the server and the web helpers: never the orchestrator's dirs or build output.
+root = "."
+pathIgnorePatterns = [".ship/**", ".ship-api/**", ".taste/**", "node_modules/**", "web/dist/**", "dist/**"]
