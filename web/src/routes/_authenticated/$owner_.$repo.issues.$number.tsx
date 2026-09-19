@@ -1,0 +1,185 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { btn, btnPrimary, input } from "@/components/controls";
+import { CommentCard, Composer, Timeline, TimelineEvent } from "@/components/issues/timeline";
+import { StateBadge } from "@/components/issues/state-badge";
+import { AssigneesSection, LabelsSection } from "@/components/issues/sidebar";
+import { issuesKey, useAssignable, useComments, useIssue, useLabels } from "@/components/issues/use-issues";
+import { NotFound } from "@/components/not-found";
+import { RelativeTime } from "@/components/relative-time";
+import { Box } from "@/components/repo/bits";
+import { RepoBody } from "@/components/repo/repo-bar";
+import { useRepo } from "@/components/repo/use-repo";
+import { api, ApiError, repoPath } from "@/lib/api";
+import { canEditText, canTriage } from "@/lib/issues";
+import type { Comment, Issue } from "@/lib/types";
+
+export const Route = createFileRoute("/_authenticated/$owner_/$repo/issues/$number")({
+  component: IssuePage,
+});
+
+function IssuePage() {
+  const { owner, repo: name, number: raw } = Route.useParams();
+  const number = Number(raw);
+  const valid = Number.isInteger(number) && number > 0;
+  const { user } = Route.useRouteContext();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { data: repo } = useRepo(owner, name);
+  const issue = useIssue(owner, name, valid ? number : 0);
+  const comments = useComments(owner, name, valid ? number : 0);
+  const labels = useLabels(owner, name);
+  const candidates = useAssignable(repo!, user, issue.data?.assignees ?? []);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [title, setTitle] = useState("");
+
+  const base = `/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+  const path = (rest = "") => repoPath(owner, name, `/issues/${number}${rest}`);
+  const detailKey = [...issuesKey(owner, name), "detail", number] as const;
+
+  /** Runs a write and refreshes everything that shows issues (this page, lists, counts). */
+  const write = useMutation({
+    mutationFn: (fn: () => Promise<unknown>) => fn(),
+    onSuccess: () => qc.invalidateQueries({ queryKey: issuesKey(owner, name) }),
+  });
+  const run = (fn: () => Promise<unknown>) => write.mutateAsync(fn);
+
+  // A pull request's number opens the pull request screen.
+  const isPull = issue.data?.kind === "pull";
+  useEffect(() => {
+    if (isPull) void navigate({ to: `${base}/pull/${number}` as "/", replace: true });
+  }, [isPull, navigate, base, number]);
+
+  if (!valid) return <NotFound />;
+  if (issue.error instanceof ApiError && issue.error.isNotFound) return <NotFound />;
+  if (issue.error) return <p className="p-3.5 text-[var(--er)]">{issue.error.message}</p>;
+  if (!issue.data || isPull) return <p className="p-3.5 text-[var(--mu)]">Loading…</p>;
+
+  const i: Issue = issue.data;
+  const triage = canTriage(repo?.permission);
+  const canEdit = canEditText(user.username, i.user.username, repo?.permission);
+  const items: ({ at: string } & ({ kind: "comment"; comment: Comment } | { kind: "closed" }))[] = [
+    ...(comments.data ?? []).map((c) => ({ at: c.created_at, kind: "comment" as const, comment: c })),
+    ...(i.state === "closed" && i.closed_at ? [{ at: i.closed_at, kind: "closed" as const }] : []),
+  ].sort((a, b) => a.at.localeCompare(b.at));
+
+  const patch = (body: Record<string, unknown>) => run(async () => qc.setQueryData(detailKey, await api.patch<Issue>(path(), body)));
+  const toggleLabel = (n: string) => {
+    const names = i.labels.map((l) => l.name);
+    return run(async () => qc.setQueryData(detailKey, await api.patch<Issue>(path(), { labels: names.includes(n) ? names.filter((x) => x !== n) : [...names, n] })));
+  };
+  const toggleAssignee = (u: string) => {
+    const names = i.assignees.map((a) => a.username);
+    return run(async () => qc.setQueryData(detailKey, await api.patch<Issue>(path(), { assignees: names.includes(u) ? names.filter((x) => x !== u) : [...names, u] })));
+  };
+  const setState = () => run(async () => qc.setQueryData(detailKey, await api.post<Issue>(path(i.state === "open" ? "/close" : "/reopen"))));
+
+  const saveTitle = async () => {
+    if (title.trim() && title !== i.title) await patch({ title: title.trim() });
+    setEditingTitle(false);
+  };
+
+  return (
+    <>
+      <div className="border-b border-[var(--bd)] px-2.5 py-2 md:px-3.5">
+        {editingTitle ? (
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void saveTitle().catch(() => undefined);
+            }}
+          >
+            <input aria-label="Title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} className={input} />
+            <button type="submit" className={btnPrimary} disabled={write.isPending || !title.trim()}>
+              Save
+            </button>
+            <button type="button" className={btn} onClick={() => setEditingTitle(false)}>
+              Cancel
+            </button>
+          </form>
+        ) : (
+          <div className="flex items-start gap-2">
+            <h1 className="min-w-0 flex-1 text-sm font-semibold [overflow-wrap:anywhere] md:text-[15px]">
+              {i.title} <span className="font-normal text-[var(--mu)]">#{i.number}</span>
+            </h1>
+            {canEdit && (
+              <button type="button" className={btn} onClick={() => { setTitle(i.title); setEditingTitle(true); }}>
+                Edit
+              </button>
+            )}
+          </div>
+        )}
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-[var(--mu)]">
+          <StateBadge state={i.state} />
+          <span>
+            <b className="font-semibold text-[var(--tx)]">{i.user.username}</b> opened this issue <RelativeTime date={i.created_at} /> · {i.comments} {i.comments === 1 ? "comment" : "comments"}
+          </span>
+        </div>
+        {write.error && <p className="mt-1.5 text-[var(--er)]">{write.error.message}</p>}
+      </div>
+      <RepoBody className="pt-3">
+        <div className="grid gap-3.5 md:grid-cols-[minmax(0,1fr)_280px]">
+          <div className="min-w-0">
+            <Timeline>
+              <CommentCard
+                author={i.user.username}
+                createdAt={i.created_at}
+                body={i.body}
+                badge="author"
+                canEdit={canEdit}
+                onSave={(body) => patch({ body })}
+              />
+              {comments.error && <p className="text-[var(--er)]">{comments.error.message}</p>}
+              {items.map((it) =>
+                it.kind === "comment" ? (
+                  <CommentCard
+                    key={`c${it.comment.id}`}
+                    id={`comment-${it.comment.id}`}
+                    author={it.comment.user.username}
+                    createdAt={it.comment.created_at}
+                    updatedAt={it.comment.updated_at}
+                    body={it.comment.body}
+                    badge={it.comment.user.id === i.user.id ? "author" : undefined}
+                    canEdit={canEditText(user.username, it.comment.user.username, repo?.permission)}
+                    onSave={(body) => run(() => api.patch(path(`/comments/${it.comment.id}`), { body }))}
+                    onDelete={() => run(() => api.delete(path(`/comments/${it.comment.id}`)))}
+                  />
+                ) : (
+                  <TimelineEvent key="closed" tone="merged">
+                    <b className="font-semibold text-[var(--tx)]">Closed</b> <RelativeTime date={it.at} />
+                  </TimelineEvent>
+                ),
+              )}
+              <Composer
+                author={user.username}
+                onSubmit={(body) => run(() => api.post(path("/comments"), { body }))}
+                actions={
+                  canEdit && (
+                    <button type="button" className={btn} disabled={write.isPending} onClick={() => void setState().catch(() => undefined)}>
+                      {i.state === "open" ? "Close issue" : "Reopen issue"}
+                    </button>
+                  )
+                }
+              />
+            </Timeline>
+          </div>
+          <aside className="min-w-0">
+            <Box>
+              <AssigneesSection assignees={i.assignees} candidates={candidates} canEdit={triage} onToggle={(u) => void toggleAssignee(u).catch(() => undefined)} />
+              <LabelsSection
+                labels={i.labels}
+                all={labels.data ?? []}
+                canEdit={triage}
+                onToggle={(n) => void toggleLabel(n).catch(() => undefined)}
+                manageHref={`${base}/labels`}
+                chipHref={(l) => `${base}/issues?labels=${encodeURIComponent(l.name)}`}
+              />
+            </Box>
+          </aside>
+        </div>
+      </RepoBody>
+    </>
+  );
+}
