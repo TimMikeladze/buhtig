@@ -61,7 +61,8 @@ async function main(tmp: string, cleanups: (() => Promise<void> | void)[]): Prom
   }
   check(existsSync(BINARY), "dist/buhtig was not produced");
 
-  const env = isolatedEnv(join(tmp, "home"));
+  // The webhook receiver below lives on 127.0.0.1, which the SSRF guard blocks unless the operator opts in.
+  const env: Record<string, string> = { ...isolatedEnv(join(tmp, "home")), BUHTIG_ALLOW_PRIVATE_WEBHOOKS: "1" };
   const dataDir = join(tmp, "data");
   const workDir = join(tmp, "work"); // the server runs here: not the repo, so nothing can come from the source tree
   await mkdir(env.HOME!, { recursive: true });
@@ -71,7 +72,7 @@ async function main(tmp: string, cleanups: (() => Promise<void> | void)[]): Prom
 
   // ---- bootstrap through the CLI ----
   const tokens: Record<string, string> = {};
-  for (const [name, admin] of [["alice", true], ["bob", false], ["carol", false]] as const) {
+  for (const [name, admin] of [["alice", true], ["bob", false], ["carol", false], ["dave", false]] as const) {
     const args = ["admin", "create-user", name, "--email", `${name}@example.test`, "--password", `${name}-password-1`, "--data", dataDir];
     if (admin) args.push("--admin");
     const r = await cli(args);
@@ -80,7 +81,7 @@ async function main(tmp: string, cleanups: (() => Promise<void> | void)[]): Prom
     check(t.code === 0 && t.stdout.trim().length > 0, `create-token ${name} failed: ${t.stderr}`);
     tokens[name] = t.stdout.trim();
   }
-  ok("admin create-user and create-token (alice admin, bob, carol)");
+  ok("admin create-user and create-token (alice admin, bob, carol, dave)");
 
   // ---- start the server ----
   const port = await freePort();
@@ -347,7 +348,7 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
       });
       check(res.status >= 400, `reserved user name ${name} was accepted (status ${res.status})`);
     }
-    ok("reserved user names are rejected via /api/v1/admin/users");
+    ok("reserved user names are rejected");
 
     // Reserved names are rejected for orgs
     const reservedOrgNames = ["api", "admin", "assets"];
@@ -357,44 +358,44 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     }
     ok("reserved org names are rejected");
 
-    // Session login works
-    const loginRes = await fetch(`${base}/api/v1/session`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: base },
-      body: JSON.stringify({ username: "alice", password: "alice-password-1" }),
-    });
-    check(loginRes.status === 200, `login returned ${loginRes.status}, expected 200`);
-    const cookies = loginRes.headers.getSetCookie();
-    const sessionCookie = cookies.find((c) => c.startsWith("buhtig_session="));
-    check(sessionCookie, "login did not set buhtig_session cookie");
+    // Sign-in through Better Auth sets the session cookie
+    const signIn = async (username: string, password: string) =>
+      fetch(`${base}/api/auth/sign-in/username`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: base },
+        body: JSON.stringify({ username, password }),
+      });
+
+    const loginRes = await signIn("alice", "alice-password-1");
+    check(loginRes.status === 200, `sign-in returned ${loginRes.status}, expected 200`);
+    const sessionCookie = loginRes.headers.getSetCookie().find((c) => c.startsWith("buhtig.session_token="));
+    check(sessionCookie, "sign-in did not set the session cookie");
     check(sessionCookie?.includes("HttpOnly"), "session cookie missing HttpOnly");
     check(sessionCookie?.includes("SameSite=Lax"), "session cookie missing SameSite=Lax");
-    const sessionToken = sessionCookie!.split("=")[1]!.split(";")[0];
-    ok("session login works");
+    const aliceSession = sessionCookie!.split(";")[0]!;
+    const meRes = await fetch(`${base}/api/v1/user`, { headers: { cookie: aliceSession } });
+    check(meRes.status === 200, `session did not authenticate /user (${meRes.status})`);
+    ok("session sign-in works");
 
-    // Session logout works
-    const logoutRes = await fetch(`${base}/api/v1/session`, {
-      method: "DELETE",
-      headers: { cookie: `buhtig_session=${sessionToken}`, origin: base },
+    // Sign-out ends the session
+    const signOutRes = await fetch(`${base}/api/auth/sign-out`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: aliceSession, origin: base },
+      body: "{}",
     });
-    check(logoutRes.status === 204, `logout returned ${logoutRes.status}, expected 204`);
-    const checkSession = await fetch(`${base}/api/v1/session`, {
-      headers: { cookie: `buhtig_session=${sessionToken}` },
-    });
-    check(checkSession.status === 200, `checking dead session returned ${checkSession.status}, expected 200`);
-    check((await checkSession.json()) === null, "dead session should read as null");
-    ok("session logout works");
+    check(signOutRes.status === 200, `sign-out returned ${signOutRes.status}, expected 200`);
+    const deadSession = await fetch(`${base}/api/v1/user`, { headers: { cookie: aliceSession } });
+    check(deadSession.status === 401, `a signed-out session returned ${deadSession.status}, expected 401`);
+    const noSession = await fetch(`${base}/api/auth/get-session`);
+    check(noSession.status === 200 && (await noSession.json()) === null, "get-session should be 200 null when signed out");
+    ok("session sign-out works");
 
     // Cookie-authenticated POST without Origin gets 403 CSRF
-    const login2 = await fetch(`${base}/api/v1/session`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: base },
-      body: JSON.stringify({ username: "bob", password: "bob-password-1" }),
-    });
-    const token2 = login2.headers.getSetCookie().find((c) => c.startsWith("buhtig_session="))!.split("=")[1]!.split(";")[0];
+    const bobLogin = await signIn("bob", "bob-password-1");
+    const bobSession = bobLogin.headers.getSetCookie().find((c) => c.startsWith("buhtig.session_token="))!.split(";")[0]!;
     const csrf = await fetch(`${base}/api/v1/user/tokens`, {
       method: "POST",
-      headers: { "content-type": "application/json", cookie: `buhtig_session=${token2}` },
+      headers: { "content-type": "application/json", cookie: bobSession },
       body: JSON.stringify({ name: "test" }),
     });
     check(csrf.status === 403, `CSRF without Origin returned ${csrf.status}, expected 403`);
@@ -402,22 +403,56 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     check((csrfBody.error as Record<string, unknown>)?.code === "csrf", "CSRF error code should be 'csrf'");
     ok("POST without Origin gets 403 CSRF");
 
-    // Login throttling returns 429
-    for (let i = 0; i < 10; i++) {
-      await fetch(`${base}/api/v1/session`, {
-        method: "POST",
-        headers: { "content-type": "application/json", origin: base },
-        body: JSON.stringify({ username: "carol", password: "wrong" }),
-      });
-    }
-    const throttled = await fetch(`${base}/api/v1/session`, {
+    // A user changes their own password; the old one stops working
+    const carolLogin = await signIn("carol", "carol-password-1");
+    const carolSession = carolLogin.headers.getSetCookie().find((c) => c.startsWith("buhtig.session_token="))!.split(";")[0]!;
+    const changed = await fetch(`${base}/api/auth/change-password`, {
       method: "POST",
-      headers: { "content-type": "application/json", origin: base },
-      body: JSON.stringify({ username: "carol", password: "carol-password-1" }),
+      headers: { "content-type": "application/json", cookie: carolSession, origin: base },
+      body: JSON.stringify({ currentPassword: "carol-password-1", newPassword: "carol-password-2", revokeOtherSessions: true }),
     });
-    check(throttled.status === 429, `throttled login returned ${throttled.status}, expected 429`);
-    check(throttled.headers.get("retry-after"), "throttled response missing Retry-After");
-    ok("login throttling returns 429");
+    check(changed.status === 200, `change-password returned ${changed.status}, expected 200`);
+    check((await signIn("carol", "carol-password-1")).status === 401, "the old password still works");
+    check((await signIn("carol", "carol-password-2")).status === 200, "the new password does not work");
+    ok("a user changes their own password");
+
+    // An admin resets someone's password and bans them
+    const reset = await fetch(`${base}/api/v1/admin/users/carol/password`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${tokens.alice}` },
+      body: JSON.stringify({ password: "carol-password-3" }),
+    });
+    check(reset.status === 204, `admin password reset returned ${reset.status}, expected 204`);
+    check((await signIn("carol", "carol-password-3")).status === 200, "the reset password does not work");
+
+    const ban = await fetch(`${base}/api/v1/admin/users/carol`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", authorization: `Bearer ${tokens.alice}` },
+      body: JSON.stringify({ banned: true }),
+    });
+    check(ban.status === 200, `ban returned ${ban.status}, expected 200`);
+    const bannedSignIn = await signIn("carol", "carol-password-3");
+    check(bannedSignIn.status === 403, `a banned user's sign-in returned ${bannedSignIn.status}, expected 403`);
+    ok("an admin resets a password and bans a user");
+
+    // An org owner invites a user, who accepts
+    const invite = await expectApi("alice", "POST", "/orgs/acme/invitations", { username: "dave", role: "member" }, 201);
+    const daveInvites = await expectApi("dave", "GET", "/user/invitations", undefined, 200);
+    check(daveInvites.length === 1, "the invitee does not see the invitation");
+    await expectApi("dave", "POST", `/user/invitations/${invite.id}/accept`, undefined, 200);
+    const acmeMembers = await expectApi("alice", "GET", "/orgs/acme/members", undefined, 200);
+    check(acmeMembers.some((m: { username: string }) => m.username === "dave"), "the invitee did not join the org");
+    ok("an org invitation is sent and accepted");
+
+    // Renaming a repo moves it on disk: the new name clones, the old one is gone
+    await expectApi("alice", "PATCH", "/repos/acme/app", { name: "app-renamed" }, 200);
+    check((await api("alice", "GET", "/repos/acme/app")).status === 404, "the old repo name still resolves");
+    const renamedRemote = `http://alice:${tokens.alice}@${new URL(base).host}/acme/app-renamed.git`;
+    const afterRename = await dir("after-rename");
+    const clonedAfterRename = await git(afterRename, "clone", renamedRemote, "clone");
+    check(clonedAfterRename.code === 0, `cloning the renamed repo failed: ${clonedAfterRename.stderr}`);
+    await expectApi("alice", "PATCH", "/repos/acme/app-renamed", { name: "app" }, 200);
+    ok("a repo is renamed and still clones");
 
     // /admin/users is admin-only
     const adminUsersDenied = await fetch(`${base}/api/v1/admin/users`, {

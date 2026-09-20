@@ -1,16 +1,14 @@
 import type { MiddlewareHandler } from "hono";
-import { getCookieValue } from "./cookies.ts";
 import { unauthorized } from "../api/errors.ts";
 import type { AppContext, AppEnv } from "../server.ts";
 import { authenticateToken } from "../services/tokens.ts";
-import { getSessionUser } from "../services/sessions.ts";
-import { getUserByUsername, verifyPassword, type User } from "../services/users.ts";
+import { getUserById, getUserByUsername, verifyPassword, type User } from "../services/users.ts";
 
 export interface AuthInfo {
   user: User;
-  /** The token that authenticated the request; null when a password was used (git basic auth only). */
+  /** The token that authenticated the request; null when a password or a session was used. */
   tokenId: number | null;
-  /** True when authenticated via session cookie. */
+  /** True when authenticated by the Better Auth session cookie. */
   isSessionAuth?: boolean;
 }
 
@@ -50,15 +48,24 @@ async function resolveCredentials(ctx: AppContext, header: string, opts: AuthOpt
       return hit.user.username.toLowerCase() === username.toLowerCase() ? { user: hit.user, tokenId: hit.tokenId } : null;
     }
     if (opts.allowPassword && getUserByUsername(ctx.db, username)) {
-      const user = await verifyPassword(ctx.db, username, secret);
+      const user = await verifyPassword(ctx.auth, ctx.db, username, secret);
       if (user) return { user, tokenId: null };
     }
   }
   return null;
 }
 
+/** The Better Auth session behind this request's cookies, as a buhtig user. */
+export async function sessionUser(ctx: AppContext, headers: Headers): Promise<User | null> {
+  if (!headers.get("cookie")) return null;
+  const session = await ctx.auth.api.getSession({ headers });
+  if (!session?.user?.id) return null;
+  const user = getUserById(ctx.db, session.user.id);
+  return user && !user.banned ? user : null;
+}
+
 /**
- * Sets `auth` on the context. No Authorization header means check for session cookie.
+ * Sets `auth` on the context: a bearer token, git basic auth, or the Better Auth session cookie.
  * Bad, expired or revoked credentials are a 401 even on routes anonymous users could read.
  */
 export function authenticate(opts: AuthOptions = {}): MiddlewareHandler<AppEnv> {
@@ -71,16 +78,8 @@ export function authenticate(opts: AuthOptions = {}): MiddlewareHandler<AppEnv> 
       return next();
     }
 
-    const cookieHeader = c.req.header("cookie");
-    const sessionToken = getCookieValue(cookieHeader, "buhtig_session");
-    if (sessionToken) {
-      const user = await getSessionUser(c.get("ctx").db, sessionToken);
-      if (!user) throw unauthorized("Invalid or expired session", opts.challenge);
-      c.set("auth", { user, tokenId: null, isSessionAuth: true });
-      return next();
-    }
-
-    c.set("auth", null);
+    const user = await sessionUser(c.get("ctx"), c.req.raw.headers);
+    c.set("auth", user ? { user, tokenId: null, isSessionAuth: true } : null);
     return next();
   };
 }

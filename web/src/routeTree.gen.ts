@@ -13,10 +13,12 @@ import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as AuthenticatedOwnerRouteImport } from './routes/_authenticated/$owner'
+import { Route as AuthenticatedInvitationsRouteImport } from './routes/_authenticated/invitations'
 import { Route as AuthenticatedNewRouteImport } from './routes/_authenticated/new'
 import { Route as AuthenticatedOwnerRepoRouteImport } from './routes/_authenticated/$owner_.$repo'
 import { Route as AuthenticatedAdminUsersRouteImport } from './routes/_authenticated/admin/users'
 import { Route as AuthenticatedOrgsNewRouteImport } from './routes/_authenticated/orgs/new'
+import { Route as AuthenticatedSettingsAccountRouteImport } from './routes/_authenticated/settings/account'
 import { Route as AuthenticatedSettingsTokensRouteImport } from './routes/_authenticated/settings/tokens'
 import { Route as AuthenticatedOwnerRepoIndexRouteImport } from './routes/_authenticated/$owner_.$repo.index'
 import { Route as AuthenticatedOwnerRepoBranchesRouteImport } from './routes/_authenticated/$owner_.$repo.branches'
@@ -66,6 +68,12 @@ const AuthenticatedOwnerRoute = AuthenticatedOwnerRouteImport.update({
   path: '/$owner',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedInvitationsRoute =
+  AuthenticatedInvitationsRouteImport.update({
+    id: '/invitations',
+    path: '/invitations',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedNewRoute = AuthenticatedNewRouteImport.update({
   id: '/new',
   path: '/new',
@@ -86,6 +94,12 @@ const AuthenticatedOrgsNewRoute = AuthenticatedOrgsNewRouteImport.update({
   path: '/orgs/new',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedSettingsAccountRoute =
+  AuthenticatedSettingsAccountRouteImport.update({
+    id: '/settings/account',
+    path: '/settings/account',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedSettingsTokensRoute =
   AuthenticatedSettingsTokensRouteImport.update({
     id: '/settings/tokens',
@@ -265,10 +279,12 @@ export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
   '/login': typeof LoginRoute
   '/$owner': typeof AuthenticatedOwnerRoute
+  '/invitations': typeof AuthenticatedInvitationsRoute
   '/new': typeof AuthenticatedNewRoute
   '/$owner/$repo': typeof AuthenticatedOwnerRepoRouteWithChildren
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/orgs/new': typeof AuthenticatedOrgsNewRoute
+  '/settings/account': typeof AuthenticatedSettingsAccountRoute
   '/settings/tokens': typeof AuthenticatedSettingsTokensRoute
   '/$owner/$repo/branches': typeof AuthenticatedOwnerRepoBranchesRoute
   '/$owner/$repo/labels': typeof AuthenticatedOwnerRepoLabelsRoute
@@ -302,10 +318,12 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/$owner': typeof AuthenticatedOwnerRoute
+  '/invitations': typeof AuthenticatedInvitationsRoute
   '/new': typeof AuthenticatedNewRoute
   '/': typeof AuthenticatedIndexRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/orgs/new': typeof AuthenticatedOrgsNewRoute
+  '/settings/account': typeof AuthenticatedSettingsAccountRoute
   '/settings/tokens': typeof AuthenticatedSettingsTokensRoute
   '/$owner/$repo/branches': typeof AuthenticatedOwnerRepoBranchesRoute
   '/$owner/$repo/labels': typeof AuthenticatedOwnerRepoLabelsRoute
@@ -339,11 +357,13 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/login': typeof LoginRoute
   '/_authenticated/$owner': typeof AuthenticatedOwnerRoute
+  '/_authenticated/invitations': typeof AuthenticatedInvitationsRoute
   '/_authenticated/new': typeof AuthenticatedNewRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/$owner_/$repo': typeof AuthenticatedOwnerRepoRouteWithChildren
   '/_authenticated/admin/users': typeof AuthenticatedAdminUsersRoute
   '/_authenticated/orgs/new': typeof AuthenticatedOrgsNewRoute
+  '/_authenticated/settings/account': typeof AuthenticatedSettingsAccountRoute
   '/_authenticated/settings/tokens': typeof AuthenticatedSettingsTokensRoute
   '/_authenticated/$owner_/$repo/branches': typeof AuthenticatedOwnerRepoBranchesRoute
   '/_authenticated/$owner_/$repo/labels': typeof AuthenticatedOwnerRepoLabelsRoute
@@ -380,10 +400,12 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/$owner'
+    | '/invitations'
     | '/new'
     | '/$owner/$repo'
     | '/admin/users'
     | '/orgs/new'
+    | '/settings/account'
     | '/settings/tokens'
     | '/$owner/$repo/branches'
     | '/$owner/$repo/labels'
@@ -417,10 +439,12 @@ export interface FileRouteTypes {
   to:
     | '/login'
     | '/$owner'
+    | '/invitations'
     | '/new'
     | '/'
     | '/admin/users'
     | '/orgs/new'
+    | '/settings/account'
     | '/settings/tokens'
     | '/$owner/$repo/branches'
     | '/$owner/$repo/labels'
@@ -453,11 +477,13 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/login'
     | '/_authenticated/$owner'
+    | '/_authenticated/invitations'
     | '/_authenticated/new'
     | '/_authenticated/'
     | '/_authenticated/$owner_/$repo'
     | '/_authenticated/admin/users'
     | '/_authenticated/orgs/new'
+    | '/_authenticated/settings/account'
     | '/_authenticated/settings/tokens'
     | '/_authenticated/$owner_/$repo/branches'
     | '/_authenticated/$owner_/$repo/labels'
@@ -524,6 +550,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOwnerRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/invitations': {
+      id: '/_authenticated/invitations'
+      path: '/invitations'
+      fullPath: '/invitations'
+      preLoaderRoute: typeof AuthenticatedInvitationsRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/new': {
       id: '/_authenticated/new'
       path: '/new'
@@ -550,6 +583,13 @@ declare module '@tanstack/react-router' {
       path: '/orgs/new'
       fullPath: '/orgs/new'
       preLoaderRoute: typeof AuthenticatedOrgsNewRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/settings/account': {
+      id: '/_authenticated/settings/account'
+      path: '/settings/account'
+      fullPath: '/settings/account'
+      preLoaderRoute: typeof AuthenticatedSettingsAccountRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/settings/tokens': {
@@ -860,11 +900,13 @@ const AuthenticatedOwnerRepoRouteWithChildren =
 
 interface AuthenticatedRouteChildren {
   AuthenticatedOwnerRoute: typeof AuthenticatedOwnerRoute
+  AuthenticatedInvitationsRoute: typeof AuthenticatedInvitationsRoute
   AuthenticatedNewRoute: typeof AuthenticatedNewRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedOwnerRepoRoute: typeof AuthenticatedOwnerRepoRouteWithChildren
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRoute
   AuthenticatedOrgsNewRoute: typeof AuthenticatedOrgsNewRoute
+  AuthenticatedSettingsAccountRoute: typeof AuthenticatedSettingsAccountRoute
   AuthenticatedSettingsTokensRoute: typeof AuthenticatedSettingsTokensRoute
   AuthenticatedOrgsOrgPeopleRoute: typeof AuthenticatedOrgsOrgPeopleRoute
   AuthenticatedOrgsOrgSettingsRoute: typeof AuthenticatedOrgsOrgSettingsRoute
@@ -874,11 +916,13 @@ interface AuthenticatedRouteChildren {
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedOwnerRoute: AuthenticatedOwnerRoute,
+  AuthenticatedInvitationsRoute: AuthenticatedInvitationsRoute,
   AuthenticatedNewRoute: AuthenticatedNewRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedOwnerRepoRoute: AuthenticatedOwnerRepoRouteWithChildren,
   AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRoute,
   AuthenticatedOrgsNewRoute: AuthenticatedOrgsNewRoute,
+  AuthenticatedSettingsAccountRoute: AuthenticatedSettingsAccountRoute,
   AuthenticatedSettingsTokensRoute: AuthenticatedSettingsTokensRoute,
   AuthenticatedOrgsOrgPeopleRoute: AuthenticatedOrgsOrgPeopleRoute,
   AuthenticatedOrgsOrgSettingsRoute: AuthenticatedOrgsOrgSettingsRoute,

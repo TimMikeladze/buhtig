@@ -1,4 +1,10 @@
-/** Migrations are TypeScript string constants so they are embedded in the compiled binary. Append only; never edit an applied one. */
+/**
+ * Migrations are TypeScript string constants so they are embedded in the compiled binary. Append only; never edit an applied one.
+ *
+ * v0.3 reset this list: identity (users, sessions, orgs, org members, teams, team members) moved to Better Auth's own
+ * tables, which its migrator creates in the same database before these run. What is left here is buhtig's own data,
+ * keyed by Better Auth's TEXT ids: `user(id)`, `organization(id)` and `team(id)`. There is no upgrade from v0.2.
+ */
 export interface Migration {
   id: number;
   name: string;
@@ -6,27 +12,16 @@ export interface Migration {
 }
 
 const M001_SETTINGS = `
-CREATE TABLE settings (
+CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
 `;
 
-const M002_USERS = `
-CREATE TABLE users (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  password_hash TEXT NOT NULL,
-  is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-);
-`;
-
-const M003_TOKENS = `
+const M002_TOKENS = `
 CREATE TABLE tokens (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   token_hash TEXT NOT NULL UNIQUE,
   expires_at TEXT,
@@ -37,28 +32,11 @@ CREATE TABLE tokens (
 CREATE INDEX tokens_user_id ON tokens(user_id);
 `;
 
-const M004_ORGS = `
-CREATE TABLE orgs (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  description TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-);
-CREATE TABLE org_members (
-  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  role TEXT NOT NULL CHECK (role IN ('owner', 'member')),
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  PRIMARY KEY (org_id, user_id)
-);
-CREATE INDEX org_members_user_id ON org_members(user_id);
-`;
-
-const M005_REPOS = `
+const M003_REPOS = `
 CREATE TABLE repos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  owner_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
-  owner_org_id INTEGER REFERENCES orgs(id) ON DELETE CASCADE,
+  owner_user_id TEXT REFERENCES user(id) ON DELETE CASCADE,
+  owner_org_id TEXT REFERENCES organization(id) ON DELETE CASCADE,
   name TEXT NOT NULL COLLATE NOCASE,
   description TEXT NOT NULL DEFAULT '',
   visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'internal', 'public')),
@@ -70,24 +48,9 @@ CREATE UNIQUE INDEX repos_user_name ON repos(owner_user_id, name) WHERE owner_us
 CREATE UNIQUE INDEX repos_org_name ON repos(owner_org_id, name) WHERE owner_org_id IS NOT NULL;
 `;
 
-const M006_TEAMS = `
-CREATE TABLE teams (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
-  name TEXT NOT NULL COLLATE NOCASE,
-  description TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  UNIQUE (org_id, name)
-);
-CREATE TABLE team_members (
-  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  PRIMARY KEY (team_id, user_id)
-);
-CREATE INDEX team_members_user_id ON team_members(user_id);
+const M004_TEAM_REPOS = `
 CREATE TABLE team_repos (
-  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  team_id TEXT NOT NULL REFERENCES team(id) ON DELETE CASCADE,
   repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
   permission TEXT NOT NULL CHECK (permission IN ('read', 'write', 'admin')),
   PRIMARY KEY (team_id, repo_id)
@@ -95,10 +58,10 @@ CREATE TABLE team_repos (
 CREATE INDEX team_repos_repo_id ON team_repos(repo_id);
 `;
 
-const M007_COLLABORATORS = `
+const M005_COLLABORATORS = `
 CREATE TABLE collaborators (
   repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
   permission TEXT NOT NULL CHECK (permission IN ('read', 'write', 'admin')),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   PRIMARY KEY (repo_id, user_id)
@@ -106,7 +69,8 @@ CREATE TABLE collaborators (
 CREATE INDEX collaborators_user_id ON collaborators(user_id);
 `;
 
-const M008_ISSUES = `
+/** Authors are nullable: deleting a user leaves their issues and comments behind, attributed to a ghost. */
+const M006_ISSUES = `
 CREATE TABLE issue_counters (
   repo_id INTEGER PRIMARY KEY REFERENCES repos(id) ON DELETE CASCADE,
   last_number INTEGER NOT NULL
@@ -119,7 +83,7 @@ CREATE TABLE issues (
   title TEXT NOT NULL,
   body TEXT NOT NULL DEFAULT '',
   state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'closed')),
-  author_id INTEGER NOT NULL REFERENCES users(id),
+  author_id TEXT REFERENCES user(id) ON DELETE SET NULL,
   closed_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -143,14 +107,14 @@ CREATE TABLE issue_labels (
 CREATE INDEX issue_labels_label_id ON issue_labels(label_id);
 CREATE TABLE issue_assignees (
   issue_id INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
   PRIMARY KEY (issue_id, user_id)
 );
 CREATE INDEX issue_assignees_user_id ON issue_assignees(user_id);
 CREATE TABLE comments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   issue_id INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-  author_id INTEGER NOT NULL REFERENCES users(id),
+  author_id TEXT REFERENCES user(id) ON DELETE SET NULL,
   body TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -158,7 +122,7 @@ CREATE TABLE comments (
 CREATE INDEX comments_issue_id ON comments(issue_id);
 `;
 
-const M009_PULLS = `
+const M007_PULLS = `
 CREATE TABLE pulls (
   issue_id INTEGER PRIMARY KEY REFERENCES issues(id) ON DELETE CASCADE,
   head_ref TEXT NOT NULL,
@@ -167,14 +131,14 @@ CREATE TABLE pulls (
   base_sha TEXT NOT NULL,
   merged INTEGER NOT NULL DEFAULT 0,
   merged_at TEXT,
-  merged_by INTEGER REFERENCES users(id),
+  merged_by TEXT REFERENCES user(id) ON DELETE SET NULL,
   merge_method TEXT CHECK (merge_method IN ('merge', 'squash')),
   merge_commit_sha TEXT
 );
 CREATE TABLE pull_reviews (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   issue_id INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-  author_id INTEGER NOT NULL REFERENCES users(id),
+  author_id TEXT REFERENCES user(id) ON DELETE SET NULL,
   state TEXT NOT NULL CHECK (state IN ('APPROVED', 'CHANGES_REQUESTED', 'COMMENTED')),
   body TEXT NOT NULL DEFAULT '',
   commit_sha TEXT NOT NULL,
@@ -183,7 +147,7 @@ CREATE TABLE pull_reviews (
 CREATE INDEX pull_reviews_issue_id ON pull_reviews(issue_id);
 `;
 
-const M010_BRANCH_PROTECTIONS = `
+const M008_BRANCH_PROTECTIONS = `
 CREATE TABLE branch_protections (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
@@ -197,7 +161,7 @@ CREATE TABLE branch_protections (
 );
 `;
 
-const M011_WEBHOOKS = `
+const M009_WEBHOOKS = `
 CREATE TABLE webhooks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
@@ -236,29 +200,14 @@ CREATE TABLE webhook_attempts (
 CREATE INDEX webhook_attempts_delivery_id ON webhook_attempts(delivery_id, id);
 `;
 
-const M012_SESSIONS = `
-CREATE TABLE sessions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  token_hash TEXT NOT NULL UNIQUE,
-  expires_at TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-);
-CREATE INDEX sessions_user_id ON sessions(user_id);
-CREATE INDEX sessions_expires_at ON sessions(expires_at);
-`;
-
 export const migrations: Migration[] = [
   { id: 1, name: "settings", sql: M001_SETTINGS },
-  { id: 2, name: "users", sql: M002_USERS },
-  { id: 3, name: "tokens", sql: M003_TOKENS },
-  { id: 4, name: "orgs", sql: M004_ORGS },
-  { id: 5, name: "repos", sql: M005_REPOS },
-  { id: 6, name: "teams", sql: M006_TEAMS },
-  { id: 7, name: "collaborators", sql: M007_COLLABORATORS },
-  { id: 8, name: "issues", sql: M008_ISSUES },
-  { id: 9, name: "pulls", sql: M009_PULLS },
-  { id: 10, name: "branch_protections", sql: M010_BRANCH_PROTECTIONS },
-  { id: 11, name: "webhooks", sql: M011_WEBHOOKS },
-  { id: 12, name: "sessions", sql: M012_SESSIONS },
+  { id: 2, name: "tokens", sql: M002_TOKENS },
+  { id: 3, name: "repos", sql: M003_REPOS },
+  { id: 4, name: "team_repos", sql: M004_TEAM_REPOS },
+  { id: 5, name: "collaborators", sql: M005_COLLABORATORS },
+  { id: 6, name: "issues", sql: M006_ISSUES },
+  { id: 7, name: "pulls", sql: M007_PULLS },
+  { id: 8, name: "branch_protections", sql: M008_BRANCH_PROTECTIONS },
+  { id: 9, name: "webhooks", sql: M009_WEBHOOKS },
 ];

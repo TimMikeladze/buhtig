@@ -22,7 +22,7 @@ const j = async (r: Response): Promise<any> => r.json();
 beforeAll(async () => {
   srv = await startTestServer();
   for (const name of ["olivia", "tara", "sam", "outsider", "root"]) {
-    const user = await createUser(srv.ctx.db, { username: name, email: `${name}@example.com`, password: "password-" + name, isAdmin: name === "root" });
+    const user = await createUser(srv.ctx.auth, srv.ctx.db, { username: name, email: `${name}@example.com`, password: "password-" + name, isAdmin: name === "root" });
     tokens[name] = createToken(srv.ctx.db, user.id, { name: "t" }).token;
   }
 });
@@ -201,7 +201,7 @@ describe("orgs and members", () => {
     expect((await api("olivia", "POST", "/orgs", { name: "ACME" })).status).toBe(409);
     expect((await api("olivia", "POST", "/orgs", { name: "bad name" })).status).toBe(400);
     await api("olivia", "POST", "/orgs", { name: "group" });
-    await expect(createUser(srv.ctx.db, { username: "Group", email: "g@example.com", password: "password-g" })).rejects.toThrow(/taken/);
+    await expect(createUser(srv.ctx.auth, srv.ctx.db, { username: "Group", email: "g@example.com", password: "password-g" })).rejects.toThrow(/taken/);
   });
 
   test("roles: owners manage; the last owner stays; members can leave", async () => {
@@ -241,6 +241,6 @@ describe("orgs and members", () => {
     expect(existsSync(join(srv.dataDir, "repos", "acme"))).toBe(false);
     expect((await api("sam", "GET", "/orgs/acme")).status).toBe(404);
     expect((await api("olivia", "GET", "/repos/acme/widgets")).status).toBe(404);
-    expect(srv.ctx.db.query("SELECT COUNT(*) AS n FROM teams WHERE org_id NOT IN (SELECT id FROM orgs)").get()).toEqual({ n: 0 });
+    expect(srv.ctx.db.query("SELECT COUNT(*) AS n FROM team WHERE organizationId NOT IN (SELECT id FROM organization)").get()).toEqual({ n: 0 });
   });
 });

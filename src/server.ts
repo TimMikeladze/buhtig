@@ -14,10 +14,14 @@ import { pullsRouter } from "./api/pulls.ts";
 import { reposRouter } from "./api/repos.ts";
 import { teamsRouter } from "./api/teams.ts";
 import { usersRouter } from "./api/users.ts";
-import { sessionRouter, sessionUnauthRouter } from "./api/session.ts";
+import { invitationsRouter } from "./api/invitations.ts";
+import { rateLimit } from "./api/ratelimit.ts";
+import { authConfigFromEnv, type Auth } from "./auth/better-auth.ts";
 import { authenticate, type AuthInfo } from "./auth/middleware.ts";
 import { csrfCheck } from "./auth/csrf.ts";
-import { openDb } from "./db/index.ts";
+import { openData } from "./db/index.ts";
+import { requestLog } from "./log.ts";
+import { VERSION } from "./version.ts";
 import { checkGit } from "./git/exec.ts";
 import { WebhookDispatcher, type DispatcherOptions } from "./services/webhooks.ts";
 import { resolveWebAssets, webMiddleware, type WebAssets } from "./web/index.ts";
@@ -25,6 +29,12 @@ import { resolveWebAssets, webMiddleware, type WebAssets } from "./web/index.ts"
 /** Shared, HTTP-free state handed to routers and services. */
 export interface AppContext {
   db: Database;
+  /** Better Auth: users, passwords, sessions, roles, orgs and teams. */
+  auth: Auth;
+  /** Believe `X-Forwarded-For` (set by BUHTIG_TRUST_PROXY=1). */
+  trustProxy?: boolean;
+  /** False turns off both rate limiters (tests). */
+  rateLimit?: boolean;
   dataDir: string;
   /** Per-process secret the pre-receive hook presents when it calls back into the server. */
   internalSecret: string;
@@ -44,25 +54,29 @@ export type AppEnv = { Variables: { ctx: AppContext; auth: AuthInfo | null } };
 
 export function createApp(ctx: AppContext): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
+  app.use("*", requestLog());
   app.use("*", async (c, next) => {
     if (ctx.ready) await ctx.ready;
     c.set("ctx", ctx);
     await next();
   });
 
-  const health = (c: { json: (v: unknown) => Response }) => c.json({ status: "ok" });
+  const health = (c: { json: (v: unknown) => Response }) => c.json({ status: "ok", version: VERSION });
   app.get("/healthz", health);
   app.get("/api/v1/healthz", health);
 
   app.route("/", gitRouter);
   app.route("/internal", internalRouter);
 
+  // Better Auth owns everything under /api/auth: sign-in, sessions, password changes, user admin, orgs.
+  app.on(["GET", "POST"], "/api/auth/*", (c) => ctx.auth.handler(c.req.raw));
+
   const api = new Hono<AppEnv>();
-  api.route("/", sessionUnauthRouter);
   api.use("*", authenticate());
   api.use("*", csrfCheck());
-  api.route("/", sessionRouter);
+  api.use("*", rateLimit());
   api.route("/", usersRouter);
+  api.route("/", invitationsRouter);
   api.route("/", orgsRouter);
   api.route("/", teamsRouter);
   api.route("/", reposRouter);
@@ -91,6 +105,10 @@ export interface StartOptions {
   webhooks?: Partial<DispatcherOptions>;
   /** Demo mode: page loads are signed in as the demo user. Only ever with host 127.0.0.1. */
   demo?: boolean;
+  /** Dev mode: Better Auth trusts any request origin, so Vite on another port works. */
+  dev?: boolean;
+  /** False turns off the rate limiters; tests would otherwise trip the sign-in limit on their own traffic. */
+  rateLimit?: boolean;
   /** The UI files to serve; by default the embedded ones, else web/dist. Tests pass a fixture. */
   web?: WebAssets;
   /** Hold every request until this settles: the port opens before the demo is seeded. */
@@ -130,9 +148,13 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
   await checkGit();
   const web = opts.web ?? (await resolveWebAssets());
   mkdirSync(join(opts.dataDir, "repos"), { recursive: true });
-  const db = openDb(join(opts.dataDir, "buhtig.db"));
+  const authCfg = authConfigFromEnv({ dev: opts.dev || opts.demo || undefined, rateLimit: opts.rateLimit });
+  const { db, auth } = await openData(join(opts.dataDir, "buhtig.db"), authCfg);
   const ctx: AppContext = {
     db,
+    auth,
+    trustProxy: authCfg.trustProxy,
+    rateLimit: opts.rateLimit,
     dataDir: opts.dataDir,
     internalSecret: crypto.randomUUID() + crypto.randomUUID(),
     url: "",

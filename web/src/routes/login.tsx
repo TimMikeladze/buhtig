@@ -1,9 +1,9 @@
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { api, safeNext, ApiError } from "@/lib/api";
+import { safeNext } from "@/lib/api";
+import { authClient } from "@/lib/auth-client";
 import { fetchSession, SESSION_KEY } from "@/lib/session";
-import type { User } from "@/lib/types";
 
 interface LoginSearchParams {
   next?: string;
@@ -38,22 +38,24 @@ function LoginPage() {
   }, [session, search.next, navigate]);
 
   const loginMutation = useMutation({
-    mutationFn: (creds: { username: string; password: string }) =>
-      api.post<User>("/session", creds, { noRedirect: true }),
+    mutationFn: async (creds: { username: string; password: string }) => {
+      const { error } = await authClient.signIn.username(creds);
+      if (error) {
+        const failure = new Error(error.message || "Invalid username or password") as Error & { status?: number };
+        failure.status = error.status;
+        throw failure;
+      }
+      // Ask the server who we are in buhtig's own shape (is_admin, username).
+      return fetchSession();
+    },
     onSuccess: (user) => {
       // The session query still holds "signed out"; updating it lets the effect above navigate.
       queryClient.setQueryData(SESSION_KEY, user);
     },
-    onError: (error) => {
-      setErrorMessage(undefined);
-      if (error instanceof ApiError) {
-        setErrorCode(error.code);
-        if (error.code !== "too_many_requests") {
-          setErrorMessage(error.message);
-        }
-      } else if (error instanceof Error) {
-        setErrorMessage(error.message);
-      }
+    onError: (error: Error & { status?: number }) => {
+      // 429 is the sign-in rate limit; 403 is a banned account.
+      setErrorCode(error.status === 429 ? "too_many_requests" : "unauthorized");
+      setErrorMessage(error.status === 429 ? undefined : error.message);
     },
   });
 

@@ -1,6 +1,8 @@
 # buhtig
 
-Self-hostable git hosting for teams, shipped as **one Bun binary**. It has GitHub's core: repos, orgs, teams, issues, pull requests, branch protection and webhooks. You reach it through a web UI (built into the binary), a JSON API at `/api/v1` and git smart HTTP.
+Self-hostable git hosting for teams, shipped as **one Bun binary**. It has GitHub's core: repos, orgs (members, roles, invitations and teams), issues, pull requests, branch protection and webhooks. You reach it through a web UI (built into the binary), a JSON API at `/api/v1` and git smart HTTP.
+
+Identity — users, passwords, sessions, roles, orgs and teams — is [Better Auth](https://better-auth.com) running inside the same binary, at `/api/auth`. See `docs/auth-spec.md`.
 
 All you need on the server is the `buhtig` file and `git` (2.38 or newer) on `PATH`. Git is checked at startup.
 
@@ -65,8 +67,8 @@ Screens:
 
 | Area | Paths |
 | --- | --- |
-| Account | `/login`, `/` (your repos, orgs, open PRs and issues), `/new`, `/orgs/new`, `/settings/tokens`, `/admin/users` |
-| Users and orgs | `/:owner`, `/orgs/:org/people`, `/orgs/:org/teams`, `/orgs/:org/teams/:id`, `/orgs/:org/settings` |
+| Account | `/login`, `/` (your repos, orgs, open PRs and issues), `/new`, `/orgs/new`, `/settings/account` (password, sessions), `/settings/tokens`, `/invitations`, `/admin/users` |
+| Users and orgs | `/:owner`, `/orgs/:org/people` (owners invite from here), `/orgs/:org/teams`, `/orgs/:org/teams/:id`, `/orgs/:org/settings` |
 | Code | `/:o/:r`, `/:o/:r/tree/:ref/*`, `/:o/:r/blob/:ref/*` (highlighted, line numbers, raw link), `/:o/:r/commits/:ref`, `/:o/:r/commit/:sha`, `/:o/:r/branches`, `/:o/:r/tags` |
 | Issues | `/:o/:r/issues`, `/issues/new`, `/issues/:n`, `/:o/:r/labels` |
 | Pull requests | `/:o/:r/compare/:base...:head`, `/pulls`, `/pull/:n`, `/pull/:n/commits`, `/pull/:n/files` (reviews, mergeability, merge or squash) |
@@ -92,21 +94,26 @@ This is a demo: the data is deleted when it stops. Ctrl-C to stop.
 
 `bun run dev` runs the server from source on a free port and Vite with a proxy for `/api` and git paths, then prints Vite's URL. Sign in with a user made by `admin create-user` against the same `--data` dir. `bun run build:web` builds `web/dist` alone. From source, `serve` serves `web/dist` when it exists and otherwise a page telling you to run it.
 
-### Sessions and CSRF
+### Accounts, sessions and CSRF
 
-- `POST /api/v1/session` with `{username, password}` sets `buhtig_session`: 32 random bytes, stored only as a SHA-256 hash, `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` over https (or `X-Forwarded-Proto: https`), 30-day expiry. `DELETE /api/v1/session` ends it. `GET /api/v1/session` returns the user, or `200 null` when signed out (never a 401, so `/login` logs no console error).
-- The API accepts a Bearer token or the session cookie. Git endpoints never take the cookie.
-- CSRF: a cookie-authenticated `POST`, `PUT`, `PATCH` or `DELETE` must carry an `Origin` equal to the request's own origin (or `Sec-Fetch-Site: same-origin`), else `403 {"error":{"code":"csrf",...}}`. Bearer requests are unaffected. Behind a TLS-terminating proxy, pass the public host and `X-Forwarded-Proto` through, since the origin is compared with the URL the server sees.
-- Login throttle: 10 failures per username and IP in 15 minutes, then `429 {"error":{"code":"too_many_requests",...}}` with `Retry-After`. The counters are in memory. A failure never says whether the user exists.
+Better Auth owns identity, mounted at `/api/auth` (the whole handler, so its routes are all there). The buhtig-shaped parts — the name rules, admin user management, orgs — stay on `/api/v1`.
+
+- **Sign in** with `POST /api/auth/sign-in/username` `{username, password}`. It sets `buhtig.session_token`: `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` over https, 30-day expiry, stored hashed. `POST /api/auth/sign-out` ends it, and `GET /api/auth/get-session` returns the session or `200 null` when signed out (never a 401, so `/login` logs no console error).
+- **Change your own password**: `POST /api/auth/change-password` with `revokeOtherSessions: true`. **See and revoke sessions**: `GET /api/auth/list-sessions`, `POST /api/auth/revoke-session`, `POST /api/auth/revoke-other-sessions`. Both are on `/settings/account`.
+- Passwords are scrypt-hashed by Better Auth, minimum 8 characters. Sign-up over HTTP is disabled: admins create users.
+- The `/api/v1` API accepts a Bearer token **or** the session cookie. Git endpoints never take the cookie.
+- **CSRF**: a cookie-authenticated `POST`, `PUT`, `PATCH` or `DELETE` to `/api/v1` must carry an `Origin` equal to the request's own origin (or `Sec-Fetch-Site: same-origin`), else `403 {"error":{"code":"csrf",...}}`. Bearer requests are unaffected. Better Auth applies the same same-origin rule to its own routes — except in dev (`BUHTIG_DEV=1`, which `bun run dev` sets), where any origin is trusted so Vite can run on its own port.
+- **Rate limits**: every `/api/auth` route is limited (100/minute per IP, sign-in 10 per 15 minutes), and `/api/v1` writes are limited to 120/minute per caller with `Retry-After`. Client IPs come from the socket unless `BUHTIG_TRUST_PROXY=1`, in which case `X-Forwarded-For` is believed.
+- **Auth secret**: `$BUHTIG_AUTH_SECRET`, else one generated on first start and kept in the database. Changing it signs everyone out.
 - Reserved names: users and orgs cannot be named `api`, `admin`, `login`, `logout`, `new`, `orgs`, `settings`, `assets`, `internal`, `healthz`, `explore` or `dashboard`.
 
 ### Untrusted content
 
 Repo files, READMEs, issues and PR text render on the session's origin. The raw endpoint (`/api/v1/repos/:o/:r/raw/...`) never serves HTML or SVG: text is `text/plain`, png/jpeg/gif/webp are themselves, everything else is `application/octet-stream`, always with `nosniff` and `Content-Security-Policy: sandbox`. Markdown has raw HTML off and drops unsafe URLs. UI responses carry a CSP (`default-src 'self'`, `frame-ancestors 'none'`), `nosniff` and `Referrer-Policy: same-origin`. Syntax highlighting loads lazily per language.
 
-### Not in v0.2
+### Not in v0.3
 
-Search, notifications, editing files in the browser, line comments on diffs, forks, SSH, OAuth.
+Search, notifications, email, editing files in the browser, line comments on diffs, forks, SSH, OAuth/SSO, CI, LFS, an audit log.
 
 ## CLI
 
@@ -114,12 +121,21 @@ Search, notifications, editing files in the browser, line comments on diffs, for
 buhtig serve [--port 7070] [--host 0.0.0.0] [--data ./buhtig-data]
 buhtig admin create-user <username> --email <e> --password <p> [--admin] [--data <dir>]
 buhtig admin create-token <username> [--name ci] [--expires 30d] [--data <dir>]
+buhtig admin set-password <username> --password <p>   (also signs them out everywhere)
+buhtig admin set-admin <username> [--off]
+buhtig admin set-banned <username> [--off] [--reason <why>]
+buhtig admin list-users
+buhtig admin delete-user <username>                   (also deletes the repos they own)
+buhtig admin backup <file.db>
 buhtig demo [--port 7070]      (seeded sample data on 127.0.0.1, signed in as "demo")
 buhtig hook pre-receive        (internal: run by git)
+buhtig --version
 ```
 
 - `serve` starts the HTTP server. It stops cleanly on SIGINT/SIGTERM.
-- `admin create-user` and `admin create-token` work directly on the data dir, so no server needs to be running. Passwords are hashed with argon2id.
+- Every `admin` subcommand works directly on the data dir, so no server needs to be running. Passwords are hashed by Better Auth (scrypt).
+- `admin delete-user` deletes the user, their sessions, their tokens and the repos they own. What they wrote in other people's repos stays, attributed to a ghost.
+- `admin backup` writes a consistent copy of the database with SQLite's `VACUUM INTO`, safe while the server runs.
 - `--expires` takes durations like `30d`. Without it the token never expires. Tokens can be revoked with `DELETE /api/v1/user/tokens/:id`.
 - `demo` seeds a temp data dir and serves it on `127.0.0.1` (see Web UI).
 - `hook pre-receive` is run by git inside each repo on push. It calls back into the running server to enforce branch protection. It works from source (`bun src/cli.ts hook pre-receive`) and from the compiled binary.
@@ -131,6 +147,11 @@ buhtig hook pre-receive        (internal: run by git)
 | Port | `--port`, else `$PORT` | `7070` |
 | Host | `--host` | `0.0.0.0` |
 | Data dir | `--data`, else `$BUHTIG_DATA` | `./buhtig-data` |
+| Auth secret | `$BUHTIG_AUTH_SECRET` | generated once, kept in the database |
+| Trust `X-Forwarded-For` | `$BUHTIG_TRUST_PROXY=1` | off (the socket address is used) |
+| Dev mode (any origin) | `$BUHTIG_DEV=1` | off; `bun run dev` and `demo` set it |
+| Webhooks to private addresses | `$BUHTIG_ALLOW_PRIVATE_WEBHOOKS=1` | off |
+| Access log | `$BUHTIG_LOG=none` silences it | one line per request |
 
 If the port comes from the default and is busy, buhtig tries the next ports and logs the real URL. An explicit port (`--port` or `$PORT`) that is busy is an error.
 
@@ -146,23 +167,25 @@ Migrations are embedded in the binary and run at startup. The binary reads nothi
 
 ## API
 
-JSON under `/api/v1`. Authenticate with `Authorization: Bearer <token>` or, from a browser, the `buhtig_session` cookie (see Sessions and CSRF). Lists take `?page` and `?per_page` and return a `Link` header. Errors look like `{"error":{"code":"not_found","message":"..."}}`. "Read", "write" and "admin" below mean the caller's permission on the repo; an unreadable repo is a 404. Every route goes through one pure permission function (`src/perm.ts`).
+JSON under `/api/v1`. Authenticate with `Authorization: Bearer <token>` or, from a browser, the `buhtig.session_token` cookie (see Accounts, sessions and CSRF). Ids of users, orgs and teams are opaque strings (Better Auth's). Lists take `?page` and `?per_page` and return a `Link` header. Errors look like `{"error":{"code":"not_found","message":"..."}}`. "Read", "write" and "admin" below mean the caller's permission on the repo; an unreadable repo is a 404. Every route goes through one pure permission function (`src/perm.ts`).
+
+Sign-in, sign-out, the current session, password changes and session revocation are Better Auth's, under `/api/auth` (see Accounts, sessions and CSRF).
 
 ### Users and tokens
 
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/user` | The signed-in user |
-| GET | `/session` | The user behind the session cookie, or `200 null` when signed out (never 401) |
-| POST | `/session` | Sign in with `{username, password}`; sets the `buhtig_session` cookie. Throttled: `429` with `Retry-After` |
-| DELETE | `/session` | Sign out |
 | GET | `/users/:name` | Public profile (id, username, created_at) |
-| GET, POST | `/admin/users` | Admin only: list / create users |
+| GET, POST | `/admin/users` | Admin only: list / create users (buhtig's name rules apply) |
+| PATCH | `/admin/users/:name` | Admin only: `{is_admin?, banned?, ban_reason?}`. You cannot demote or ban yourself |
+| POST | `/admin/users/:name/password` | Admin only: set a password and sign that user out everywhere |
+| DELETE | `/admin/users/:name` | Admin only: delete the user and the repos they own |
 | GET | `/user/tokens` | List your tokens |
 | POST | `/user/tokens` | Create a token (shown once) |
 | DELETE | `/user/tokens/:id` | Revoke |
 | GET | `/users/:name/repos` | Repos of a user that the caller can read |
-| GET | `/healthz` | Also served at `/healthz` without the prefix |
+| GET | `/healthz` | `{status, version}`; also served at `/healthz` without the prefix |
 
 ### Orgs and teams
 
@@ -172,6 +195,11 @@ JSON under `/api/v1`. Authenticate with `Authorization: Bearer <token>` or, from
 | GET, PATCH, DELETE | `/orgs/:org` | |
 | GET | `/orgs/:org/members` | |
 | PUT, DELETE | `/orgs/:org/members/:username` | Role `owner` or `member` |
+| GET, POST | `/orgs/:org/invitations` | Owners: list / invite an existing user by username |
+| DELETE | `/orgs/:org/invitations/:id` | Owners: withdraw an invitation |
+| GET | `/user/invitations` | Invitations waiting for you |
+| POST | `/user/invitations/:id/accept` | Join the org with the invited role |
+| POST | `/user/invitations/:id/reject` | Decline |
 | GET, POST | `/orgs/:org/repos` | List / create a repo in the org |
 | GET, POST | `/orgs/:org/teams` | |
 | GET, PATCH, DELETE | `/teams/:id` | |
@@ -185,7 +213,8 @@ JSON under `/api/v1`. Authenticate with `Authorization: Bearer <token>` or, from
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET, POST | `/user/repos` | List yours / create (visibility `private`, `internal` or `public`) |
-| GET, PATCH, DELETE | `/repos/:owner/:repo` | |
+| GET, PATCH, DELETE | `/repos/:owner/:repo` | `PATCH` takes `name` (a rename moves the repo on disk), `description`, `visibility`, `default_branch` |
+| POST | `/repos/:owner/:repo/transfer` | `{owner}`: hand the repo to yourself or an org you own. Team grants from the old org are dropped; collaborators stay |
 | GET | `/repos/:owner/:repo/collaborators` | |
 | PUT, DELETE | `/repos/:owner/:repo/collaborators/:username` | |
 
@@ -247,7 +276,7 @@ Admin on the repo. `pattern` is a branch name or glob. Flags: `block_force_push`
 
 ### Webhooks
 
-Admin on the repo. Events: `push`, `issues`, `issue_comment`, `pull_request`, `pull_request_review`. Each delivery is a JSON body with headers `X-Buhtig-Event`, `X-Buhtig-Delivery` and `X-Buhtig-Signature-256: sha256=<hmac>` (HMAC-SHA256 of the raw body with the hook's secret). Failed deliveries are retried with backoff and every attempt is logged. Secrets are never returned by the API (only `has_secret`). Retries are in-memory timers: a restart marks pending deliveries `failed`, and you can redeliver them.
+Admin on the repo. Events: `push`, `issues`, `issue_comment`, `pull_request`, `pull_request_review`. A hook URL is resolved and checked before it is saved and again before every delivery: loopback, private, link-local (including `169.254.169.254`), CGNAT and unique-local targets are refused. `BUHTIG_ALLOW_PRIVATE_WEBHOOKS=1` allows them, which is what a homelab wants. Each delivery is a JSON body with headers `X-Buhtig-Event`, `X-Buhtig-Delivery` and `X-Buhtig-Signature-256: sha256=<hmac>` (HMAC-SHA256 of the raw body with the hook's secret). Failed deliveries are retried with backoff and every attempt is logged. Secrets are never returned by the API (only `has_secret`). Retries are in-memory timers: a restart marks pending deliveries `failed`, and you can redeliver them.
 
 | Method | Path |
 | --- | --- |
@@ -270,6 +299,21 @@ Not under `/api/v1`. HTTP basic auth (username + token). Protocol v2 is passed t
 
 `POST /internal/pre-receive` is used by the hook and is guarded by a per-process secret; it is not part of the public API.
 
+## Operating
+
+```sh
+docker build -t buhtig .
+docker run -p 7070:7070 -v buhtig-data:/data buhtig
+```
+
+The image is the binary plus git; the data dir is a volume at `/data`.
+
+- **Backups.** `buhtig admin backup ./buhtig-backup.db --data ./buhtig-data` copies the database consistently while the server runs. The repos under `<data>/repos` are plain bare git repos: copy or rsync that directory alongside the database.
+- **Behind a proxy.** Pass the public host and `X-Forwarded-Proto` through (the origin check compares against the URL the server sees) and set `BUHTIG_TRUST_PROXY=1` so rate limits key on the real client.
+- **Logs.** One line per request on stdout: method, path, status, milliseconds — no query strings, headers or bodies. `BUHTIG_LOG=none` turns it off.
+- **Repacking.** After a push that changed refs, buhtig runs `git gc --auto`, so repos stay packed without a cron job.
+- **Restore.** Put the database back at `<data>/buhtig.db`, restore `<data>/repos`, start `buhtig serve`. Migrations run at startup.
+
 ## Development
 
 ```sh
@@ -282,18 +326,25 @@ bun run demo        # the compiled binary in demo mode
 bun run e2e         # end-to-end run against dist/buhtig (builds it if missing)
 ```
 
+`.github/workflows/ci.yml` runs typecheck, tests, build and e2e on every push and pull request.
+
 Tests run the real `git` CLI against an in-process server on port 0 with a fresh temp data dir, and never touch the network beyond `127.0.0.1`. `bun run e2e` starts the compiled binary on a free port, then drives it with git and fetch: admin and token, org, team, repo, push over HTTP, clone, PR, approve, merge, fetch shows `main` moved, a read-only member's push is rejected, a protected branch rejects a force push, and a local webhook receiver gets a correctly signed `push` event. It prints one line per step and exits non-zero on any failure.
 
 Git is spawned with argument arrays and an env that ignores the host's global and system git config.
 
-## Not in v0.1
+## Versions
 
-(The web UI arrived in v0.2, see above.)
+- **v0.1** — API, git smart HTTP, orgs, teams, issues, pull requests, branch protection, webhooks.
+- **v0.2** — the web UI, inside the same binary.
+- **v0.3** — identity on Better Auth: password changes, password resets, session revocation, user administration (ban and delete), org invitations, repo rename and transfer, a webhook SSRF guard, rate limits, request logs, CI, a Dockerfile and backups. `docs/gaps.md` has the reasoning, `docs/auth-spec.md` the design. **There is no upgrade path from a v0.2 database.**
 
+## Still missing
+
+- Search
+- Notifications and email
 - SSH transport
 - Forks (pull requests are within one repo)
 - CI / Actions
 - LFS
-- Email
 - OAuth / SSO
-- Search
+- An audit log

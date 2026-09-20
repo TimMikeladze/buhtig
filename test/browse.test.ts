@@ -45,7 +45,7 @@ async function commit(n: number, message: string): Promise<string> {
 beforeAll(async () => {
   srv = await startTestServer();
   for (const name of ["olivia", "outsider"]) {
-    const user = await createUser(srv.ctx.db, { username: name, email: `${name}@example.com`, password: "password-" + name });
+    const user = await createUser(srv.ctx.auth, srv.ctx.db, { username: name, email: `${name}@example.com`, password: "password-" + name });
     tokens[name] = createToken(srv.ctx.db, user.id, { name: "t" }).token;
   }
   const created = await srv.fetch("/api/v1/user/repos", { method: "POST", headers: as("olivia"), body: JSON.stringify({ name: "lib" }) });

@@ -85,7 +85,7 @@ describe("merge status", () => {
 });
 
 describe("reviews", () => {
-  const r = (user: string, state: Review["state"]): Review => ({ id: 0, pull_number: 2, user: { id: 1, username: user }, state, body: "", commit_sha: "", submitted_at: "" });
+  const r = (user: string, state: Review["state"]): Review => ({ id: 0, pull_number: 2, user: { id: "1", username: user }, state, body: "", commit_sha: "", submitted_at: "" });
   test("latest approval or change request stands; comments do not override", () => {
     expect(reviewerStandings([r("ana", "CHANGES_REQUESTED"), r("ben", "COMMENTED"), r("ana", "APPROVED"), r("ana", "COMMENTED")])).toEqual([
       { username: "ana", state: "approved" },

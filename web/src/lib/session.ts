@@ -7,9 +7,17 @@ export const SESSION_KEY = ["session"] as const;
 
 const FRESH_MS = 15_000;
 
-/** `GET /session`: 200 with the user, or 200 `null` (a 401 would be a console error on /login). */
-export function fetchSession(): Promise<User | null> {
-  return api.get<User | null>("/session", { noRedirect: true });
+/**
+ * Who is signed in, in buhtig's own shape (`is_admin`, `username`), not Better Auth's.
+ * `GET /api/v1/user` is 401 when signed out, which here is simply "nobody".
+ */
+export async function fetchSession(): Promise<User | null> {
+  try {
+    return await api.get<User>("/user", { noRedirect: true });
+  } catch (error) {
+    if ((error as { status?: number }).status === 401) return null;
+    throw error;
+  }
 }
 
 /** The current user, never trusting a cached "signed out"; a cached user is trusted for a few seconds. */

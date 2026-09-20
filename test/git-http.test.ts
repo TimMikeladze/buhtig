@@ -47,7 +47,7 @@ async function makeWork(name: string, file = "hello.txt", content = "hello\n"): 
 beforeAll(async () => {
   srv = await startTestServer();
   for (const name of ["olivia", "rita", "wes", "outsider"]) {
-    const user = await createUser(srv.ctx.db, { username: name, email: `${name}@example.com`, password: "password-" + name });
+    const user = await createUser(srv.ctx.auth, srv.ctx.db, { username: name, email: `${name}@example.com`, password: "password-" + name });
     tokens[name] = createToken(srv.ctx.db, user.id, { name: "t" }).token;
   }
   stopListening = onPush((_ctx, e) => void pushes.push(e));

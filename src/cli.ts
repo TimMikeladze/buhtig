@@ -7,15 +7,18 @@ import { loadConfig } from "./config.ts";
 import { runPreReceive } from "./hook.ts";
 import { startServer, type RunningServer } from "./server.ts";
 import { seedDemo } from "./services/demo.ts";
+import { VERSION } from "./version.ts";
 
 const USAGE = `buhtig — self-hostable git hosting in one binary
 
 Usage:
   buhtig serve [--port 7070] [--host 0.0.0.0] [--data ./buhtig-data]
-  buhtig admin create-user <username> --email <e> --password <p> [--admin] [--data <dir>]
-  buhtig admin create-token <username> [--name ci] [--expires 30d] [--data <dir>]
+  buhtig admin <command>                         (create-user, create-token, set-password,
+                                                  set-admin, set-banned, list-users,
+                                                  delete-user, backup; run "buhtig admin")
   buhtig demo [--port 7070]                      (seeded sample data on 127.0.0.1, signed in as "demo")
   buhtig hook pre-receive        (internal: run by git)
+  buhtig --version
 `;
 
 async function serve(argv: string[]): Promise<void> {
@@ -43,6 +46,8 @@ async function hook(argv: string[]): Promise<void> {
 async function demo(argv: string[]): Promise<void> {
   const { values } = parseArgs({ args: argv, options: { port: { type: "string" } } });
   const config = loadConfig({ port: values.port }, process.env);
+  // The demo's sample webhook points at a name that cannot resolve; the SSRF guard would reject it.
+  Bun.env.BUHTIG_ALLOW_PRIVATE_WEBHOOKS = "1";
   const dataDir = mkdtempSync(join(tmpdir(), "buhtig-demo-"));
   const cleanup = () => rmSync(dataDir, { recursive: true, force: true });
   process.on("exit", cleanup);
@@ -83,6 +88,10 @@ async function main(argv: string[]): Promise<void> {
       return demo(rest);
     case "hook":
       return hook(rest);
+    case "--version":
+    case "-v":
+      console.log(VERSION);
+      return;
     case undefined:
     case "help":
     case "--help":

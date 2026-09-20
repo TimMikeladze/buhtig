@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireAuth } from "../auth/middleware.ts";
 import { atLeast, type Permission } from "../perm.ts";
 import type { AppEnv } from "../server.ts";
-import { resolveOwner } from "../services/orgs.ts";
+import { getOrgRole, resolveOwner } from "../services/orgs.ts";
 import {
   createRepo,
   deleteRepo,
@@ -13,12 +13,13 @@ import {
   permissionFor,
   removeCollaborator,
   setCollaborator,
+  transferRepo,
   updateRepo,
   VISIBILITIES,
   type Repo,
 } from "../services/repos.ts";
 import { callerOf, ctxOf, requireRepo } from "./access.ts";
-import { notFound, parseBody } from "./errors.ts";
+import { forbidden, notFound, parseBody } from "./errors.ts";
 import { paginate } from "./paginate.ts";
 
 export const createRepoBody = z.object({
@@ -28,6 +29,7 @@ export const createRepoBody = z.object({
   default_branch: z.string().min(1).max(200).optional(),
 });
 const updateRepoBody = z.object({
+  name: z.string().min(1).max(100).optional(),
   description: z.string().max(1000).optional(),
   visibility: z.enum(VISIBILITIES).optional(),
   default_branch: z.string().min(1).max(200).optional(),
@@ -98,6 +100,29 @@ reposRouter.delete("/repos/:owner/:repo", async (c) => {
   const { db, dataDir } = ctxOf(c);
   await deleteRepo(db, dataDir, repo);
   return c.body(null, 204);
+});
+
+const transferBody = z.object({ owner: z.string().min(1).max(39) });
+
+/**
+ * Hands the repo to another user or org. The caller must be admin on the repo and, for the new owner,
+ * that user themselves or an owner of that org.
+ */
+reposRouter.post("/repos/:owner/:repo/transfer", async (c) => {
+  const { repo } = requireRepo(c, c.req.param("owner"), c.req.param("repo"), "admin");
+  const caller = callerOf(c);
+  if (!caller) throw notFound("Repository not found");
+  const body = await parseBody(c, transferBody);
+  const { db, dataDir } = ctxOf(c);
+  const target = resolveOwner(db, body.owner);
+  if (!target) throw notFound(`No user or org named ${body.owner}`);
+  if (target.kind === "user") {
+    if (target.id !== caller.id) throw forbidden("You can only transfer a repo to yourself or to an org you own");
+  } else if (getOrgRole(db, target.id, caller.id) !== "owner") {
+    throw forbidden("You must be an owner of the receiving org");
+  }
+  const moved = await transferRepo(db, dataDir, repo, target);
+  return c.json(repoJson(moved, permissionFor(db, caller, moved)));
 });
 
 reposRouter.get("/repos/:owner/:repo/collaborators", (c) => {

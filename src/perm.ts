@@ -8,15 +8,15 @@ export type OrgRole = "owner" | "member";
 export const PERMISSION_RANK: Record<Permission, number> = { none: 0, read: 1, write: 2, admin: 3 };
 
 export interface PermActor {
-  id: number;
+  id: string;
 }
 
 export interface PermRepo {
   visibility: Visibility;
   /** Set when a user owns the repo. */
-  ownerUserId: number | null;
+  ownerUserId: string | null;
   /** Set when an org owns the repo. */
-  ownerOrgId: number | null;
+  ownerOrgId: string | null;
 }
 
 /** What the database knows about this actor's relation to this repo. Ignored for anonymous actors. */

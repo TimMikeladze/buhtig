@@ -47,14 +47,14 @@ interface PullRow {
   id: number;
   number: number;
   state: "open" | "closed";
-  author_id: number;
+  author_id: string | null;
   head_ref: string;
   base_ref: string;
   head_sha: string;
   base_sha: string;
   merged: number;
   merged_at: string | null;
-  merged_by: number | null;
+  merged_by: string | null;
   merge_method: MergeMethod | null;
   merge_commit_sha: string | null;
   title: string;
@@ -81,7 +81,17 @@ function pullRow(db: Database, repo: Repo, number: number): PullRow {
   return row;
 }
 
-const userRef = (db: Database, id: number): UserRef => db.query<UserRef, [number]>("SELECT id, username FROM users WHERE id = ?").get(id) as UserRef;
+const userRef = (db: Database, id: string | null): UserRef => {
+  const row = id
+    ? db
+        .query<{ id: string; username: string; displayUsername: string | null }, [string]>(
+          "SELECT id, username, displayUsername FROM user WHERE id = ?",
+        )
+        .get(id)
+    : null;
+  // A deleted user leaves their reviews and merges behind, attributed to a ghost.
+  return row ? { id: row.id, username: row.displayUsername || row.username } : { id: "", username: "ghost" };
+};
 
 function checkTitle(title: string): string {
   const t = title.trim();
@@ -262,7 +272,7 @@ export async function createPull(db: Database, dataDir: string, repo: Repo, acto
     if (dup) throw new ServiceError("conflict", `pull request #${dup.number} already exists for ${headRef} into ${baseRef}`);
     const n = nextNumber(db, repo.id);
     const issue = db
-      .query<{ id: number }, [number, number, string, string, number]>("INSERT INTO issues (repo_id, number, kind, title, body, author_id) VALUES (?, ?, 'pull', ?, ?, ?) RETURNING id")
+      .query<{ id: number }, [number, number, string, string, string]>("INSERT INTO issues (repo_id, number, kind, title, body, author_id) VALUES (?, ?, 'pull', ?, ?, ?) RETURNING id")
       .get(repo.id, n, title, body, actor.user.id) as { id: number };
     db.query("INSERT INTO pulls (issue_id, head_ref, base_ref, head_sha, base_sha) VALUES (?, ?, ?, ?, ?)").run(issue.id, headRef, baseRef, headSha, baseSha);
     return n;
@@ -321,7 +331,7 @@ const STATE_OF: Record<ReviewEvent, ReviewState> = { APPROVE: "APPROVED", REQUES
 interface ReviewRow {
   id: number;
   issue_id: number;
-  author_id: number;
+  author_id: string | null;
   state: ReviewState;
   body: string;
   commit_sha: string;
@@ -355,7 +365,7 @@ export async function createReview(db: Database, dataDir: string, repo: Repo, ac
     if (row.author_id === actor.user.id) throw new ServiceError("forbidden", "you cannot review your own pull request");
   }
   const created = db
-    .query<ReviewRow, [number, number, ReviewState, string, string]>("INSERT INTO pull_reviews (issue_id, author_id, state, body, commit_sha) VALUES (?, ?, ?, ?, ?) RETURNING *")
+    .query<ReviewRow, [number, string, ReviewState, string, string]>("INSERT INTO pull_reviews (issue_id, author_id, state, body, commit_sha) VALUES (?, ?, ?, ?, ?) RETURNING *")
     .get(row.id, actor.user.id, STATE_OF[input.event], body, row.head_sha) as ReviewRow;
   db.query(`UPDATE issues SET updated_at = ${NOW} WHERE id = ?`).run(row.id);
   const review = toReview(db, created, number);

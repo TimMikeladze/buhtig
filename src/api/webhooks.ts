@@ -27,7 +27,7 @@ webhooksRouter.get("/repos/:owner/:repo/hooks", (c) => {
 
 webhooksRouter.post("/repos/:owner/:repo/hooks", async (c) => {
   const repo = admin(c);
-  return c.json(hooks.createWebhook(ctxOf(c).db, repo.id, await parseBody(c, createBody)), 201);
+  return c.json(await hooks.createWebhook(ctxOf(c).db, repo.id, await parseBody(c, createBody)), 201);
 });
 
 webhooksRouter.get("/repos/:owner/:repo/hooks/:id", (c) => {
@@ -37,7 +37,7 @@ webhooksRouter.get("/repos/:owner/:repo/hooks/:id", (c) => {
 
 webhooksRouter.patch("/repos/:owner/:repo/hooks/:id", async (c) => {
   const repo = admin(c);
-  return c.json(hooks.updateWebhook(ctxOf(c).db, repo.id, parseId(c.req.param("id")), await parseBody(c, updateBody)));
+  return c.json(await hooks.updateWebhook(ctxOf(c).db, repo.id, parseId(c.req.param("id")), await parseBody(c, updateBody)));
 });
 
 webhooksRouter.delete("/repos/:owner/:repo/hooks/:id", (c) => {

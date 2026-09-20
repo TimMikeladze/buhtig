@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
+import { createAuth, type Auth, type AuthConfig } from "../auth/better-auth.ts";
 import { migrations as allMigrations, type Migration } from "./migrations.ts";
-import { cleanExpiredSessions } from "../services/sessions.ts";
 
 export type { Migration };
 
@@ -24,13 +24,22 @@ export function runMigrations(db: Database, list: Migration[] = allMigrations): 
   return applied;
 }
 
-/** Opens (creating if needed) the SQLite database with WAL and foreign keys on, and migrates it. Use ":memory:" for a throwaway db. */
+/** Opens (creating if needed) the SQLite database with WAL and foreign keys on, and applies buhtig's own migrations. */
 export function openDb(path: string, list: Migration[] = allMigrations): Database {
   const db = new Database(path, { create: true, strict: true });
   db.run("PRAGMA journal_mode = WAL");
   db.run("PRAGMA foreign_keys = ON");
   db.run("PRAGMA busy_timeout = 5000");
   runMigrations(db, list);
-  cleanExpiredSessions(db);
   return db;
+}
+
+/**
+ * The whole data layer: buhtig's tables plus Better Auth's (users, sessions, orgs, teams), in one file.
+ * Better Auth's migrator runs second because buhtig's tables only reference its tables, never the other way around.
+ */
+export async function openData(path: string, cfg: AuthConfig = {}): Promise<{ db: Database; auth: Auth }> {
+  const db = openDb(path);
+  const auth = await createAuth(db, cfg);
+  return { db, auth };
 }

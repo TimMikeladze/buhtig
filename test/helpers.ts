@@ -14,6 +14,10 @@ export interface TestServer extends RunningServer {
   cleanup(): Promise<void>;
 }
 
+// Tests talk to receivers on 127.0.0.1 and must not have their own logs in the output.
+Bun.env.BUHTIG_ALLOW_PRIVATE_WEBHOOKS = "1";
+Bun.env.BUHTIG_LOG = "none";
+
 export async function makeTempDir(prefix = "buhtig-test-"): Promise<string> {
   return mkdtemp(join(tmpdir(), prefix));
 }
@@ -22,7 +26,7 @@ export async function makeTempDir(prefix = "buhtig-test-"): Promise<string> {
 export async function startTestServer(extra: Partial<StartOptions> = {}): Promise<TestServer> {
   const tmp = await makeTempDir();
   const dataDir = join(tmp, "data");
-  const server = await startServer({ port: 0, dataDir, ...extra });
+  const server = await startServer({ port: 0, dataDir, rateLimit: false, ...extra });
   return {
     ...server,
     tmp,
@@ -33,6 +37,19 @@ export async function startTestServer(extra: Partial<StartOptions> = {}): Promis
       await rm(tmp, { recursive: true, force: true });
     },
   };
+}
+
+/** Signs in through Better Auth and returns the session cookie (`name=value`), ready for a `cookie` header. */
+export async function signIn(srv: TestServer, username: string, password: string): Promise<string> {
+  const res = await srv.fetch("/api/auth/sign-in/username", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: srv.url },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!res.ok) throw new Error(`sign-in failed for ${username}: ${res.status} ${await res.text()}`);
+  const cookie = res.headers.get("set-cookie");
+  if (!cookie) throw new Error("sign-in set no cookie");
+  return cookie.split(";")[0] as string;
 }
 
 /** Runs the real git CLI in the isolated env; credential helpers are disabled so nothing reaches a keychain. */

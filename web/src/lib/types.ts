@@ -10,28 +10,31 @@ export interface ApiErrorBody {
 }
 
 export interface User {
-  id: number;
+  /** Better Auth ids are opaque strings. */
+  id: string;
   username: string;
   email: string;
   is_admin: boolean;
+  banned?: boolean;
   created_at: string;
 }
 
 /** `GET /users/:name`: no email, no admin flag. */
 export interface PublicUser {
-  id: number;
+  id: string;
   username: string;
   created_at: string;
 }
 
 export interface UserRef {
-  id: number;
+  /** Empty for a ghost: the user was deleted, their words stayed. */
+  id: string;
   username: string;
 }
 
 export interface Token {
   id: number;
-  user_id: number;
+  user_id: string;
   name: string;
   expires_at: string | null;
   revoked_at: string | null;
@@ -45,7 +48,7 @@ export interface NewToken extends Token {
 }
 
 export interface Org {
-  id: number;
+  id: string;
   name: string;
   description: string;
   created_at: string;
@@ -53,14 +56,14 @@ export interface Org {
 
 export interface OrgMember {
   username: string;
-  user_id: number;
+  user_id: string;
   role: OrgRole;
   created_at: string;
 }
 
 export interface Team {
-  id: number;
-  org_id: number;
+  id: string;
+  org_id: string;
   name: string;
   description: string;
   created_at: string;
@@ -68,7 +71,7 @@ export interface Team {
 
 export interface TeamMember {
   username: string;
-  user_id: number;
+  user_id: string;
   created_at: string;
 }
 
@@ -77,6 +80,19 @@ export interface TeamRepoGrant {
   name: string;
   repo_id: number;
   permission: Grant;
+}
+
+/** An org invitation: buhtig has no mail, so the invitee accepts it in the app. */
+export interface Invitation {
+  id: string;
+  org: string;
+  email: string;
+  username: string | null;
+  role: OrgRole;
+  status: "pending" | "accepted" | "rejected" | "canceled";
+  expires_at: string;
+  created_at: string;
+  inviter: string | null;
 }
 
 export interface Repo {
@@ -95,7 +111,7 @@ export interface Repo {
 
 export interface Collaborator {
   username: string;
-  user_id: number;
+  user_id: string;
   permission: Grant;
   created_at: string;
 }

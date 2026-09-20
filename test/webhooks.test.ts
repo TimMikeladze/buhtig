@@ -78,7 +78,7 @@ beforeAll(async () => {
     },
   });
   for (const name of ["olivia", "wes", "outsider"]) {
-    const user = await createUser(srv.ctx.db, { username: name, email: `${name}@example.com`, password: "password-" + name });
+    const user = await createUser(srv.ctx.auth, srv.ctx.db, { username: name, email: `${name}@example.com`, password: "password-" + name });
     tokens[name] = createToken(srv.ctx.db, user.id, { name: "t" }).token;
   }
   await api("olivia", "POST", "/orgs", { name: "acme" });

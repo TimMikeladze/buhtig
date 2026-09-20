@@ -14,7 +14,8 @@ function freePort(): Promise<number> {
 
 const port = await freePort();
 const api = `http://127.0.0.1:${port}`;
-const env = { ...process.env, BUHTIG_API: api };
+// BUHTIG_DEV makes Better Auth trust any request origin, so Vite on its own port can sign in.
+const env = { ...process.env, BUHTIG_API: api, BUHTIG_DEV: "1" };
 
 const server = Bun.spawn(["bun", "src/cli.ts", "serve", "--port", String(port), "--host", "127.0.0.1"], { env, stdio: ["inherit", "inherit", "inherit"] });
 const vite = Bun.spawn(["bunx", "--bun", "vite", "--config", "web/vite.config.ts"], { env, stdio: ["inherit", "inherit", "inherit"] });

@@ -1,8 +1,10 @@
-# buhtig — spec (v0.1)
+# buhtig — spec (v0.1, amended in v0.3)
 
 Self-hostable git hosting for teams, shipped as one Bun binary. GitHub's core
 (repos, orgs, teams, issues, pull requests, webhooks) over a JSON API and git
-smart HTTP. The web UI is specified separately in `docs/ui-spec.md` (v0.2).
+smart HTTP. The web UI is specified separately in `docs/ui-spec.md` (v0.2), and
+identity in `docs/auth-spec.md` (v0.3), which supersedes the Users, Tokens,
+Orgs and Teams points below wherever they disagree.
 
 ## Run it
 
@@ -20,14 +22,20 @@ buhtig admin create-token <username> [--name ci] [--expires 30d]   # prints the 
 
 ## Model
 
-- **Users**: username, email, password (argon2id via `Bun.password`),
-  `is_admin`. Admins create users (CLI or API); no open sign-up.
+- **Users**: username, email, password, `is_admin`. Admins create users (CLI or
+  API); no open sign-up. Since v0.3 this is Better Auth's `user` table with the
+  `username` and `admin` plugins: ids are strings, passwords are scrypt, and
+  password changes, resets, bans, deletion and session revocation come with it.
 - **Tokens**: personal access tokens, stored as SHA-256 hashes, optional
   expiry, revocable. API: `Authorization: Bearer <token>`. Git: HTTP basic
   auth, username + token (password also accepted for git).
 - **Orgs**: members with role `owner` or `member`. Owners manage everything.
+  Since v0.3 these are Better Auth's `organization` plugin (`organization`,
+  `member`, `invitation`), and an owner can invite an existing user, who
+  accepts in the app (buhtig sends no mail).
 - **Teams**: inside an org; members; each team has a permission on specific
-  org repos.
+  org repos. Since v0.3 the team and its members are the plugin's `team` and
+  `teamMember`; the repo grant stays buhtig's `team_repos`.
 - **Repos**: owned by a user or an org. Visibility `private` (default),
   `internal` (any signed-in user reads), `public` (anonymous reads).
   Default branch `main`.
@@ -57,7 +65,9 @@ JSON under `/api/v1`, GitHub-shaped where it costs nothing. Pagination with
 `?page` / `?per_page` and a `Link` header. Errors: `{ "error": { "code",
 "message" } }`.
 
-- `/user`, `/user/tokens`, `/users/:name`, `/admin/users`
+- `/user`, `/user/tokens`, `/users/:name`, `/admin/users` (and, since v0.3,
+  `/admin/users/:name` and `/admin/users/:name/password`); sign-in, sessions
+  and password changes live under `/api/auth`
 - `/orgs`, `/orgs/:org/members`, `/orgs/:org/teams`, `/teams/:id/{members,repos}`
 - `/repos/:owner/:repo` (+ create under `/user/repos` and `/orgs/:org/repos`),
   `collaborators`, `branches`, `tags`, `commits`, `commits/:sha`,

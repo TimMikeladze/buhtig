@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { AppContext } from "../server.ts";
 import { ServiceError } from "./errors.ts";
+import { checkWebhookUrl } from "./webhook-url.ts";
 import { events, type DomainEvent, type EventType } from "./events.ts";
 import { getRepoById, type Repo } from "./repos.ts";
 
@@ -48,18 +49,6 @@ const toHook = (r: HookRow): Webhook => ({
   updated_at: r.updated_at,
 });
 
-function checkUrl(url: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new ServiceError("invalid", "url is not a valid URL");
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new ServiceError("invalid", "url must be http or https");
-  if (url.length > 2000) throw new ServiceError("invalid", "url is too long");
-  return parsed.toString();
-}
-
 function checkEvents(list: string[]): EventType[] {
   const unknown = list.filter((e) => !(WEBHOOK_EVENTS as readonly string[]).includes(e));
   if (unknown.length) throw new ServiceError("invalid", `unknown events: ${unknown.join(", ")} (known: ${WEBHOOK_EVENTS.join(", ")})`);
@@ -82,8 +71,8 @@ export function getWebhook(db: Database, repoId: number, id: number): Webhook {
   return toHook(hookRow(db, repoId, id));
 }
 
-export function createWebhook(db: Database, repoId: number, input: NewWebhook): Webhook {
-  const url = checkUrl(input.url);
+export async function createWebhook(db: Database, repoId: number, input: NewWebhook): Promise<Webhook> {
+  const url = await checkWebhookUrl(input.url);
   const list = checkEvents(input.events ?? [...WEBHOOK_EVENTS]);
   const count = db.query<{ n: number }, [number]>("SELECT COUNT(*) AS n FROM webhooks WHERE repo_id = ?").get(repoId)!.n;
   if (count >= MAX_HOOKS_PER_REPO) throw new ServiceError("conflict", `a repository can have at most ${MAX_HOOKS_PER_REPO} webhooks`);
@@ -93,9 +82,9 @@ export function createWebhook(db: Database, repoId: number, input: NewWebhook): 
   return toHook(row);
 }
 
-export function updateWebhook(db: Database, repoId: number, id: number, patch: WebhookPatch): Webhook {
+export async function updateWebhook(db: Database, repoId: number, id: number, patch: WebhookPatch): Promise<Webhook> {
   const cur = hookRow(db, repoId, id);
-  const url = patch.url === undefined ? cur.url : checkUrl(patch.url);
+  const url = patch.url === undefined ? cur.url : await checkWebhookUrl(patch.url);
   const list = patch.events === undefined ? cur.events : JSON.stringify(checkEvents(patch.events));
   const secret = patch.secret === undefined ? cur.secret : patch.secret;
   const active = patch.active === undefined ? cur.active : patch.active ? 1 : 0;
@@ -345,6 +334,8 @@ export class WebhookDispatcher {
     let snippet = "";
     let error: string | null = null;
     try {
+      // Checked again at delivery time: DNS can change under a hook that was fine when it was saved.
+      await checkWebhookUrl(hook.url);
       const res = await fetch(hook.url, {
         method: "POST",
         headers,

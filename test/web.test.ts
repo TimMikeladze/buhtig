@@ -136,7 +136,7 @@ describe("web serving", () => {
   test("/healthz stays the health check", async () => {
     const res = await srv.fetch("/healthz", { headers: { accept: HTML } });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ status: "ok" });
+    expect(await res.json()).toMatchObject({ status: "ok", version: expect.any(String) });
   });
 
   test("git smart HTTP paths behave as before, never index.html", async () => {

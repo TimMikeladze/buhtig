@@ -39,8 +39,8 @@ describe("labels", () => {
 
 describe("people and permissions", () => {
   test("assignableUsers dedupes and sorts", () => {
-    const u = (id: number, username: string) => ({ id, username });
-    expect(assignableUsers([u(2, "ben"), u(1, "ana")], undefined, [u(2, "ben")]).map((x) => x.username)).toEqual(["ana", "ben"]);
+    const u = (id: string, username: string) => ({ id, username });
+    expect(assignableUsers([u("2", "ben"), u("1", "ana")], undefined, [u("2", "ben")]).map((x) => x.username)).toEqual(["ana", "ben"]);
   });
   test("author or writer can edit", () => {
     expect(canEditText("ana", "ana", "read")).toBe(true);

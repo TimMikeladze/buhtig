@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { atLeast, maxPermission, NO_FACTS, repoPermission, type Grant, type OrgRole, type Permission, type PermFacts, type Visibility } from "./perm.ts";
 
-const ME = { id: 7 };
+const ME = { id: "user-7" };
 const visibilities: Visibility[] = ["private", "internal", "public"];
 
-const userRepo = (visibility: Visibility, ownerUserId = 1) => ({ visibility, ownerUserId, ownerOrgId: null });
-const orgRepo = (visibility: Visibility) => ({ visibility, ownerUserId: null, ownerOrgId: 3 });
+const userRepo = (visibility: Visibility, ownerUserId = "user-1") => ({ visibility, ownerUserId, ownerOrgId: null });
+const orgRepo = (visibility: Visibility) => ({ visibility, ownerUserId: null, ownerOrgId: "org-3" });
 const facts = (f: Partial<PermFacts>): PermFacts => ({ ...NO_FACTS, ...f });
 
 describe("repoPermission: anonymous", () => {
@@ -34,7 +34,7 @@ describe("repoPermission: owner and org roles, every visibility", () => {
     expect(repoPermission(ME, userRepo(v, ME.id))).toBe("admin");
   });
   test.each(visibilities)("%s: another user's ownership does not count", (v) => {
-    expect(repoPermission(ME, userRepo(v, 99))).toBe(v === "private" ? "none" : "read");
+    expect(repoPermission(ME, userRepo(v, "user-99"))).toBe(v === "private" ? "none" : "read");
   });
   test.each(visibilities)("%s: org owner is admin", (v) => {
     expect(repoPermission(ME, orgRepo(v), facts({ orgRole: "owner" }))).toBe("admin");

@@ -83,8 +83,10 @@ describe("users and tokens", () => {
     for (const r of rows) expect(r.token_hash).toMatch(/^[0-9a-f]{64}$/);
     const dump = JSON.stringify(srv.ctx.db.query("SELECT * FROM tokens").all());
     expect(dump).not.toContain(adminToken);
-    const pw = srv.ctx.db.query<{ password_hash: string }, []>("SELECT password_hash FROM users").get()!;
-    expect(pw.password_hash).toStartWith("$argon2id$");
+    // Passwords live in Better Auth's credential accounts, hashed (scrypt), never beside the user row.
+    const account = srv.ctx.db.query<{ password: string }, []>("SELECT password FROM account WHERE providerId = 'credential'").get()!;
+    expect(account.password).toMatch(/^[0-9a-f]+:[0-9a-f]+$/);
+    expect(JSON.stringify(srv.ctx.db.query("SELECT * FROM user").all())).not.toContain("password");
   });
 
   test("token lifecycle over the API; plaintext shown once", async () => {

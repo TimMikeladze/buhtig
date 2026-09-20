@@ -38,28 +38,14 @@ the binary but git. Everything in `docs/spec.md` still holds; this adds to it.
 
 ## Browser auth (server additions)
 
-- **Sessions.** `POST /api/v1/session` `{username, password}` sets
-  `buhtig_session`: 32 random bytes, stored only as a SHA-256 hash in a
-  `sessions` table (migration), `HttpOnly`, `SameSite=Lax`, `Path=/`,
-  `Secure` when the request came over https (or `X-Forwarded-Proto: https`),
-  30-day expiry. `DELETE /api/v1/session` deletes it. `GET /api/v1/session`
-  returns the user, or `200 null` when there is no valid session (never a
-  401: the UI asks on every page load, and on `/login` a 401 is a browser
-  console error).
-- The API accepts a Bearer token **or** the session cookie. Git endpoints
-  never accept the cookie.
-- **CSRF.** A cookie-authenticated `POST/PUT/PATCH/DELETE` must carry an
-  `Origin` equal to the request's own origin (or `Sec-Fetch-Site:
-  same-origin`); otherwise `403 {"error":{"code":"csrf"}}`. Bearer requests
-  are unaffected.
-- **Login throttle.** In memory: 10 failures per username+IP per 15 minutes,
-  then `429` with `Retry-After`. Failures don't say whether the user exists.
-- **Reserved names.** Users and orgs can't be named `api`, `admin`, `login`,
-  `logout`, `new`, `orgs`, `settings`, `assets`, `internal`, `healthz`,
-  `explore`, `dashboard` (the UI's top-level routes).
-- `GET /api/v1/admin/users` (admin only) lists users; the admin page needs it.
-- Other small additive endpoints are fine when a screen needs one. Each is
-  documented in the README's API table and tested.
+**Superseded in v0.3 by `docs/auth-spec.md`:** sessions, CSRF, the login
+throttle and user administration moved to Better Auth at `/api/auth`, the
+session cookie is `buhtig.session_token`, and `/api/v1/session` is gone. What
+still holds from v0.2: the API accepts a Bearer token or the session cookie,
+git endpoints never accept the cookie, a cookie-authenticated write to
+`/api/v1` must be same-origin, reserved names are rejected for users and orgs,
+and the session probe (now `GET /api/auth/get-session`) answers 200 with a
+`null` body when signed out rather than 401.
 
 ## Untrusted content
 
@@ -82,11 +68,13 @@ origin as a signed-in session.
 | Path | Screen |
 | --- | --- |
 | `/login` | Sign in. Signed-out visits to private pages land here with `?next=` |
+| `/settings/account` | (v0.3) Change your password; list and revoke sessions |
+| `/invitations` | (v0.3) Org invitations waiting for you: accept or decline |
 | `/` | Signed in: your repos, your orgs, open PRs and issues in your repos. Signed out: redirect to `/login` |
 | `/new` | New repo (owner: you or an org you own, visibility, description) |
 | `/orgs/new` | New org |
 | `/settings/tokens` | Personal access tokens: create (shown once, copy button), list, revoke |
-| `/admin/users` | Admin: list and create users |
+| `/admin/users` | Admin: list and create users; since v0.3 also promote, ban, reset a password and delete |
 | `/:owner` | User or org page: repos. Orgs also: People, Teams tabs |
 | `/orgs/:org/teams/:id` | Team: members and repo grants |
 | `/orgs/:org/settings` | Org settings (owners): rename/description, members and roles, delete |

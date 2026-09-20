@@ -56,11 +56,12 @@ export function useAssignable(repo: Repo, me: UserRef, current: UserRef[]) {
     enabled: writer && repo.owner_type === "org",
     retry: false,
   });
-  const ref = (u: { user_id: number; username: string }): UserRef => ({ id: u.user_id, username: u.username });
+  const ref = (u: { user_id: string; username: string }): UserRef => ({ id: u.user_id, username: u.username });
   return assignableUsers(
     current,
     [me],
-    repo.owner_type === "user" ? [{ id: -1, username: repo.owner }] : undefined,
+    // The owner is assignable even before we know their id; the list is keyed by username.
+    repo.owner_type === "user" ? [{ id: "", username: repo.owner }] : undefined,
     collaborators.data?.map(ref),
     members.data?.map(ref),
   );

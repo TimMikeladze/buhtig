@@ -31,7 +31,7 @@ function NewRepoPage() {
       }
       const body = { name, description: description || undefined, visibility };
       if (owner === "org" && orgId) {
-        const orgName = orgs?.find((o) => o.id === orgId)?.name;
+        const orgName = orgs?.find((o) => String(o.id) === String(orgId))?.name;
         return api.post<Repo>(`/orgs/${orgName}/repos`, body);
       } else {
         return api.post<Repo>("/user/repos", body);

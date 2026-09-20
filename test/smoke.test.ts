@@ -18,7 +18,7 @@ describe("server", () => {
     for (const path of ["/healthz", "/api/v1/healthz"]) {
       const res = await srv.fetch(path);
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ status: "ok" });
+      expect(await res.json()).toMatchObject({ status: "ok", version: expect.any(String) });
     }
   });
 

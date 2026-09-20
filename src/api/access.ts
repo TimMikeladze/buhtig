@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import { atLeast, type OrgRole, type Permission } from "../perm.ts";
 import type { AppContext, AppEnv } from "../server.ts";
-import { getOrg, getOrgRole, type Org } from "../services/orgs.ts";
+import { getOrg, getOrgById, getOrgRole, type Org } from "../services/orgs.ts";
 import { getRepo, permissionFor, type Repo } from "../services/repos.ts";
 import { getTeam, type Team } from "../services/teams.ts";
 import type { User } from "../services/users.ts";
@@ -17,6 +17,13 @@ export const callerOf = (c: C): User | null => c.get("auth")?.user ?? null;
 export function parseId(raw: string | undefined): number {
   const id = Number(raw);
   if (!Number.isSafeInteger(id) || id < 1) throw notFound();
+  return id;
+}
+
+/** Better Auth ids are opaque strings; an empty one is a 404, not a lookup. */
+export function parseTextId(raw: string | undefined): string {
+  const id = (raw ?? "").trim();
+  if (!id || id.length > 64) throw notFound();
   return id;
 }
 
@@ -47,8 +54,8 @@ export function loadTeam(c: C, rawId: string | undefined, need: "member" | "owne
   const user = callerOf(c);
   if (!user) throw unauthorized();
   const { db } = ctxOf(c);
-  const team = getTeam(db, parseId(rawId));
-  const org = team ? (db.query("SELECT * FROM orgs WHERE id = ?").get(team.org_id) as Org) : null;
+  const team = getTeam(db, parseTextId(rawId));
+  const org = team ? getOrgById(db, team.org_id) : null;
   const role = org ? getOrgRole(db, org.id, user.id) : null;
   if (!team || !org || !role) throw notFound("Team not found");
   if (need === "owner" && role !== "owner") throw forbidden("Org owner access required");

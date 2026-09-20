@@ -1,15 +1,16 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { LogOut, Plus, Search, Settings } from "lucide-react";
+import { LogOut, Mail, Plus, Search, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { User } from "@/lib/types";
 import { api } from "@/lib/api";
+import { authClient } from "@/lib/auth-client";
 import { SESSION_KEY } from "@/lib/session";
 import { Avatar } from "./avatar";
 import { AppLink, ownerPath } from "./app-link";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "./theme-toggle";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 
@@ -26,8 +27,19 @@ export function AppShell({ user, children }: AppShellProps) {
   const [searchOpen, setSearchOpen] = useState(false);
   const userMenuTriggerRef = useRef<HTMLButtonElement>(null);
 
+  // Org invitations have nowhere else to show up: buhtig sends no mail.
+  const invitations = useQuery({
+    queryKey: ["invitations"],
+    queryFn: () => api.get<unknown[]>("/user/invitations"),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const pendingInvitations = invitations.data?.length ?? 0;
+
   const logoutMutation = useMutation({
-    mutationFn: () => api.delete("/session"),
+    mutationFn: async () => {
+      await authClient.signOut();
+    },
     onSuccess: async () => {
       // Mark the session gone so /login doesn't bounce back, leave the page, and only then drop
       // the cached data: clearing while pages are mounted would refetch and hit 401 redirects.
@@ -114,11 +126,34 @@ export function AppShell({ user, children }: AppShellProps) {
           <DropdownMenu.Content align="end" className="bg-[var(--pn)] border border-[var(--bd)] rounded shadow-lg">
             <DropdownMenu.Item asChild>
               <Link
+                to="/settings/account"
+                className="flex items-center gap-2 px-3 py-2 text-xs text-[var(--tx)] hover:bg-[var(--acb)] transition-colors cursor-pointer"
+              >
+                <Settings size={13} />
+                Account and sessions
+              </Link>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item asChild>
+              <Link
                 to="/settings/tokens"
                 className="flex items-center gap-2 px-3 py-2 text-xs text-[var(--tx)] hover:bg-[var(--acb)] transition-colors cursor-pointer"
               >
                 <Settings size={13} />
                 Personal access tokens
+              </Link>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item asChild>
+              <Link
+                to="/invitations"
+                className="flex items-center gap-2 px-3 py-2 text-xs text-[var(--tx)] hover:bg-[var(--acb)] transition-colors cursor-pointer"
+              >
+                <Mail size={13} />
+                Invitations
+                {pendingInvitations > 0 && (
+                  <span className="ml-auto rounded-[9px] border border-[var(--ac)] px-[6px] text-[10px] leading-[14px] text-[var(--ac)]">
+                    {pendingInvitations}
+                  </span>
+                )}
               </Link>
             </DropdownMenu.Item>
             {user.is_admin && (

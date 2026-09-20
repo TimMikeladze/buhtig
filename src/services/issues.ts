@@ -9,7 +9,8 @@ export const MAX_TITLE = 256;
 export const MAX_BODY = 65536;
 
 export interface UserRef {
-  id: number;
+  /** Empty for a ghost: the user was deleted, their words stayed. */
+  id: string;
   username: string;
 }
 
@@ -54,7 +55,7 @@ interface IssueRow {
   title: string;
   body: string;
   state: "open" | "closed";
-  author_id: number;
+  author_id: string | null;
   closed_at: string | null;
   created_at: string;
   updated_at: string;
@@ -163,8 +164,17 @@ export function deleteLabel(db: Database, repo: Repo, actor: Actor, name: string
 
 // ---- issues ----
 
-function userRef(db: Database, id: number): UserRef {
-  return db.query<UserRef, [number]>("SELECT id, username FROM users WHERE id = ?").get(id) as UserRef;
+const GHOST: UserRef = { id: "", username: "ghost" };
+
+/** A deleted user leaves their issues behind: no row means a ghost. */
+function userRef(db: Database, id: string | null): UserRef {
+  if (id === null) return GHOST;
+  const row = db
+    .query<{ id: string; username: string; displayUsername: string | null }, [string]>(
+      "SELECT id, username, displayUsername FROM user WHERE id = ?",
+    )
+    .get(id);
+  return row ? { id: row.id, username: row.displayUsername || row.username } : GHOST;
 }
 
 function toIssue(db: Database, row: IssueRow): Issue {
@@ -182,10 +192,12 @@ function toIssue(db: Database, row: IssueRow): Issue {
       )
       .all(row.id),
     assignees: db
-      .query<UserRef, [number]>(
-        `SELECT u.id, u.username FROM users u JOIN issue_assignees ia ON ia.user_id = u.id WHERE ia.issue_id = ? ORDER BY u.username`,
+      .query<{ id: string; username: string; displayUsername: string | null }, [number]>(
+        `SELECT u.id, u.username, u.displayUsername FROM user u JOIN issue_assignees ia ON ia.user_id = u.id
+         WHERE ia.issue_id = ? ORDER BY u.username`,
       )
-      .all(row.id),
+      .all(row.id)
+      .map((u) => ({ id: u.id, username: u.displayUsername || u.username })),
     comments: (db.query<{ n: number }, [number]>("SELECT COUNT(*) AS n FROM comments WHERE issue_id = ?").get(row.id) as { n: number }).n,
     closed_at: row.closed_at,
     created_at: row.created_at,
@@ -265,7 +277,7 @@ export function createIssue(db: Database, repo: Repo, actor: Actor, input: NewIs
   const users = assigneesFor(db, repo, assignees);
   const row = db.transaction(() => {
     const created = db
-      .query<IssueRow, [number, number, string, string, number]>(
+      .query<IssueRow, [number, number, string, string, string]>(
         "INSERT INTO issues (repo_id, number, kind, title, body, author_id) VALUES (?, ?, 'issue', ?, ?, ?) RETURNING *",
       )
       .get(repo.id, nextNumber(db, repo.id), title, body, actor.user.id) as IssueRow;
@@ -304,11 +316,11 @@ export function listIssues(db: Database, repo: Repo, filter: IssueFilter = {}): 
   if (filter.assignee === "none") where.push("NOT EXISTS (SELECT 1 FROM issue_assignees ia WHERE ia.issue_id = i.id)");
   else if (filter.assignee === "*") where.push("EXISTS (SELECT 1 FROM issue_assignees ia WHERE ia.issue_id = i.id)");
   else if (filter.assignee) {
-    where.push("EXISTS (SELECT 1 FROM issue_assignees ia JOIN users u ON u.id = ia.user_id WHERE ia.issue_id = i.id AND u.username = ?)");
+    where.push("EXISTS (SELECT 1 FROM issue_assignees ia JOIN user u ON u.id = ia.user_id WHERE ia.issue_id = i.id AND u.username = ?)");
     args.push(filter.assignee);
   }
   if (filter.creator) {
-    where.push("i.author_id IN (SELECT id FROM users WHERE username = ?)");
+    where.push("i.author_id IN (SELECT id FROM user WHERE username = ?)");
     args.push(filter.creator);
   }
   const order = { created: "i.created_at", updated: "i.updated_at", comments: "(SELECT COUNT(*) FROM comments c WHERE c.issue_id = i.id)" }[filter.sort ?? "created"];
@@ -370,7 +382,7 @@ export function updateIssue(db: Database, repo: Repo, actor: Actor, number: numb
     }
     if (newUsers) {
       const keep = new Set(newUsers.map((u) => u.id));
-      const current = db.query<{ user_id: number }, [number]>("SELECT user_id FROM issue_assignees WHERE issue_id = ?").all(row.id);
+      const current = db.query<{ user_id: string }, [number]>("SELECT user_id FROM issue_assignees WHERE issue_id = ?").all(row.id);
       for (const { user_id } of current) {
         if (keep.has(user_id)) continue;
         db.query("DELETE FROM issue_assignees WHERE issue_id = ? AND user_id = ?").run(row.id, user_id);
@@ -445,7 +457,7 @@ export function removeAssignees(db: Database, repo: Repo, actor: Actor, number: 
 interface CommentRow {
   id: number;
   issue_id: number;
-  author_id: number;
+  author_id: string | null;
   body: string;
   created_at: string;
   updated_at: string;
@@ -494,7 +506,7 @@ export function createComment(db: Database, repo: Repo, actor: Actor, number: nu
   const issue = rowFor(db, repo, number);
   const text = checkComment(body);
   const row = db
-    .query<CommentRow, [number, number, string]>("INSERT INTO comments (issue_id, author_id, body) VALUES (?, ?, ?) RETURNING *")
+    .query<CommentRow, [number, string, string]>("INSERT INTO comments (issue_id, author_id, body) VALUES (?, ?, ?) RETURNING *")
     .get(issue.id, actor.user.id, text) as CommentRow;
   touch(db, issue);
   const comment = toComment(db, row, number);

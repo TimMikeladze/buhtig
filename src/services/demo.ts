@@ -107,17 +107,17 @@ async function seedHistory(dir: string): Promise<void> {
  * recorded, not sent, so nothing leaves the machine.
  */
 export async function seedDemo(ctx: AppContext): Promise<DemoData> {
-  const { db, dataDir } = ctx;
-  const demo = await createUser(db, { username: "demo", email: "demo@example.com", password: "demo-password", isAdmin: true });
-  const ana = await createUser(db, { username: "ana", email: "ana@example.com", password: "demo-password" });
-  const ben = await createUser(db, { username: "ben", email: "ben@example.com", password: "demo-password" });
+  const { db, dataDir, auth } = ctx;
+  const demo = await createUser(auth, db, { username: "demo", email: "demo@example.com", password: "demo-password", isAdmin: true });
+  const ana = await createUser(auth, db, { username: "ana", email: "ana@example.com", password: "demo-password" });
+  const ben = await createUser(auth, db, { username: "ben", email: "ben@example.com", password: "demo-password" });
 
   const acme = createOrg(db, demo, { name: "acme", description: "Acme Corp, makers of everything" });
   setMember(db, acme, "ana", "member");
   setMember(db, acme, "ben", "member");
   const devs = createTeam(db, acme, { name: "developers", description: "Everyone who writes code" });
-  addTeamMember(db, devs, "ana");
-  addTeamMember(db, devs, "ben");
+  await addTeamMember(db, devs, "ana");
+  await addTeamMember(db, devs, "ben");
 
   const hello = await createRepo(db, dataDir, { kind: "org", id: acme.id, name: acme.name }, { name: "hello", description: "A tiny greeting library", visibility: "public" });
   grantTeamRepo(db, devs, acme, hello, "write");
@@ -159,7 +159,7 @@ export async function seedDemo(ctx: AppContext): Promise<DemoData> {
   await closePull(db, dataDir, hello, asDemo, closed.number);
 
   // Created last so none of the events above dispatch to it.
-  const hook = createWebhook(db, hello.id, { url: "http://hooks.demo.invalid/buhtig", secret: "demo-secret", events: ["push", "pull_request"] });
+  const hook = await createWebhook(db, hello.id, { url: "http://hooks.demo.invalid/buhtig", secret: "demo-secret", events: ["push", "pull_request"] });
   const sample = JSON.stringify(buildPayload({ type: "pull_request", action: "opened", repo: hello, sender: ana, payload: { number: merge.number, pull_request: { number: merge.number, title: merge.title } } }));
   const delivery = db
     .query<{ id: number }, [number, string, string, string, string]>(

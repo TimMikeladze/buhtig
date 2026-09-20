@@ -134,7 +134,7 @@ function Teams({ repo }: { repo: Repo }) {
   const [teamId, setTeamId] = useState("");
   const [permission, setPermission] = useState<Grant>("read");
 
-  const granted = new Map<number, Grant>();
+  const granted = new Map<string, Grant>();
   (teams.data ?? []).forEach((t, i) => {
     const g = grants[i]?.data?.find((x) => x.repo_id === repo.id);
     if (g) granted.set(t.id, g.permission);
@@ -143,7 +143,7 @@ function Teams({ repo }: { repo: Repo }) {
   const available = (teams.data ?? []).filter((t) => !granted.has(t.id));
   const chosen = teamId || String(available[0]?.id ?? "");
 
-  const refresh = (id: number) => qc.invalidateQueries({ queryKey: [...teamKey(id), "repos"] });
+  const refresh = (id: string) => qc.invalidateQueries({ queryKey: [...teamKey(id), "repos"] });
   const grant = useMutation({
     mutationFn: (v: { team: Team; permission: Grant }) => api.put<TeamRepoGrant>(`/teams/${v.team.id}/repos/${enc(repo.owner)}/${enc(repo.name)}`, { permission: v.permission }),
     onSuccess: async (_r, v) => {

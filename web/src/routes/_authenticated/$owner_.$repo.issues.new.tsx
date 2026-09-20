@@ -74,7 +74,7 @@ function NewIssuePage() {
             <aside className="min-w-0">
               <Box>
                 <AssigneesSection
-                  assignees={assigned.map((u, idx) => ({ id: idx, username: u }))}
+                  assignees={assigned.map((u) => ({ id: u, username: u }))}
                   candidates={candidates}
                   canEdit
                   onToggle={(u) => setAssigned((a) => toggle(a, u))}

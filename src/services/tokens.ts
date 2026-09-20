@@ -1,13 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { hashToken, safeEqual } from "../auth/compare.ts";
 import { ServiceError } from "./errors.ts";
-import type { User } from "./users.ts";
+import { getUserById, type User } from "./users.ts";
 
 export const TOKEN_PREFIX = "bh_";
 
 export interface Token {
   id: number;
-  user_id: number;
+  user_id: string;
   name: string;
   expires_at: string | null;
   revoked_at: string | null;
@@ -40,7 +40,7 @@ export interface NewToken {
 }
 
 /** Creates a token. The plaintext is returned here and nowhere else; only its SHA-256 is stored. */
-export function createToken(db: Database, userId: number, input: NewToken): { token: string; record: Token } {
+export function createToken(db: Database, userId: string, input: NewToken): { token: string; record: Token } {
   const name = input.name.trim();
   if (!name || name.length > 100) throw new ServiceError("invalid", "token name must be 1-100 characters");
   let expiresAt: string | null = null;
@@ -52,21 +52,21 @@ export function createToken(db: Database, userId: number, input: NewToken): { to
   }
   const token = generateToken();
   const record = db
-    .query<Token, [number, string, string, string | null]>(
+    .query<Token, [string, string, string, string | null]>(
       `INSERT INTO tokens (user_id, name, token_hash, expires_at) VALUES (?, ?, ?, ?) RETURNING ${COLUMNS}`,
     )
     .get(userId, name, hashToken(token), expiresAt);
   return { token, record: record as Token };
 }
 
-export function listTokens(db: Database, userId: number): Token[] {
-  return db.query<Token, [number]>(`SELECT ${COLUMNS} FROM tokens WHERE user_id = ? ORDER BY id`).all(userId);
+export function listTokens(db: Database, userId: string): Token[] {
+  return db.query<Token, [string]>(`SELECT ${COLUMNS} FROM tokens WHERE user_id = ? ORDER BY id`).all(userId);
 }
 
 /** Revokes one of the user's tokens (idempotent). Throws not_found for someone else's or a missing token. */
-export function revokeToken(db: Database, userId: number, tokenId: number): Token {
+export function revokeToken(db: Database, userId: string, tokenId: number): Token {
   const row = db
-    .query<Token, [number, number]>(
+    .query<Token, [number, string]>(
       `UPDATE tokens SET revoked_at = COALESCE(revoked_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
        WHERE id = ? AND user_id = ? RETURNING ${COLUMNS}`,
     )
@@ -87,12 +87,8 @@ export function authenticateToken(db: Database, plaintext: string, now: number =
   if (!row || !safeEqual(row.token_hash, hash)) return null;
   if (row.revoked_at) return null;
   if (row.expires_at && Date.parse(row.expires_at) <= now) return null;
-  const user = db
-    .query<{ id: number; username: string; email: string; is_admin: number; created_at: string }, [number]>(
-      "SELECT id, username, email, is_admin, created_at FROM users WHERE id = ?",
-    )
-    .get(row.user_id);
-  if (!user) return null;
+  const user = getUserById(db, row.user_id);
+  if (!user || user.banned) return null;
   db.query("UPDATE tokens SET last_used_at = ? WHERE id = ?").run(new Date(now).toISOString(), row.id);
-  return { user: { ...user, is_admin: user.is_admin === 1 }, tokenId: row.id };
+  return { user, tokenId: row.id };
 }
