@@ -41,7 +41,8 @@ default 900s) and on demand.
 
 ### Read-only
 
-A mirrored repo rejects `git-receive-pack` with 403: its refs belong to the upstream. Delete
+A mirrored repo rejects `git-receive-pack` with 403, and so does merging a pull request in it
+(the server writes a ref there too, and the next sync would throw it away): its refs belong to the upstream. Delete
 the mirror (`DELETE /api/v1/repos/:o/:r/mirror`) and the repo becomes an ordinary writable
 repo holding everything that was replicated — that is also the "adopt a GitHub repo" path.
 
@@ -52,7 +53,11 @@ to git config or a URL on disk**; each fetch passes
 `-c http.extraHeader=Authorization: Basic <base64>` to that one git process. The API never
 returns a token, only `has_token`.
 
-Outbound URLs go through the same SSRF guard as webhooks (`checkOutboundUrl`): loopback,
+One fetch runs per repo at a time: the scheduler, a pull-through clone and a manual sync
+coalesce onto the same promise. A fetch is killed after 120s.
+
+Outbound URLs are re-checked on **every** sync, not only when the mirror is created, through the
+same SSRF guard as webhooks (`checkOutboundUrl`): loopback,
 private, link-local, CGNAT and unique-local targets are refused unless
 `BUHTIG_ALLOW_PRIVATE_WEBHOOKS=1`.
 

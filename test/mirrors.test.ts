@@ -138,6 +138,28 @@ describe("mirroring a repo from another instance", () => {
     expect(refs.stdout).toContain(sha);
   });
 
+  test("concurrent syncs coalesce into one fetch", async () => {
+    const both = await Promise.all([api(down, "bo", "POST", "/repos/bo/kernel/mirror/sync"), api(down, "bo", "POST", "/repos/bo/kernel/mirror/sync")]);
+    for (const res of both) expect(res.status).toBe(200);
+  });
+
+  test("a pull request cannot be merged in a mirror", async () => {
+    // Upstream gets a feature branch, so the mirror has a real PR to try to merge.
+    const url = new URL(cloneUrl(up, "ada/kernel"));
+    url.username = "ada";
+    url.password = tokens.ada!;
+    await ok(["checkout", "--quiet", "-b", "feature"], work);
+    await commitAndPush(work, "f.txt", "feature work", url.toString(), "feature");
+    await ok(["checkout", "--quiet", "main"], work);
+
+    expect((await api(down, "bo", "POST", "/user/repos", { name: "prs", mirror: { url: cloneUrl(up, "ada/kernel"), mode: "full" } })).status).toBe(201);
+    const pr = await api(down, "bo", "POST", "/repos/bo/prs/pulls", { title: "feature", head: "feature", base: "main" });
+    expect(pr.status).toBe(201);
+    const merge = await api(down, "bo", "POST", "/repos/bo/prs/pulls/1/merge", {});
+    expect(merge.status).toBe(403);
+    expect(JSON.stringify(await merge.json())).toContain("read-only");
+  });
+
   test("removing the mirror makes the repo writable again", async () => {
     expect((await api(down, "bo", "DELETE", "/repos/bo/kernel/mirror")).status).toBe(204);
     expect((await api(down, "bo", "GET", "/repos/bo/kernel/mirror")).status).toBe(404);

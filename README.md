@@ -345,11 +345,11 @@ $ buhtig mirror add ada/kernel --from https://github.com/acme/private.git --toke
 
 **Proxy.** A `proxy` mirror syncs on the first request of a clone or fetch when it is older than `ttl_s` (default 60s), then serves from local disk. So a cold clone costs one upstream fetch and every clone inside the window costs none; concurrent clones share one in-flight sync. If the upstream is down and the mirror already has refs, buhtig logs it and serves what it has.
 
-**Read-only.** A mirrored repo rejects pushes with 403 — its refs belong to the upstream. `DELETE /repos/:o/:r/mirror` (or `buhtig mirror remove`) unlinks it and the repo becomes an ordinary writable repo holding everything replicated, which is also how you adopt a GitHub repo.
+**Read-only.** A mirrored repo rejects pushes — and pull request merges — with 403 — its refs belong to the upstream. `DELETE /repos/:o/:r/mirror` (or `buhtig mirror remove`) unlinks it and the repo becomes an ordinary writable repo holding everything replicated, which is also how you adopt a GitHub repo.
 
 **Federation.** An instance publishes `/.well-known/buhtig` and `GET /api/v1/federation/repos` (public repos with clone URLs). Another instance mirrors from those URLs with the commands above; nothing on the first instance has to know the second exists. Private repos federate the same way with a token on a remote.
 
-Upstream URLs go through the same SSRF guard as webhooks: loopback and private addresses are refused unless `BUHTIG_ALLOW_PRIVATE_WEBHOOKS=1`. Mirroring replicates git data only — issues and pull requests are not copied — and pushing back to an upstream is not supported.
+Upstream URLs go through the same SSRF guard as webhooks on every sync, not only when the mirror is created: loopback and private addresses are refused unless `BUHTIG_ALLOW_PRIVATE_WEBHOOKS=1`. One fetch runs per repo at a time, and a fetch is killed after 120s. Mirroring replicates git data only — issues and pull requests are not copied — and pushing back to an upstream is not supported.
 
 ## Operating
 

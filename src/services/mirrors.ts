@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
 import { git } from "../git/exec.ts";
 import { ServiceError } from "./errors.ts";
 import { getRepoById, repoDir, type Repo } from "./repos.ts";
@@ -180,12 +181,33 @@ export interface SyncResult {
  * something actually reads it — a huge repo replicates in seconds and stays usable.
  */
 export async function syncMirror(db: Database, dataDir: string, repo: Repo, mirror?: Mirror): Promise<SyncResult> {
+  // One fetch per repo at a time: the scheduler, a pull-through clone and a manual sync can all land together.
+  const running = inflightSyncs.get(repo.id);
+  if (running) return running;
+  const started = runSync(db, dataDir, repo, mirror).finally(() => inflightSyncs.delete(repo.id));
+  inflightSyncs.set(repo.id, started);
+  return started;
+}
+
+const inflightSyncs = new Map<number, Promise<SyncResult>>();
+
+async function runSync(db: Database, dataDir: string, repo: Repo, mirror?: Mirror): Promise<SyncResult> {
   const m = mirror ?? getMirror(db, repo.id);
   if (!m) throw new ServiceError("not_found", `${repo.owner}/${repo.name} is not a mirror`);
   const remote = m.remote_id === null ? null : db.query<Remote, [number]>("SELECT * FROM remotes WHERE id = ?").get(m.remote_id);
   const dir = repoDir(dataDir, repo);
+  if (!existsSync(dir)) throw new ServiceError("not_found", `the bare repo for ${repo.owner}/${repo.name} is missing from disk`);
   const partial = m.mode !== "full";
   const started = Date.now();
+
+  // Re-checked on every sync, not just when the mirror was created: the name may resolve somewhere else now.
+  try {
+    await checkOutboundUrl(m.url);
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    db.query("UPDATE mirrors SET last_error = ? WHERE repo_id = ?").run(error.slice(0, 2000), repo.id);
+    return { ok: false, duration_ms: 0, error };
+  }
 
   // The URL is stored on the remote so lazy promisor fetches (partial clone) can find it later.
   await git(["remote", "remove", "upstream"], { cwd: dir });
@@ -204,10 +226,11 @@ export async function syncMirror(db: Database, dataDir: string, repo: Repo, mirr
     "upstream",
     ...refspecs(m),
   ];
-  const res = await withTimeout(git(args, { cwd: dir }), SYNC_TIMEOUT_MS);
+  const res = await git(args, { cwd: dir, timeoutMs: SYNC_TIMEOUT_MS });
   const duration_ms = Date.now() - started;
-  if (!res || res.code !== 0) {
-    const error = (res ? scrub(res.stderr.trim(), remote) : `fetch timed out after ${SYNC_TIMEOUT_MS}ms`) || "fetch failed";
+  if (res.code !== 0) {
+    const timedOut = duration_ms >= SYNC_TIMEOUT_MS;
+    const error = (timedOut ? `fetch timed out after ${SYNC_TIMEOUT_MS}ms` : scrub(res.stderr.trim(), remote)) || "fetch failed";
     db.query("UPDATE mirrors SET last_error = ? WHERE repo_id = ?").run(error.slice(0, 2000), repo.id);
     return { ok: false, duration_ms, error };
   }
@@ -238,16 +261,6 @@ function scrub(text: string, remote: Remote | null): string {
   let out = text.replace(/\/\/[^/@\s]*@/g, "//");
   if (remote?.token) out = out.split(remote.token).join("***");
   return out;
-}
-
-async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
-  let timer: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)));
-  try {
-    return await Promise.race([promise, timeout]);
-  } finally {
-    clearTimeout(timer!);
-  }
 }
 
 export function mirrorJson(mirror: Mirror, repo: Pick<Repo, "owner" | "name">) {

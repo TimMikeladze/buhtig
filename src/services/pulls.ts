@@ -6,6 +6,7 @@ import type { AppContext } from "../server.ts";
 import { ServiceError } from "./errors.ts";
 import { events } from "./events.ts";
 import { getIssue, MAX_BODY, nextNumber, type Actor, type Issue, type UserRef } from "./issues.ts";
+import { isMirror } from "./mirrors.ts";
 import { requiredApprovals } from "./protections.ts";
 import { recordPush } from "./pushes.ts";
 import { repoDir, type Repo } from "./repos.ts";
@@ -416,6 +417,8 @@ function mergeMessage(row: PullRow, method: MergeMethod, input: MergeInput): str
 export async function mergePull(ctx: AppContext, repo: Repo, actor: Actor, number: number, input: MergeInput = {}): Promise<MergeOutput> {
   const { db, dataDir } = ctx;
   need(actor, "write", "merge a pull request");
+  // A mirror's refs belong to its upstream; a merge here would be undone by the next sync.
+  if (isMirror(db, repo.id)) throw new ServiceError("forbidden", "this repository is a mirror and is read-only; remove the mirror to merge");
   const method = input.method ?? "merge";
   const dir = repoDir(dataDir, repo);
   const row = follow(db, pullRow(db, repo, number), await branchTips(dir));

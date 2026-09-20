@@ -49,6 +49,8 @@ export interface GitOptions {
   /** Written to the child's stdin. */
   stdin?: string | Uint8Array;
   env?: Record<string, string>;
+  /** Kill the child after this many milliseconds (network fetches, which can hang on a dead upstream). */
+  timeoutMs?: number;
 }
 
 export interface GitResult {
@@ -65,6 +67,7 @@ export async function git(args: string[], opts: GitOptions = {}): Promise<GitRes
     stdin: opts.stdin === undefined ? "ignore" : new Blob([opts.stdin]),
     stdout: "pipe",
     stderr: "pipe",
+    ...(opts.timeoutMs === undefined ? {} : { timeout: opts.timeoutMs, killSignal: "SIGKILL" as const }),
   });
   const [stdout, stderr, code] = await Promise.all([proc.stdout.text(), proc.stderr.text(), proc.exited]);
   return { code, stdout, stderr };
