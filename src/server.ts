@@ -27,6 +27,7 @@ import { requestLog } from "./log.ts";
 import { VERSION } from "./version.ts";
 import { checkGit } from "./git/exec.ts";
 import { MirrorCache, MirrorScheduler } from "./services/mirrors.ts";
+import { RunRecorder } from "./services/runs.ts";
 import { WebhookDispatcher, type DispatcherOptions } from "./services/webhooks.ts";
 import { resolveWebAssets, webMiddleware, type WebAssets } from "./web/index.ts";
 
@@ -50,6 +51,8 @@ export interface AppContext {
   mirrors: MirrorCache;
   /** Background loop that refetches mirrors on their interval. */
   mirrorScheduler: MirrorScheduler;
+  /** Turns pushes and pull requests into queued workflow runs. */
+  runs: RunRecorder;
   /** Stable id of this instance, published at /.well-known/buhtig. */
   nodeId: string;
   /** Replication and federation switches (BUHTIG_MIRRORS, BUHTIG_FEDERATION). */
@@ -206,6 +209,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     webhooks: undefined as unknown as WebhookDispatcher,
     mirrors: undefined as unknown as MirrorCache,
     mirrorScheduler: undefined as unknown as MirrorScheduler,
+    runs: undefined as unknown as RunRecorder,
     nodeId: nodeId(db),
     features: { ...featuresFromEnv(), ...opts.features },
     github: authCfg.github ?? null,
@@ -216,6 +220,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
   ctx.webhooks = new WebhookDispatcher(ctx, opts.webhooks);
   ctx.mirrors = new MirrorCache(db, opts.dataDir);
   ctx.mirrorScheduler = new MirrorScheduler(db, opts.dataDir);
+  ctx.runs = new RunRecorder(ctx);
   const host = opts.host ?? "127.0.0.1";
   let server: Bun.Server<undefined>;
   try {
@@ -225,6 +230,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     throw err;
   }
   ctx.webhooks.start();
+  if (ctx.features.actions) ctx.runs.start();
   if (ctx.features.mirrors && opts.mirrorScheduler !== false) ctx.mirrorScheduler.start();
   const port = server.port as number;
   const urlHost = host === "0.0.0.0" || host === "::" ? "localhost" : host;
@@ -236,6 +242,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     async stop() {
       await server.stop(true);
       ctx.mirrorScheduler.stop();
+      ctx.runs.stop();
       await ctx.webhooks.stop();
       db.close();
     },

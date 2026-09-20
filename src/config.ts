@@ -10,6 +10,8 @@ export interface Features {
   mirrors: boolean;
   /** Publishing this instance to peers: `/.well-known/buhtig` and `/api/v1/federation/repos`. */
   federation: boolean;
+  /** CI: recording workflow runs, the runner protocol and the `/actions/*` API. */
+  actions: boolean;
 }
 
 export interface Config {
@@ -34,7 +36,7 @@ export function featureEnabled(raw: string | undefined): boolean {
 }
 
 export function featuresFromEnv(env: Record<string, string | undefined> = Bun.env): Features {
-  return { mirrors: featureEnabled(env.BUHTIG_MIRRORS), federation: featureEnabled(env.BUHTIG_FEDERATION) };
+  return { mirrors: featureEnabled(env.BUHTIG_MIRRORS), federation: featureEnabled(env.BUHTIG_FEDERATION), actions: featureEnabled(env.BUHTIG_ACTIONS) };
 }
 
 function parsePort(raw: string, source: string): number {

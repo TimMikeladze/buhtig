@@ -229,6 +229,147 @@ const M011_MIRROR_HYDRATION = `
 ALTER TABLE mirrors ADD COLUMN hydrated_at TEXT;
 `;
 
+
+const M012_ACTIONS = `
+CREATE TABLE workflow_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  workflow_path TEXT NOT NULL,
+  workflow_name TEXT NOT NULL,
+  workflow_content TEXT NOT NULL,
+  event TEXT NOT NULL,
+  event_action TEXT,
+  event_payload TEXT NOT NULL DEFAULT '{}',
+  ref TEXT NOT NULL,
+  head_branch TEXT,
+  sha TEXT NOT NULL,
+  actor_id TEXT REFERENCES user(id) ON DELETE SET NULL,
+  run_number INTEGER NOT NULL,
+  run_attempt INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'in_progress', 'completed')),
+  conclusion TEXT CHECK (conclusion IN ('success', 'failure', 'cancelled', 'skipped', 'timed_out')),
+  secrets_allowed INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  started_at TEXT,
+  completed_at TEXT
+);
+CREATE INDEX workflow_runs_repo ON workflow_runs(repo_id, id DESC);
+CREATE INDEX workflow_runs_status ON workflow_runs(status);
+
+CREATE TABLE workflow_jobs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id INTEGER NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+  job_key TEXT NOT NULL,
+  leg_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  matrix_json TEXT NOT NULL DEFAULT '{}',
+  needs_json TEXT NOT NULL DEFAULT '[]',
+  labels_json TEXT NOT NULL DEFAULT '[]',
+  if_expr TEXT,
+  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'in_progress', 'completed')),
+  conclusion TEXT CHECK (conclusion IN ('success', 'failure', 'cancelled', 'skipped', 'timed_out')),
+  runner_id INTEGER REFERENCES runners(id) ON DELETE SET NULL,
+  runner_name TEXT,
+  token_hash TEXT,
+  lease_expires_at TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  steps_json TEXT NOT NULL DEFAULT '[]',
+  outputs_json TEXT NOT NULL DEFAULT '{}',
+  error TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  started_at TEXT,
+  completed_at TEXT,
+  UNIQUE (run_id, leg_id)
+);
+CREATE INDEX workflow_jobs_run ON workflow_jobs(run_id, id);
+CREATE INDEX workflow_jobs_queue ON workflow_jobs(status, id);
+CREATE INDEX workflow_jobs_lease ON workflow_jobs(lease_expires_at) WHERE lease_expires_at IS NOT NULL;
+
+CREATE TABLE workflow_logs (
+  job_id INTEGER NOT NULL REFERENCES workflow_jobs(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  stream TEXT NOT NULL DEFAULT 'stdout',
+  line TEXT NOT NULL,
+  at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (job_id, seq)
+);
+
+CREATE TABLE runners (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scope_type TEXT NOT NULL CHECK (scope_type IN ('instance', 'org', 'repo')),
+  scope_id TEXT,
+  name TEXT NOT NULL,
+  labels_json TEXT NOT NULL DEFAULT '[]',
+  token_hash TEXT NOT NULL UNIQUE,
+  ephemeral INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'online' CHECK (status IN ('online', 'offline')),
+  last_seen_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE runner_tokens (
+  token_hash TEXT PRIMARY KEY,
+  scope_type TEXT NOT NULL CHECK (scope_type IN ('instance', 'org', 'repo')),
+  scope_id TEXT,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE actions_secrets (
+  scope_type TEXT NOT NULL CHECK (scope_type IN ('org', 'repo')),
+  scope_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  ciphertext TEXT NOT NULL,
+  nonce TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (scope_type, scope_id, name)
+);
+
+CREATE TABLE actions_variables (
+  scope_type TEXT NOT NULL CHECK (scope_type IN ('org', 'repo')),
+  scope_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  value TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (scope_type, scope_id, name)
+);
+`;
+
+const M013_ACTIONS_STORAGE = `
+CREATE TABLE actions_artifacts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id INTEGER NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+  repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  path TEXT NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0,
+  digest TEXT,
+  finalized INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX actions_artifacts_run ON actions_artifacts(run_id);
+CREATE UNIQUE INDEX actions_artifacts_name ON actions_artifacts(run_id, name);
+
+CREATE TABLE actions_caches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL,
+  key TEXT NOT NULL,
+  version TEXT NOT NULL,
+  path TEXT NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0,
+  finalized INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  last_used_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE UNIQUE INDEX actions_caches_entry ON actions_caches(repo_id, scope, key, version);
+CREATE INDEX actions_caches_lookup ON actions_caches(repo_id, key);
+`;
+
 export const migrations: Migration[] = [
   { id: 1, name: "settings", sql: M001_SETTINGS },
   { id: 2, name: "tokens", sql: M002_TOKENS },
@@ -241,4 +382,6 @@ export const migrations: Migration[] = [
   { id: 9, name: "webhooks", sql: M009_WEBHOOKS },
   { id: 10, name: "mirrors", sql: M010_MIRRORS },
   { id: 11, name: "mirror_hydration", sql: M011_MIRROR_HYDRATION },
+  { id: 12, name: "actions", sql: M012_ACTIONS },
+  { id: 13, name: "actions_storage", sql: M013_ACTIONS_STORAGE },
 ];

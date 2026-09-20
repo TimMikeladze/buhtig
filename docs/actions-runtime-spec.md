@@ -1,0 +1,167 @@
+# buhtig actions — the distributed runtime (v0.7)
+
+v0.6 built the engine: parse, plan, execute a job on this machine. This is the
+other half — the queue, the runners, the secrets, the boundary, the storage and
+the API. `docs/actions-spec.md` holds the design rationale and the threat model;
+this file is the build plan and the decisions taken while building it.
+
+Six steps, dependency-ordered, each shippable alone.
+
+## 1. Tables and the run record
+
+Migration `012_actions`:
+
+```
+workflow_runs    id, repo_id, workflow_path, workflow_name, workflow_content, name, event,
+                 action, ref, head_branch, sha, actor_id, run_number, run_attempt,
+                 status, conclusion, event_payload, secrets_allowed, created_at, started_at, completed_at
+workflow_jobs    id, run_id, job_key, leg_id, name, matrix_json, needs_json, labels_json,
+                 if_expr, status, conclusion, runner_id, runner_name, token_hash,
+                 lease_expires_at, attempts, started_at, completed_at, steps_json, outputs_json, error
+workflow_logs    job_id, seq, stream, line, at          -- PK (job_id, seq), capped per job
+runners          id, scope_type, scope_id, name, labels_json, token_hash, ephemeral,
+                 status, last_seen_at, created_at
+runner_tokens    token_hash, scope_type, scope_id, expires_at, used_at   -- one-shot registration
+actions_secrets  scope_type, scope_id, name, ciphertext, nonce, created_at, updated_at
+actions_variables scope_type, scope_id, name, value, created_at, updated_at
+```
+
+`recordRun()` hangs off the existing event bus (`push`, `pull_request`), the
+same place the webhook dispatcher listens. It loads the workflows **from the
+commit** (`loadWorkflowsFromCommit`, no checkout), matches triggers, plans the
+matrix and `needs` DAG, and writes one `workflow_runs` row plus one
+`workflow_jobs` row per leg, all `queued`. Nothing drains the queue yet — that
+is the point of shipping it alone.
+
+Decisions:
+
+- **The run stores the workflow source.** A run is then immutable and a runner
+  never needs repo access to know what to execute: the acquire payload carries
+  the YAML, the runner re-parses and re-plans it, and picks its leg by
+  `job_key` + matrix. That avoids serializing `TemplateToken` trees, which do
+  not round-trip through JSON.
+- **`run_number` is per repo per workflow path**, as on GitHub.
+- **`secrets_allowed`** is decided at record time (a fork PR gets 0), so step 3
+  has nothing to re-derive.
+- A workflow with diagnostics is skipped for that workflow only; the others in
+  the repo still run.
+
+## 2. Runner protocol and `buhtig runner`
+
+Plain JSON on the same port, `Authorization: Bearer <runner token>`:
+
+| Route | Purpose |
+| --- | --- |
+| `POST /api/v1/runners/register` | one-shot registration token → runner id + token |
+| `POST /api/v1/runners/jobs/acquire` | long-poll (25 s), label match, returns a job + lease |
+| `POST /api/v1/runners/jobs/:id/lease` | heartbeat, extends the lease; `{cancelled:true}` tells the runner to stop |
+| `POST /api/v1/runners/jobs/:id/logs` | batched log lines |
+| `POST /api/v1/runners/jobs/:id/steps` | step results so far |
+| `POST /api/v1/runners/jobs/:id/complete` | conclusion + outputs |
+
+**Leases first.** A job carries `lease_expires_at`; a sweeper on the server
+moves any `in_progress` job whose lease has passed back to `queued` and bumps
+`attempts`. A runner that dies costs one job and no operator action. The server
+holds every piece of state; the runner holds none, so capacity is `buhtig
+runner` run again.
+
+Dispatch eligibility, evaluated at acquire time (not at plan time):
+
+- every job in `needs` is `completed`, and
+- its `if:` — evaluated with the real `needs` context — is true.
+
+A job whose needs failed is marked `skipped` rather than dispatched; a job whose
+`if:` is false likewise. Both are resolved inside the same transaction that
+hands out a lease, so two runners cannot take the same job.
+
+## 3. Secrets and variables
+
+`XChaCha20-Poly1305`, implemented in `src/services/crypto.ts` (Bun's
+`node:crypto` carries no ChaCha cipher, and WebCrypto has none either, so this
+is ChaCha20 + Poly1305 + HChaCha20 in TypeScript, checked against the RFC 8439
+and draft-irtf-cfrg-xchacha vectors in the tests).
+
+Key: `BUHTIG_SECRET_KEY` (hex, base64 or passphrase — HKDF-SHA256 to 32 bytes).
+Without it, a random key is generated once and kept in `settings`, with a
+warning at startup: that protects a leaked database file no better than the file
+itself, which is why the warning exists.
+
+Scope is `repo` or `org`; a repo secret shadows the org secret of the same name.
+Values are decrypted only when a job is handed out, and every value is fed to
+the masker **before the first step runs**, so a secret echoed by a step is
+`***` in storage, not just in the UI. A fork pull request (`secrets_allowed=0`)
+gets `{}` and a read-only job token.
+
+## 4. Container backend
+
+**Until this step, a buhtig instance that accepts untrusted workflows is a
+remote code execution hole.** The host backend runs steps as processes on the
+runner's machine with no boundary. `buhtig runner` therefore refuses to start on
+the host backend unless `--unsafe-host` is passed.
+
+`src/actions/backend.ts` introduces the seam the executor spawns through:
+
+```ts
+interface Backend {
+  spawn(command: string[], opts): Subprocess     // where a step's process runs
+  pathFor(hostPath: string): string              // host path → path inside the job
+  start(), stop()
+}
+```
+
+The host backend is the identity mapping over `Bun.spawn`. The docker backend
+starts one container per job — image from `container:` or from the runner's
+label map (`--image ubuntu-latest=catthehacker/ubuntu:act-22.04`), no docker
+socket mounted, `--cap-drop ALL`, `--security-opt no-new-privileges`, a
+read-only root with tmpfs for `/tmp` and `/home`, and three bind mounts:
+
+| host | container |
+| --- | --- |
+| workspace | `/github/workspace` |
+| job temp | `/github/temp` |
+| actions cache | `/github/actions` (read-only) |
+
+`services:` come with it: one container each on a per-job network, reachable by
+their service id, with `job.services.<id>.{id,ports,network}` filled in. Docker
+actions (`runs.using: docker`, `uses: docker://image`) become possible here and
+nowhere else.
+
+A read-only root breaks actions that install into `/usr/local`
+(`setup-node` does), so `--writable-root` opts out of that one control.
+
+## 5. Artifacts and caches
+
+Both speak fixed protocols the official actions hard-code. Implemented under
+the runtime base URL handed to the job, authenticated by the job token:
+
+- **Artifacts v4** — twirp `ArtifactService/{CreateArtifact,FinalizeArtifact,
+  ListArtifacts,GetSignedArtifactURL}` plus the signed `PUT` the runner uploads
+  the zip to.
+- **Cache v2** — twirp `CacheService/{CreateCacheEntry,FinalizeCacheEntry,
+  GetCacheEntryDownloadURL}`, and **cache v1** (`_apis/artifactcache/…`) for
+  `actions/cache@v3`, since both are still in the wild.
+
+Blobs live under `<data>/actions-blobs/<repo id>/…`. Caches are scoped by repo
+and by ref (a branch reads its own entries and the default branch's, as on
+GitHub); artifacts are listed, downloaded and deleted through the GitHub-shaped
+REST routes. A sweep drops artifacts past their retention and caches past 7 days
+idle.
+
+## 6. GitHub-shaped API, then the UI
+
+`/api/v1/repos/:o/:r/actions/` — `workflows`, `runs`, `runs/:id`,
+`runs/:id/jobs`, `runs/:id/rerun`, `runs/:id/cancel`, `jobs/:id`,
+`jobs/:id/logs`, `artifacts`, `secrets`, `variables`, `runners`,
+`runners/registration-token` — in GitHub's shapes, so `gh run list`-style
+tooling ports over.
+
+The API lands first so the UI reaches for nothing private: an Actions tab on the
+repo with the run list, a run page with its jobs, and a job page that polls the
+log. Re-run and cancel are buttons on those pages.
+
+## Deliberately still not shipping
+
+`pull_request_target`, a marketplace, hosted runners (all three in
+`docs/actions-spec.md`), and `concurrency:` groups — the last because a correct
+implementation needs cancel-in-progress semantics across runs, and a wrong one
+silently drops work.
