@@ -1,5 +1,7 @@
 # buhtig — auth on Better Auth (v0.3)
 
+> v0.5 adds sign in with GitHub on top of this; see `docs/github-oauth-spec.md`.
+
 v0.3 replaces the hand-rolled identity layer (the `users` and `sessions`
 tables, argon2id hashing, the cookie code, the login throttle and
 `/api/v1/session`) with [Better Auth](https://better-auth.com) 1.7, embedded in

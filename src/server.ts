@@ -18,6 +18,7 @@ import { usersRouter } from "./api/users.ts";
 import { invitationsRouter } from "./api/invitations.ts";
 import { rateLimit } from "./api/ratelimit.ts";
 import { authConfigFromEnv, type Auth } from "./auth/better-auth.ts";
+import type { GithubAuthConfig } from "./auth/github.ts";
 import { authenticate, type AuthInfo } from "./auth/middleware.ts";
 import { csrfCheck } from "./auth/csrf.ts";
 import { featuresFromEnv, type Features } from "./config.ts";
@@ -53,6 +54,8 @@ export interface AppContext {
   nodeId: string;
   /** Replication and federation switches (BUHTIG_MIRRORS, BUHTIG_FEDERATION). */
   features: Features;
+  /** Sign in with GitHub, when the operator configured it; null leaves the login screen password-only. */
+  github: GithubAuthConfig | null;
   /** The built UI; absent or empty when it isn't built. */
   web?: WebAssets;
   /** Demo mode: page loads without a session are signed in as the demo user. */
@@ -144,6 +147,8 @@ export interface StartOptions {
   mirrorScheduler?: boolean;
   /** Overrides the BUHTIG_MIRRORS / BUHTIG_FEDERATION switches (tests). */
   features?: Partial<Features>;
+  /** Overrides the BUHTIG_GITHUB_* provider config (tests). */
+  github?: GithubAuthConfig | null;
 }
 
 export interface RunningServer {
@@ -188,7 +193,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
   await checkGit();
   const web = opts.web ?? (await resolveWebAssets());
   mkdirSync(join(opts.dataDir, "repos"), { recursive: true });
-  const authCfg = authConfigFromEnv({ dev: opts.dev || opts.demo || undefined, rateLimit: opts.rateLimit });
+  const authCfg = authConfigFromEnv({ dev: opts.dev || opts.demo || undefined, rateLimit: opts.rateLimit, github: opts.github });
   const { db, auth } = await openData(join(opts.dataDir, "buhtig.db"), authCfg);
   const ctx: AppContext = {
     db,
@@ -203,6 +208,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     mirrorScheduler: undefined as unknown as MirrorScheduler,
     nodeId: nodeId(db),
     features: { ...featuresFromEnv(), ...opts.features },
+    github: authCfg.github ?? null,
     web,
     demo: opts.demo,
     ready: opts.ready,

@@ -67,8 +67,8 @@ origin as a signed-in session.
 
 | Path | Screen |
 | --- | --- |
-| `/login` | Sign in. Signed-out visits to private pages land here with `?next=` |
-| `/settings/account` | (v0.3) Change your password; list and revoke sessions |
+| `/login` | Sign in. Signed-out visits to private pages land here with `?next=`; **Continue with GitHub** appears when the server offers it, and `?error=` shows why a GitHub sign-in was refused (v0.5) |
+| `/settings/account` | (v0.3) Change your password; list and revoke sessions. (v0.5) Connect and disconnect GitHub |
 | `/invitations` | (v0.3) Org invitations waiting for you: accept or decline |
 | `/` | Signed in: your repos, your orgs, open PRs and issues in your repos. Signed out: redirect to `/login` |
 | `/new` | New repo (owner: you or an org you own, visibility, description) |

@@ -30,3 +30,11 @@ export interface SessionRow {
   ipAddress?: string | null;
   token: string;
 }
+
+/** One row of `listAccounts`: a way into this user (`credential` for the password, `github` for OAuth). */
+export interface AccountRow {
+  id: string;
+  providerId: string;
+  accountId: string;
+  createdAt: Date;
+}

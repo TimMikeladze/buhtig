@@ -11,6 +11,15 @@ import { organization } from "better-auth/plugins/organization";
 import { username as usernamePlugin } from "better-auth/plugins/username";
 import { isValidOwner } from "../git/exec.ts";
 import { isReservedName } from "../services/names.ts";
+import {
+  fallbackEmail,
+  type GithubAuthConfig,
+  githubConfigFromEnv,
+  isAdminLogin,
+  loginAllowed,
+  signupAllowed,
+  usernameForLogin,
+} from "./github.ts";
 import { publicOrigin } from "./origin.ts";
 
 export const SESSION_DAYS = 30;
@@ -23,6 +32,8 @@ export interface AuthConfig {
   trustProxy?: boolean;
   /** Rate limiting is on everywhere but the tests, which would trip the sign-in limit on their own traffic. */
   rateLimit?: boolean;
+  /** Sign in with GitHub; null or absent leaves the provider off. */
+  github?: GithubAuthConfig | null;
 }
 
 /** A 64-hex-char secret kept in `settings`, so a self-hosted server needs no environment variable. */
@@ -37,11 +48,40 @@ export function authSecret(db: Database): string {
   return secret;
 }
 
+/**
+ * The GitHub provider, or nothing. `mapProfileToUser` is where a GitHub login becomes a buhtig
+ * username; it also runs on every sign-in, which is what makes the allowlist a live switch.
+ */
+function githubProvider(db: Database, cfg: GithubAuthConfig) {
+  return {
+    clientId: cfg.clientId,
+    clientSecret: cfg.clientSecret,
+    // `off` refuses new users in the library, before a row is ever built; the other policies
+    // are decided in the user-create hook, which knows the email an invitation would match.
+    disableSignUp: cfg.signup === "off",
+    mapProfileToUser: (profile: { login: string; id: string | number; email: string | null; name?: string | null }) => {
+      if (!loginAllowed(cfg, profile.login)) {
+        throw new APIError("FORBIDDEN", { message: "login_not_allowed", code: "LOGIN_NOT_ALLOWED" });
+      }
+      const username = usernameForLogin(db, profile.login);
+      return {
+        username,
+        displayUsername: username,
+        githubLogin: profile.login.toLowerCase(),
+        // GitHub hides private addresses; the noreply one is unique per account, so it still identifies.
+        email: profile.email || fallbackEmail(profile.login, profile.id),
+        name: profile.name || profile.login,
+      };
+    },
+  };
+}
+
 const DESCRIPTION_FIELD = {
   description: { type: "string", required: false, defaultValue: "", input: true },
 } as const;
 
 export function authOptions(db: Database, cfg: AuthConfig = {}) {
+  const github = cfg.github ?? null;
   return {
     appName: "buhtig",
     database: db,
@@ -63,6 +103,23 @@ export function authOptions(db: Database, cfg: AuthConfig = {}) {
       minPasswordLength: MIN_PASSWORD_LENGTH,
       maxPasswordLength: 1024,
       requireEmailVerification: false,
+    },
+    socialProviders: github ? { github: githubProvider(db, github) } : {},
+    account: {
+      accountLinking: {
+        enabled: true,
+        // A GitHub sign-in whose verified primary email matches a user is that user.
+        trustedProviders: ["github"],
+        // buhtig has no mail, so no local address is ever verified and the gate would reject
+        // every link. Nobody can self-register at someone else's address either: admins create users.
+        requireLocalEmailVerified: false,
+      },
+    },
+    user: {
+      additionalFields: {
+        /** The GitHub login this account signs in with; set by the provider, never by a client. */
+        githubLogin: { type: "string", required: false, input: false },
+      },
     },
     session: { expiresIn: SESSION_DAYS * 24 * 60 * 60, updateAge: 24 * 60 * 60 },
     advanced: {
@@ -87,7 +144,14 @@ export function authOptions(db: Database, cfg: AuthConfig = {}) {
             if (!isValidOwner(name) || isReservedName(name)) {
               throw new APIError("BAD_REQUEST", { message: "username must be 1-39 characters of letters, digits, '-' or '_', and not a reserved name" });
             }
-            return { data: user };
+            // Only rows the GitHub provider built carry a login; admin- and CLI-created users do not.
+            const login = typeof user.githubLogin === "string" ? user.githubLogin : "";
+            if (!login || !github) return { data: user };
+            const email = typeof user.email === "string" ? user.email : "";
+            if (!signupAllowed(github, db, email)) {
+              throw new APIError("FORBIDDEN", { message: "signup_disabled", code: "SIGNUP_DISABLED" });
+            }
+            return { data: isAdminLogin(github, login) ? { ...user, role: "admin" } : user };
           },
         },
       },
@@ -131,5 +195,6 @@ export function authConfigFromEnv(overrides: AuthConfig = {}): AuthConfig {
     dev: overrides.dev ?? Bun.env.BUHTIG_DEV === "1",
     trustProxy: overrides.trustProxy ?? Bun.env.BUHTIG_TRUST_PROXY === "1",
     rateLimit: overrides.rateLimit,
+    github: overrides.github !== undefined ? overrides.github : githubConfigFromEnv(),
   };
 }

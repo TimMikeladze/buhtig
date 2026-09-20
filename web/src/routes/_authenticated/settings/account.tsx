@@ -2,19 +2,22 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { LogOut } from "lucide-react";
+import { GithubMark } from "@/components/github-mark";
 import { PageHeader } from "@/components/page-header";
 import { btn, btnPrimary, btnSmDanger, input } from "@/components/controls";
 import { Box, BoxHeader } from "@/components/repo/bits";
 import { RelativeTime } from "@/components/relative-time";
-import { authClient, unwrap, type SessionRow } from "@/lib/auth-client";
+import { api } from "@/lib/api";
+import { authClient, unwrap, type AccountRow, type SessionRow } from "@/lib/auth-client";
 
 export const Route = createFileRoute("/_authenticated/settings/account")({
   component: AccountPage,
 });
 
 const SESSIONS_KEY = ["auth", "sessions"] as const;
+const ACCOUNTS_KEY = ["auth", "accounts"] as const;
 
-/** Change your password and see where you are signed in. Both go straight to Better Auth. */
+/** Change your password, connect GitHub, and see where you are signed in. All three are Better Auth's. */
 function AccountPage() {
   const qc = useQueryClient();
   const [current, setCurrent] = useState("");
@@ -25,6 +28,26 @@ function AccountPage() {
     queryKey: SESSIONS_KEY,
     queryFn: async (): Promise<SessionRow[]> => unwrap(await authClient.listSessions()),
   });
+
+  const providers = useQuery({
+    queryKey: ["auth", "providers"],
+    queryFn: () => api.get<{ github: boolean }>("/auth/providers"),
+    staleTime: Infinity,
+  });
+
+  const accounts = useQuery({
+    queryKey: ACCOUNTS_KEY,
+    queryFn: async (): Promise<AccountRow[]> => unwrap(await authClient.listAccounts()),
+  });
+
+  const unlink = useMutation({
+    mutationFn: async (account: AccountRow) => {
+      unwrap(await authClient.unlinkAccount({ accountId: account.id }));
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ACCOUNTS_KEY }),
+  });
+
+  const github = (accounts.data ?? []).find((a) => a.providerId === "github");
 
   const changePassword = useMutation({
     mutationFn: async (v: { current: string; next: string }) => {
@@ -57,7 +80,7 @@ function AccountPage() {
 
   return (
     <>
-      <PageHeader title="Account" description="Your password and your signed-in sessions" />
+      <PageHeader title="Account" description="Your password, connected accounts and signed-in sessions" />
       <div className="mx-auto max-w-3xl p-3.5 text-xs">
         <Box>
           <BoxHeader>Change password</BoxHeader>
@@ -93,6 +116,40 @@ function AccountPage() {
             </button>
           </form>
         </Box>
+
+        {providers.data?.github && (
+          <Box>
+            <BoxHeader>Connected accounts</BoxHeader>
+            <div className="flex items-center gap-2 p-2.5">
+              <GithubMark />
+              <div className="min-w-0 flex-1">
+                <div className="text-[var(--tx)]">GitHub</div>
+                <div className="text-[var(--mu)]">
+                  {github ? "Connected — you can sign in with GitHub." : "Not connected. Your GitHub email must match this account's email."}
+                </div>
+              </div>
+              {github ? (
+                <button type="button" className={btnSmDanger} onClick={() => unlink.mutate(github)} disabled={unlink.isPending}>
+                  Disconnect
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={btn}
+                  onClick={() => authClient.linkSocial({ provider: "github", callbackURL: "/settings/account" })}
+                >
+                  Connect
+                </button>
+              )}
+            </div>
+            {unlink.isError && (
+              // Better Auth refuses to remove the last way into an account.
+              <p role="alert" className="px-2.5 pb-2.5 text-[var(--er)]">
+                {(unlink.error as Error).message}
+              </p>
+            )}
+          </Box>
+        )}
 
         <Box>
           <BoxHeader>

@@ -100,12 +100,31 @@ Better Auth owns identity, mounted at `/api/auth` (the whole handler, so its rou
 
 - **Sign in** with `POST /api/auth/sign-in/username` `{username, password}`. It sets `buhtig.session_token`: `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` over https, 30-day expiry, stored hashed. `POST /api/auth/sign-out` ends it, and `GET /api/auth/get-session` returns the session or `200 null` when signed out (never a 401, so `/login` logs no console error).
 - **Change your own password**: `POST /api/auth/change-password` with `revokeOtherSessions: true`. **See and revoke sessions**: `GET /api/auth/list-sessions`, `POST /api/auth/revoke-session`, `POST /api/auth/revoke-other-sessions`. Both are on `/settings/account`.
+- **Sign in with GitHub** when the operator configured it: `POST /api/auth/sign-in/social` `{provider: "github"}`, callback `/api/auth/callback/github`, and a **Continue with GitHub** button on `/login`. `GET /api/v1/auth/providers` says which methods this instance offers. See *Sign in with GitHub* below.
 - Passwords are scrypt-hashed by Better Auth, minimum 8 characters. **There is no sign-up**: `/api/auth/sign-up/*` answers `EMAIL_PASSWORD_SIGN_UP_DISABLED`, and the only ways to make a user are `buhtig admin create-user` and an admin calling `POST /api/v1/admin/users`. Nobody can register on a public instance.
 - The `/api/v1` API accepts a Bearer token **or** the session cookie. Git endpoints never take the cookie.
 - **CSRF**: a cookie-authenticated `POST`, `PUT`, `PATCH` or `DELETE` to `/api/v1` must carry an `Origin` equal to the request's own origin (or `Sec-Fetch-Site: same-origin`), else `403 {"error":{"code":"csrf",...}}`. Bearer requests are unaffected. Better Auth applies the same same-origin rule to its own routes — except in dev (`BUHTIG_DEV=1`, which `bun run dev` sets), where any origin is trusted so Vite can run on its own port.
 - **Rate limits**: every `/api/auth` route is limited (100/minute per IP, sign-in 10 per 15 minutes), and `/api/v1` writes are limited to 120/minute per caller with `Retry-After`. Client IPs come from the socket unless `BUHTIG_TRUST_PROXY=1`, in which case `X-Forwarded-For` is believed.
 - **Auth secret**: `$BUHTIG_AUTH_SECRET`, else one generated on first start and kept in the database. Changing it signs everyone out.
 - Reserved names: users and orgs cannot be named `api`, `admin`, `login`, `logout`, `new`, `orgs`, `settings`, `assets`, `internal`, `healthz`, `explore` or `dashboard`.
+
+### Sign in with GitHub
+
+Off unless you register a GitHub OAuth app and set both `BUHTIG_GITHUB_CLIENT_ID` and `BUHTIG_GITHUB_CLIENT_SECRET`; one without the other is a startup error. The **Authorization callback URL** to register is `<your origin>/api/auth/callback/github` — behind a TLS proxy that needs `BUHTIG_TRUST_PROXY=1`, or buhtig builds the redirect from the plain HTTP the proxy forwards and GitHub rejects it.
+
+Because buhtig has no sign-up, a first GitHub login has to be permitted explicitly. `BUHTIG_GITHUB_SIGNUP` picks how:
+
+| Value | Who gets in |
+| --- | --- |
+| `off` (default) | Only an existing user: one who linked GitHub on `/settings/account`, or whose email equals the GitHub account's verified primary email. Anyone else is bounced to `/login?error=signup_disabled`. |
+| `invite` | The above, plus anyone whose GitHub email has a pending org invitation — the invite an owner already sent is the account request. |
+| `open` | Anyone who passes `BUHTIG_GITHUB_LOGINS`. With no allowlist this means anyone with a GitHub account, which is rarely what a private instance wants. |
+
+`BUHTIG_GITHUB_LOGINS` is a comma-separated allowlist of GitHub logins, checked on **every** GitHub sign-in, so removing a name locks that person out at once. `BUHTIG_GITHUB_ADMIN_LOGINS` lists logins that become buhtig admins when their account is created.
+
+A new user's buhtig username comes from the GitHub login: lowercased, characters outside `a-z0-9-_` dropped, and suffixed `-2`, `-3`, … if it is reserved or taken. The GitHub login is kept on the user row either way. A GitHub-only user has no password, so git over HTTPS needs a token from `/settings/tokens`.
+
+Link and unlink GitHub on **Settings → Account**. Linking matches on email, and Better Auth refuses to unlink the only way into an account. `docs/github-oauth-spec.md` has the design.
 
 ### Untrusted content
 
@@ -156,6 +175,9 @@ buhtig --version
 | Behind a proxy | `$BUHTIG_TRUST_PROXY=1` | off; on, `X-Forwarded-For` keys rate limits and `X-Forwarded-Proto`/`-Host` give the origin the browser used |
 | Mirroring | `$BUHTIG_MIRRORS=off` | on |
 | Federation | `$BUHTIG_FEDERATION=off` | on |
+| GitHub sign-in | `$BUHTIG_GITHUB_CLIENT_ID` + `$BUHTIG_GITHUB_CLIENT_SECRET` | off; both or neither |
+| GitHub first-login policy | `$BUHTIG_GITHUB_SIGNUP` = `off`, `invite` or `open` | `off` |
+| GitHub allowlist / admins | `$BUHTIG_GITHUB_LOGINS`, `$BUHTIG_GITHUB_ADMIN_LOGINS` | empty |
 | Dev mode (any origin) | `$BUHTIG_DEV=1` | off; `bun run dev` and `demo` set it |
 | Webhooks to private addresses | `$BUHTIG_ALLOW_PRIVATE_WEBHOOKS=1` | off |
 | Access log | `$BUHTIG_LOG=none` silences it | one line per request |
@@ -413,6 +435,8 @@ Git is spawned with argument arrays and an env that ignores the host's global an
 
 - **v0.4** — mirrors, pull-through proxy and federation: replicate a repo from GitHub or another buhtig (full, minimal or proxy), named remotes with write-only tokens, `/.well-known/buhtig` and `/api/v1/federation/repos`, and a `buhtig mirror` CLI. `docs/federation-spec.md` has the design.
 
+- **v0.5** — sign in with GitHub: Better Auth's `github` provider behind a first-login policy (`off`, `invite`, `open`), a login allowlist, username derivation from the GitHub login, and link / unlink on the account page. `docs/github-oauth-spec.md` has the design.
+
 ## Still missing
 
 - Search
@@ -421,7 +445,7 @@ Git is spawned with argument arrays and an env that ignores the host's global an
 - Forks (pull requests are within one repo)
 - CI / Actions
 - LFS
-- OAuth / SSO
+- SSO beyond GitHub (GitLab, Google, OIDC — the same wiring with another provider id)
 - An audit log
 - Push mirroring (buhtig to an upstream) and replication of issues and PRs
 - A UI for mirrors (the API and CLI are the surface)

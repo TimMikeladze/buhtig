@@ -30,6 +30,9 @@ export const usersRouter = new Hono<AppEnv>();
 
 usersRouter.get("/user", (c) => c.json(requireAuth(c).user));
 
+/** What the login screen may offer. Public: it is asked before anyone is signed in. */
+usersRouter.get("/auth/providers", (c) => c.json({ password: true, github: Boolean(c.get("ctx").github) }));
+
 /** Public profile: no email, no admin flag. */
 usersRouter.get("/users/:name", (c) => {
   const user = getUserByUsername(c.get("ctx").db, c.req.param("name"));
