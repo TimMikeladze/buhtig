@@ -220,6 +220,71 @@ through `needs`, a local composite action with inputs and outputs, secret
 masking, and `actions/setup-node@v4` fetched from github.com, installing Node 22
 and putting it on `PATH` for the next step.
 
-Not built yet: the tables, the queue, the runner protocol, the container
-backend, artifacts and caches, the Actions UI, and the GitHub-shaped API. They
-are specified above and are the v0.7 slice.
+## Plan — what is left, in order
+
+Each step is shippable on its own and leaves the product working. The order is
+dependency order, not preference: nothing below can be built before the thing
+above it.
+
+### 1. Tables and the run record
+
+The six tables above, plus `recordRun()` on the push and pull-request paths:
+match triggers, plan the jobs, write `workflow_runs` and `workflow_jobs` as
+`queued`. Nothing executes yet, which is the point — the queue is observable
+before anything can drain it, so a bad plan is visible rather than half-run.
+
+### 2. Runner protocol and the `buhtig runner` daemon
+
+The six routes above, then `buhtig runner --url … --token … --labels …` running
+the executor that already exists. Leases first, not last: a job whose lease
+expires goes back to `queued`, so a runner killed mid-step costs one job and no
+operator action. This is the step that makes it scalable — the server holds all
+state, runners hold none, and adding capacity is running the binary again.
+
+### 3. Secrets and variables
+
+`actions_secrets` / `actions_variables` at repo and org scope, sealed with
+XChaCha20-Poly1305 under `BUHTIG_SECRET_KEY`, decrypted only to hand to a job
+the server itself scheduled, and registered with the masker before the job's
+first step. A fork pull request gets no secrets and a read-only token.
+
+### 4. Container backend
+
+**The host backend has no boundary.** Steps run as processes on the runner's
+machine, which is correct for a single-tenant box and wrong for anything where
+someone who can push a branch is not someone you would give a shell to. Until
+this lands, a buhtig instance taking untrusted workflows is a remote code
+execution hole, and the runner says so at startup unless `--unsafe-host` is
+passed.
+
+One container per job, image from `runs-on` (mapped by the runner's label
+config) or `container:`, no docker socket mounted, dropped capabilities,
+read-only root with a writable workspace. `services:` comes with it, since it is
+the same plumbing. Docker actions (`runs.using: docker`) become possible here
+and not before.
+
+### 5. Artifacts and caches
+
+`upload-artifact` / `download-artifact` and `actions/cache` speak a fixed HTTP
+protocol; implementing it under `/api/v1/repos/:o/:r/actions/` is what makes the
+common workflows actually portable rather than nearly portable. Blobs go beside
+the repos in the data dir, with a retention sweep.
+
+### 6. GitHub-shaped API and the Actions UI
+
+The `/actions/*` routes above, then the screens: a run list on the repo, a run
+page with the job graph, a job page streaming logs, and re-run / cancel. The API
+comes first so the UI has nothing private to reach for.
+
+## Deliberately not shipping
+
+- **`pull_request_target`.** It runs the base branch's workflow, with secrets
+  and a write token, against a fork's code. It is the single worst footgun in
+  the product and most real-world Actions compromises route through it. A
+  workflow that uses it gets a clear parse-time error, not a silent skip.
+- **A marketplace.** `uses:` fetches from a configured registry (github.com by
+  default) with an optional allowlist. There is no curation story and there
+  should not be one.
+- **Hosted runners.** There is no pool to rent. `runs-on: ubuntu-latest` means
+  whatever the operator's runner labels say it means, and the runner config maps
+  it to an image.
