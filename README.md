@@ -360,6 +360,19 @@ docker run -p 7070:7070 -v buhtig-data:/data buhtig
 
 The image is the binary plus git; the data dir is a volume at `/data`.
 
+**Fly.io.** `fly.toml` is in the repo: one machine, one volume, `auto_stop_machines = false`.
+
+```sh
+fly apps create buhtig
+fly volumes create buhtig_data --region iad --size 10
+fly deploy --ha=false
+fly ssh console -C "buhtig admin create-user you --email you@example.com --password '...' --admin --data /data"
+```
+
+Run **one** machine only: SQLite and the bare repos share the volume, so a second instance would corrupt both. Fly terminates TLS, hence `BUHTIG_TRUST_PROXY=1` in `fly.toml`.
+
+buhtig needs a real filesystem, `git` on `PATH` as a subprocess, and long-lived streaming bodies, so it runs on Fly, a VPS, Railway, Render or any container host with a volume — **not** on Vercel or Cloudflare Workers.
+
 - **Backups.** `buhtig admin backup ./buhtig-backup.db --data ./buhtig-data` copies the database consistently while the server runs. The repos under `<data>/repos` are plain bare git repos: copy or rsync that directory alongside the database.
 - **Behind a proxy.** Pass the public host and `X-Forwarded-Proto` through (the origin check compares against the URL the server sees) and set `BUHTIG_TRUST_PROXY=1` so rate limits key on the real client.
 - **Logs.** One line per request on stdout: method, path, status, milliseconds — no query strings, headers or bodies. `BUHTIG_LOG=none` turns it off.
