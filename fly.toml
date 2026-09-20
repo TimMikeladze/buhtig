@@ -12,6 +12,9 @@ primary_region = "iad"
   # Fly terminates TLS: rate limits key on the real client, and the origin check
   # sees the public URL rather than the machine's.
   BUHTIG_TRUST_PROXY = "1"
+  # This instance hosts its own repos only: no pull replication, nothing published to peers.
+  BUHTIG_MIRRORS = "off"
+  BUHTIG_FEDERATION = "off"
 
 [mounts]
   source = "buhtig_data"
