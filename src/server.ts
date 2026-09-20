@@ -18,6 +18,7 @@ import { usersRouter } from "./api/users.ts";
 import { invitationsRouter } from "./api/invitations.ts";
 import { rateLimit } from "./api/ratelimit.ts";
 import { runnersRouter } from "./api/runners.ts";
+import { actionsCacheRouter, actionsResultsRouter } from "./api/actions-results.ts";
 import { authConfigFromEnv, type Auth } from "./auth/better-auth.ts";
 import type { GithubAuthConfig } from "./auth/github.ts";
 import { authenticate, type AuthInfo } from "./auth/middleware.ts";
@@ -30,6 +31,7 @@ import { checkGit } from "./git/exec.ts";
 import { MirrorCache, MirrorScheduler } from "./services/mirrors.ts";
 import { RunRecorder } from "./services/runs.ts";
 import { LeaseSweeper } from "./services/runners.ts";
+import { StorageSweeper } from "./services/artifacts.ts";
 import { WebhookDispatcher, type DispatcherOptions } from "./services/webhooks.ts";
 import { resolveWebAssets, webMiddleware, type WebAssets } from "./web/index.ts";
 
@@ -57,6 +59,8 @@ export interface AppContext {
   runs: RunRecorder;
   /** Puts a job whose runner stopped answering back on the queue. */
   leases: LeaseSweeper;
+  /** Drops expired artifacts and idle caches. */
+  storage: StorageSweeper;
   /** Stable id of this instance, published at /.well-known/buhtig. */
   nodeId: string;
   /** Replication and federation switches (BUHTIG_MIRRORS, BUHTIG_FEDERATION). */
@@ -107,7 +111,13 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
     });
   });
 
-  if (ctx.features.actions) app.route("/api/v1/runners", runnersRouter);
+  if (ctx.features.actions) {
+    // These three speak to a runner, not to a user: their credential is a runner or job token, so
+    // they sit outside the /api/v1 sub-app and its user authenticator.
+    app.route("/api/v1/runners", runnersRouter);
+    app.route("/api/v1/actions-results", actionsResultsRouter);
+    app.route("/api/v1/actions-cache", actionsCacheRouter);
+  }
   app.route("/", gitRouter);
   app.route("/internal", internalRouter);
 
@@ -223,6 +233,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     mirrorScheduler: undefined as unknown as MirrorScheduler,
     runs: undefined as unknown as RunRecorder,
     leases: undefined as unknown as LeaseSweeper,
+    storage: undefined as unknown as StorageSweeper,
     nodeId: nodeId(db),
     features: { ...featuresFromEnv(), ...opts.features },
     github: authCfg.github ?? null,
@@ -235,6 +246,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
   ctx.mirrorScheduler = new MirrorScheduler(db, opts.dataDir);
   ctx.runs = new RunRecorder(ctx);
   ctx.leases = new LeaseSweeper(db);
+  ctx.storage = new StorageSweeper(db);
   const host = opts.host ?? "127.0.0.1";
   let server: Bun.Server<undefined>;
   try {
@@ -247,6 +259,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
   if (ctx.features.actions) {
     ctx.runs.start();
     ctx.leases.start();
+    ctx.storage.start();
   }
   if (ctx.features.mirrors && opts.mirrorScheduler !== false) ctx.mirrorScheduler.start();
   const port = server.port as number;
@@ -261,6 +274,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
       ctx.mirrorScheduler.stop();
       ctx.runs.stop();
       ctx.leases.stop();
+      ctx.storage.stop();
       await ctx.webhooks.stop();
       db.close();
     },
