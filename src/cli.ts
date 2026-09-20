@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { runAdmin } from "./admin.ts";
 import { loadConfig } from "./config.ts";
 import { runPreReceive } from "./hook.ts";
+import { runActionsCli } from "./actions/cli.ts";
 import { runMirror } from "./mirror-cli.ts";
 import { startServer, type RunningServer } from "./server.ts";
 import { seedDemo } from "./services/demo.ts";
@@ -18,6 +19,7 @@ Usage:
                                                   set-admin, set-banned, list-users,
                                                   delete-user, backup; run "buhtig admin")
   buhtig mirror <command>                        (add, list, sync, remove; run "buhtig mirror")
+  buhtig actions <command>                       (list, validate, run; run "buhtig actions")
   buhtig demo [--port 7070]                      (seeded sample data on 127.0.0.1, signed in as "demo")
   buhtig hook pre-receive        (internal: run by git)
   buhtig --version
@@ -88,6 +90,8 @@ async function main(argv: string[]): Promise<void> {
       return runAdmin(rest);
     case "mirror":
       return runMirror(rest);
+    case "actions":
+      return runActionsCli(rest);
     case "demo":
       return demo(rest);
     case "hook":
