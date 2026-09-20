@@ -2,13 +2,14 @@
  * Finding, parsing and validating `.github/workflows/*.yml`.
  *
  * Parsing and validation are GitHub's own (`@actions/workflow-parser`), which carries the real
- * workflow schema, so an error here is the error GitHub would report, with the same line and column.
- * What we add is discovery (from a working tree or from a commit, without checking it out) and the
- * checks the schema does not make: unknown `needs` and cycles.
+ * workflow schema, so an error here is the error GitHub would report, with the same line and column
+ * — down to `needs` that names a job which does not exist, and cycles in the job graph. What we add
+ * is discovery (from a working tree or from a commit, without checking it out).
  */
 import { NoOperationTraceWriter, convertWorkflowTemplate, parseWorkflow } from "@actions/workflow-parser";
 import type { WorkflowTemplate } from "@actions/workflow-parser/model/workflow-template";
 import { git, gitOk } from "../git/exec.ts";
+import { buildModel, type WorkflowModel } from "./model.ts";
 
 export const WORKFLOW_DIR = ".github/workflows";
 
@@ -24,7 +25,10 @@ export interface LoadedWorkflow {
   /** `name:` if the workflow set one, else the path. */
   name: string;
   content: string;
+  /** Validated shape, and the source of `on:`. Absent when the workflow has errors. */
   template?: WorkflowTemplate;
+  /** What the planner and executor read: everything the template drops. */
+  model?: WorkflowModel;
   errors: WorkflowDiagnostic[];
 }
 
@@ -47,10 +51,9 @@ export async function parseWorkflowFile(path: string, content: string): Promise<
     const template = await convertWorkflowTemplate(result.context, result.value);
     for (const err of template.errors ?? []) loaded.errors.push({ message: err.Message });
     if (loaded.errors.length > 0) return loaded;
-    loaded.template = template;
     loaded.name = workflowName(content) ?? path;
-    for (const err of validateGraph(template)) loaded.errors.push({ message: err });
-    if (loaded.errors.length > 0) delete loaded.template;
+    loaded.template = template;
+    loaded.model = buildModel(result.value);
   } catch (err) {
     loaded.errors.push({ message: (err as Error).message });
   }
@@ -68,45 +71,16 @@ function workflowName(content: string): string | undefined {
   return raw.replace(/^["'](.*)["']$/, "$1");
 }
 
-/**
- * The schema checks each job in isolation, so `needs: [does-not-exist]` and `a -> b -> a` both pass
- * it. They are fatal at run time, so they are fatal here.
- */
-export function validateGraph(template: WorkflowTemplate): string[] {
-  const errors: string[] = [];
-  const ids = new Set(template.jobs.map((job) => job.id.value));
-  const needs = new Map<string, string[]>();
-  for (const job of template.jobs) {
-    const list = (job.needs ?? []).map((n) => n.value);
-    needs.set(job.id.value, list);
-    for (const need of list) {
-      if (!ids.has(need)) errors.push(`job "${job.id.value}" needs "${need}", which does not exist`);
-    }
-  }
-  // Depth-first, colouring grey on the way down: meeting a grey node again is a cycle.
-  const state = new Map<string, "grey" | "black">();
-  const walk = (id: string, trail: string[]): void => {
-    const seen = state.get(id);
-    if (seen === "black") return;
-    if (seen === "grey") {
-      const cycle = [...trail.slice(trail.indexOf(id)), id].join(" -> ");
-      errors.push(`jobs form a cycle: ${cycle}`);
-      return;
-    }
-    state.set(id, "grey");
-    for (const need of needs.get(id) ?? []) if (ids.has(need)) walk(need, [...trail, id]);
-    state.set(id, "black");
-  };
-  for (const id of ids) walk(id, []);
-  return [...new Set(errors)];
-}
-
 /** Parses every workflow in a working tree (`<root>/.github/workflows`). Missing directory is not an error. */
 export async function loadWorkflowsFromDir(root: string): Promise<LoadedWorkflow[]> {
   const dir = `${root}/${WORKFLOW_DIR}`;
   const out: LoadedWorkflow[] = [];
   const names: string[] = [];
-  for await (const name of new Bun.Glob("*.{yml,yaml}").scan({ cwd: dir, onlyFiles: true })) names.push(name);
+  try {
+    for await (const name of new Bun.Glob("*.{yml,yaml}").scan({ cwd: dir, onlyFiles: true })) names.push(name);
+  } catch {
+    return out; // a repo with no .github/workflows simply has no workflows
+  }
   for (const name of names.sort()) {
     const path = `${WORKFLOW_DIR}/${name}`;
     out.push(await parseWorkflowFile(path, await Bun.file(`${dir}/${name}`).text()));

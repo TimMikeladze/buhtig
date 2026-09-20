@@ -150,6 +150,10 @@ buhtig mirror add <owner>/<name> --from <url> [--mode full|minimal|proxy] [--tok
 buhtig mirror list
 buhtig mirror sync [<owner>/<name>]                   (no target: every mirror whose interval elapsed)
 buhtig mirror remove <owner>/<name>                   (keeps the repo; it becomes writable)
+buhtig actions list [--dir .]                         (workflows, their events and their jobs)
+buhtig actions validate [--dir .]                     (parse and validate; exits 1 on any error)
+buhtig actions run [--dir .] [--workflow ci.yml] [--job build] [--event push]
+                   [--ref refs/heads/main] [--secret K=V] [--var K=V] [--env K=V]
 buhtig demo [--port 7070]      (seeded sample data on 127.0.0.1, signed in as "demo")
 buhtig hook pre-receive        (internal: run by git)
 buhtig --version
@@ -161,6 +165,7 @@ buhtig --version
 - `admin backup` writes a consistent copy of the database with SQLite's `VACUUM INTO`, safe while the server runs.
 - `--expires` takes durations like `30d`. Without it the token never expires. Tokens can be revoked with `DELETE /api/v1/user/tokens/:id`.
 - Every `mirror` subcommand also works directly on the data dir. `mirror add` creates the repo if it is missing and does the first sync in the foreground, so the command finishing means the replica is there (see Mirrors and federation).
+- Every `actions` subcommand reads `.github/workflows` from a working tree and needs no server and no data dir (see Actions).
 - `demo` seeds a temp data dir and serves it on `127.0.0.1` (see Web UI).
 - `hook pre-receive` is run by git inside each repo on push. It calls back into the running server to enforce branch protection. It works from source (`bun src/cli.ts hook pre-receive`) and from the compiled binary.
 
@@ -379,6 +384,55 @@ $ buhtig mirror add ada/kernel --from https://github.com/acme/private.git --toke
 
 Upstream URLs go through the same SSRF guard as webhooks on every sync, not only when the mirror is created: loopback and private addresses are refused unless `BUHTIG_ALLOW_PRIVATE_WEBHOOKS=1`. One fetch runs per repo at a time, and a fetch is killed after 120s. Mirroring replicates git data only — issues and pull requests are not copied — and pushing back to an upstream is not supported.
 
+## Actions
+
+buhtig runs GitHub Actions workflows. The syntax is GitHub's, not a lookalike:
+parsing, validation and `${{ }}` are GitHub's own `@actions/workflow-parser` and
+`@actions/expressions`, so a workflow that runs on GitHub runs here, and one
+that does not gets the error GitHub would give, at the same line and column.
+
+Today this is the engine plus a local runner — the server-side queue, the
+`buhtig runner` daemon and the Actions UI are the next slice. `docs/actions-spec.md`
+has the design and the security model.
+
+```sh
+$ buhtig actions list
+.github/workflows/ci.yml  CI
+  on: push, pull_request
+  job: check
+
+$ buhtig actions validate
+1 workflow(s), 0 with errors
+
+$ buhtig actions run --event push --ref refs/heads/main --secret NPM_TOKEN=... 
+=== CI / build (20)
+hello from node 20
+  success  Run echo "artifact=app.tar" >> "$GITHUB_OUTPUT"
+=== build (20): success
+```
+
+What works: `push`/`pull_request`/`schedule`/`workflow_dispatch` filters
+(branches, tags, paths, types, with GitHub's `*`/`**`/`!` dialect), `strategy.matrix`
+with `include` and `exclude`, `needs` with job `outputs`, `if:` with the status
+functions, `continue-on-error`, `timeout-minutes`, `defaults.run`, every shell,
+the runtime files (`$GITHUB_OUTPUT`, `$GITHUB_ENV`, `$GITHUB_PATH`,
+`$GITHUB_STEP_SUMMARY`), the `::workflow command::` protocol, secret masking,
+and `uses:` for JavaScript and composite actions, local or fetched from
+github.com.
+
+Not yet: docker actions (`runs.using: docker`), reusable workflows
+(`jobs.<id>.uses`), `services`, `container`, artifacts and caches, and
+`pull_request_target` — which is deliberate, not an oversight.
+
+| Setting | Meaning |
+| --- | --- |
+| `$BUHTIG_ACTIONS_REGISTRY` | where `owner/repo@ref` actions are fetched from (default `https://github.com`) |
+| `$BUHTIG_ACTIONS_ALLOW` | comma-separated `owner/repo` globs an action must match to be fetched; unset allows everything |
+
+Steps run as processes on the machine running the command. That is right for a
+single-tenant box and wrong for untrusted workflows; the container backend is
+specified in `docs/actions-spec.md`.
+
 ## Operating
 
 ```sh
@@ -435,6 +489,8 @@ Git is spawned with argument arrays and an env that ignores the host's global an
 
 - **v0.4** — mirrors, pull-through proxy and federation: replicate a repo from GitHub or another buhtig (full, minimal or proxy), named remotes with write-only tokens, `/.well-known/buhtig` and `/api/v1/federation/repos`, and a `buhtig mirror` CLI. `docs/federation-spec.md` has the design.
 
+- **v0.6** — Actions: GitHub's workflow syntax, parsed and validated with GitHub's own parser, matrix and `needs` planning, and a host-backend executor with `buhtig actions list|validate|run`. `docs/actions-spec.md` has the design.
+
 - **v0.5** — sign in with GitHub: Better Auth's `github` provider behind a first-login policy (`off`, `invite`, `open`), a login allowlist, username derivation from the GitHub login, and link / unlink on the account page. `docs/github-oauth-spec.md` has the design.
 
 ## Still missing
@@ -443,7 +499,7 @@ Git is spawned with argument arrays and an env that ignores the host's global an
 - Notifications and email
 - SSH transport
 - Forks (pull requests are within one repo)
-- CI / Actions
+- CI: the run queue, the `buhtig runner` daemon, the container backend, artifacts and the Actions UI (the engine is in — see Actions)
 - LFS
 - SSO beyond GitHub (GitLab, Google, OIDC — the same wiring with another provider id)
 - An audit log

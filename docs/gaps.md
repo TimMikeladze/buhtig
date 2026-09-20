@@ -65,3 +65,25 @@ federation, and any UI for mirrors.
 
 `.DS_Store` files were tracked; `.gitignore` still named the pre-rename
 `bunhub-*` paths; `package.json` said `0.1.0` while the docs said v0.2.
+
+## v0.6 closed the CI gap (the engine half)
+
+"CI / Actions" had been on the missing list since v0.3. v0.6 builds the engine:
+workflows are parsed and validated by GitHub's own `@actions/workflow-parser`
+and `@actions/expressions` (MIT, plain TypeScript), so the syntax is not a
+lookalike and neither are the error messages. On top of that sit trigger
+matching, matrix and `needs` planning, and a host-backend executor that runs
+`run:` steps, JavaScript actions and composite actions, with the runtime files,
+the workflow-command protocol and secret masking. `buhtig actions run` drives
+it from a working tree, `act`-style, with no server.
+
+One finding worth recording: `convertWorkflowTemplate` is built for an editor,
+so it validates and then discards a step's `with`, `shell`, `working-directory`
+and `timeout-minutes` and a job's `defaults`. The execution model is therefore
+read off the raw parse tree (`src/actions/model.ts`), with the template kept for
+validation and `on:`.
+
+Still open there: the run queue and tables, the `buhtig runner` daemon and its
+protocol, the container backend (the host backend has no boundary, so it is
+single-tenant only), artifacts and caches, the Actions UI, and the
+GitHub-shaped `/actions/*` API. `docs/actions-spec.md` specifies all of them.

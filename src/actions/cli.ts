@@ -114,9 +114,9 @@ export async function runActionsCli(argv: string[]): Promise<void> {
     printDiagnostics(workflows);
     for (const workflow of workflows) {
       console.log(`${workflow.path}  ${workflow.name}`);
-      if (!workflow.template) continue;
+      if (!workflow.template || !workflow.model) continue;
       console.log(`  on: ${Object.keys(workflow.template.events).join(", ")}`);
-      for (const job of workflow.template.jobs) console.log(`  job: ${job.id.value}`);
+      for (const job of workflow.model.jobs) console.log(`  job: ${job.id}`);
     }
     return;
   }
@@ -146,7 +146,7 @@ export async function runActionsCli(argv: string[]): Promise<void> {
 
   let failed = false;
   for (const workflow of selected) {
-    const plan = planWorkflow(workflow.template!, contexts);
+    const plan = planWorkflow(workflow.model!, contexts);
     for (const error of plan.errors) console.error(`${workflow.path}: ${error}`);
     if (plan.errors.length > 0) {
       failed = true;
@@ -167,7 +167,7 @@ export async function runActionsCli(argv: string[]): Promise<void> {
         needs[job.key] = { result: "skipped", outputs: {} };
         continue;
       }
-      const workflowEnv = evaluateEnv(workflow.template!.env, { contexts: jobContexts });
+      const workflowEnv = evaluateEnv(workflow.model!.env, { contexts: jobContexts });
       const result = await runOne(workflow, job, jobContexts, dir, pairs(values.env), workflowEnv);
       needs[job.key] = { result: result.conclusion, outputs: result.outputs };
       if (result.conclusion === "failure") failed = true;

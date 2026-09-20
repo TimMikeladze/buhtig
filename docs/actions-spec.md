@@ -1,4 +1,4 @@
-# buhtig actions — spec (v0.5)
+# buhtig actions — spec (v0.6)
 
 CI in the same binary, speaking GitHub Actions' workflow syntax. The goal is
 *swap-in*: a repo's existing `.github/workflows/*.yml` runs unchanged, the same
@@ -28,7 +28,16 @@ What that buys us, verified by spike:
 - `bogus: 1` under a job → `ci.yml (Line: 6, Col: 5): Unexpected value 'bogus'`
 - `run:` and `uses:` on the same step → `Unexpected value 'uses'`
 - a job without `runs-on` → `Required property is missing: runs-on`
+- `needs: [nope]` → `Job 'b' depends on unknown job 'nope'.`
+- a `needs` cycle → `Job 'b' depends on job 'c' which creates a cycle in the dependency graph.`
 - `github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')` → `true`
+
+One thing the packages do **not** give us: `convertWorkflowTemplate` is built to serve an editor,
+so the template it returns keeps what a language server needs and drops what only a runner needs —
+a step's `with`, `shell`, `working-directory` and `timeout-minutes`, and a job's `defaults` and
+`timeout-minutes`, are all validated and then thrown away. So validation and `on:` come from the
+template, and the execution model is read from the raw token tree the parser produced
+(`src/actions/model.ts`). Tokens, not re-parsed YAML: expressions stay expressions.
 
 So **validity** is solved by using GitHub's own schema rather than SchemaStore's
 approximation (`action-validator`, `actionlint`-as-wasm) or a hand-rolled zod
@@ -70,15 +79,23 @@ Server owns state, runners own execution and hold none. That is the scaling
 story: add runners, the queue drains faster; a runner dying loses one job,
 which is re-queued after its lease expires.
 
-## Engine (implemented in v0.5, `src/actions/`)
+## Engine (implemented in v0.6, `src/actions/`)
 
 ### `workflows.ts` — discovery, parse, validate
 
-`loadWorkflows(dir, commit)` reads `.github/workflows/*.{yml,yaml}` at a commit
-through `git ls-tree`/`cat-file` (never a checkout), then `parseWorkflow` +
-`convertWorkflowTemplate`. Returns one `LoadedWorkflow` per file with either a
-template or diagnostics (`{ message, line, col }`). A broken workflow fails that
-workflow only; the rest of the repo still runs.
+`loadWorkflowsFromDir(root)` and `loadWorkflowsFromCommit(gitDir, sha)` find
+`.github/workflows/*.{yml,yaml}` — the second reads blobs through
+`git ls-tree`/`cat-file`, so a run never needs a checkout to know what it should
+do. Each file comes back as a `LoadedWorkflow` with a `template` (validated
+shape and `on:`), a `model` (what the planner and executor read) or
+diagnostics (`{ message, line, col }`). A broken workflow fails that workflow
+only; the rest of the repo still runs.
+
+### `model.ts` — the execution model
+
+Job and step fields read straight off the parse tree, including the ones the
+template drops. Cheap, and it is the layer to extend when the schema gains
+something new.
 
 ### `events.ts` — trigger matching
 
@@ -89,23 +106,22 @@ tags-ignore / paths / paths-ignore, with GitHub's glob dialect: `*`, `**`, `?`,
 "ignore wins" precedence follow GitHub: you may not use both `branches` and
 `branches-ignore` in one event — the schema already rejects that.
 
-### `contexts.ts` — expressions
+### `expr.ts` — expressions
 
-Builds `github`, `env`, `vars`, `secrets`, `matrix`, `needs`, `steps`, `job`,
-`runner`, `inputs` as `@actions/expressions` data, evaluates a single `${{ }}`
-expression or an interpolated string, and resolves the status functions
-(`success()`, `failure()`, `always()`, `cancelled()`) against the current job
-state. Secrets are never printed: every secret value is registered with the
-masker before a job starts, and `toJSON(secrets)` is blocked.
+Converts `github`, `env`, `vars`, `secrets`, `matrix`, `needs`, `steps`, `job`,
+`runner`, `strategy` and `inputs` to `@actions/expressions` data, evaluates an
+expression or a whole token tree, and supplies the functions the library leaves
+to the runtime: `success()`, `failure()`, `always()`, `cancelled()` against the
+current status, and `hashFiles()` over the workspace. An unknown context is an
+error at parse time, as on GitHub, rather than a silent empty value.
 
 ### `plan.ts` — matrix and DAG
 
-`planWorkflow(template, ctx)` expands `strategy.matrix` (cross product, then
-`include` merge/append rules, then `exclude`), honours `max-parallel` and
-`fail-fast`, names jobs `test (20, ubuntu-latest)` the way GitHub does, resolves
-`needs` into a DAG, and rejects cycles and unknown `needs` with a clear error
-(the schema does not check those). Output is a flat list of `PlannedJob`s with
-`needs`, `if`, `runsOn`, `labels`, `env`, `steps`.
+`planWorkflow(model, ctx)` expands `strategy.matrix` (cross product, then
+`exclude`, then `include`'s extend-or-append rule), honours `max-parallel` and
+`fail-fast`, names legs `test (20, ubuntu-latest)` the way GitHub does, flattens
+`runs-on` to labels and returns the jobs in `needs` order. Output is a flat list
+of `PlannedJob`s a queue can store as they are.
 
 ### `exec.ts` — step execution
 
@@ -126,6 +142,11 @@ Runs one planned job:
   (honoured with a warning, as GitHub still does).
 - Masking is applied to every log line before it leaves the executor, so a
   secret echoed by a step is `***` in storage, not just in the UI.
+- The `GITHUB_*` and `RUNNER_*` environment the toolkit reads, including
+  `GITHUB_EVENT_PATH` and `RUNNER_TOOL_CACHE`. Without those, real actions fail
+  before they do anything.
+- `defaults: { run: { shell, working-directory } }` on the job, applied to steps
+  that are silent about them.
 
 Action resolution: `owner/repo@ref` is fetched with `git clone --depth 1` from
 `BUHTIG_ACTIONS_REGISTRY` (default `https://github.com`), cached under
@@ -147,7 +168,7 @@ a branch*.
 | Runner token theft | Runner registration tokens are one-shot and exchange for a per-runner token; job tokens are scoped to the one repo and expire with the job. |
 | Resource exhaustion | `timeout-minutes` (default 360) enforced by the executor, job log capped, concurrency groups honoured, per-runner job limit. |
 
-## Distributed layer (v0.6 — designed, not yet built)
+## Distributed layer (v0.7 — designed, not yet built)
 
 ### Tables
 
@@ -191,11 +212,14 @@ list`-style tooling and dashboards port over.
 
 ## Status
 
-Built and tested in v0.5: `workflows.ts`, `events.ts`, `contexts.ts`, `plan.ts`,
-`exec.ts`, and `buhtig actions run` — a local `act`-style runner that executes a
-workflow from a working tree on the host backend. This proves syntax
-compatibility end to end without the server needing to exist.
+Built and tested in v0.6: `workflows.ts`, `model.ts`, `events.ts`, `expr.ts`,
+`plan.ts`, `exec.ts`, `actions.ts`, and `buhtig actions {list,validate,run}` — a
+local `act`-style runner that executes a workflow from a working tree on the
+host backend. Verified end to end: a matrix with `include`, job `outputs` read
+through `needs`, a local composite action with inputs and outputs, secret
+masking, and `actions/setup-node@v4` fetched from github.com, installing Node 22
+and putting it on `PATH` for the next step.
 
 Not built yet: the tables, the queue, the runner protocol, the container
 backend, artifacts and caches, the Actions UI, and the GitHub-shaped API. They
-are specified above and are the v0.6 slice.
+are specified above and are the v0.7 slice.

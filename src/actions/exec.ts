@@ -10,9 +10,9 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { arch, platform, tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Job, Step } from "@actions/workflow-parser/model/workflow-template";
 import { type ActionDefinition, type CompositeStep, ActionError, nodeRuntime, resolveAction } from "./actions.ts";
-import { type Contexts, type Json, type RunStatus, evaluateCondition, evaluateEnv, evaluateExpression, evaluateString } from "./expr.ts";
+import { type Contexts, type Json, type RunStatus, evaluateCondition, evaluateEnv, evaluateExpression, evaluateString, evaluateToken } from "./expr.ts";
+import type { StepModel } from "./model.ts";
 import type { PlannedJob } from "./plan.ts";
 
 export type Conclusion = "success" | "failure" | "cancelled" | "skipped";
@@ -206,30 +206,48 @@ interface NormalStep {
   timeoutMinutes?: number;
 }
 
-function evaluateStep(step: Step, contexts: Contexts, status: RunStatus): NormalStep | null {
+function evaluateStep(step: StepModel, contexts: Contexts, status: RunStatus): NormalStep | null {
   const opts = { contexts, status };
-  const raw = step as Record<string, unknown>;
-  if (!("run" in raw) && !("uses" in raw)) return null; // wait/cancel/parallel: not workflow syntax
-  const withToken = (raw.with ?? undefined) as Parameters<typeof evaluateEnv>[0];
+  if (!step.run && !step.uses) return null;
   return {
     id: step.id,
-    name: raw.name ? evaluateString(raw.name as Parameters<typeof evaluateString>[0], opts) : undefined,
-    if: step.if?.expression,
-    run: "run" in raw ? evaluateString(raw.run as Parameters<typeof evaluateString>[0], opts) : undefined,
-    uses: "uses" in raw ? evaluateString(raw.uses as Parameters<typeof evaluateString>[0], opts) : undefined,
-    shell: raw.shell ? evaluateString(raw.shell as Parameters<typeof evaluateString>[0], opts) : undefined,
-    with: evaluateEnv(withToken, opts),
-    env: evaluateEnv((raw.env ?? undefined) as Parameters<typeof evaluateEnv>[0], opts),
-    workingDirectory: raw["working-directory"] ? evaluateString(raw["working-directory"] as Parameters<typeof evaluateString>[0], opts) : undefined,
-    continueOnError: truthy(raw["continue-on-error"], opts),
-    timeoutMinutes: raw["timeout-minutes"] ? Number(evaluateString(raw["timeout-minutes"] as Parameters<typeof evaluateString>[0], opts)) : undefined,
+    name: step.name ? evaluateString(step.name, opts) : undefined,
+    if: step.if,
+    run: step.run ? evaluateString(step.run, opts) : undefined,
+    uses: step.uses ? evaluateString(step.uses, opts) : undefined,
+    shell: step.shell ? evaluateString(step.shell, opts) : undefined,
+    with: evaluateEnv(step.with, opts),
+    env: evaluateEnv(step.env, opts),
+    workingDirectory: step.workingDirectory ? evaluateString(step.workingDirectory, opts) : undefined,
+    continueOnError: truthy(step.continueOnError, opts),
+    timeoutMinutes: step.timeoutMinutes ? Number(evaluateString(step.timeoutMinutes, opts)) : undefined,
   };
 }
 
-function truthy(value: unknown, opts: { contexts: Contexts; status: RunStatus }): boolean {
-  if (typeof value === "boolean") return value;
-  if (value === undefined || value === null) return false;
-  return evaluateString(value as Parameters<typeof evaluateString>[0], opts) === "true";
+/** What the logs call a step when it has no `name:`, the way GitHub labels it. */
+function displayName(step: NormalStep): string {
+  if (step.name) return step.name;
+  if (step.uses) return `Run ${step.uses}`;
+  const firstLine = (step.run ?? "").split("\n").find((line) => line.trim().length > 0) ?? "";
+  return `Run ${firstLine.trim()}`.trimEnd();
+}
+
+/**
+ * An `if:` that never asks about status carries an implicit `success() &&`, so a step with a plain
+ * condition still skips once something has failed. One that does ask (`always()`, `failure()`)
+ * means exactly what it says.
+ */
+const STATUS_CALL = /\b(success|failure|cancelled|always)\s*\(/;
+
+function stepShouldRun(step: NormalStep, failed: boolean, opts: { contexts: Contexts; status: RunStatus; workspace?: string }): boolean {
+  if (!step.if) return !failed;
+  if (failed && !STATUS_CALL.test(step.if)) return false;
+  return evaluateCondition(step.if, opts);
+}
+
+function truthy(token: StepModel["continueOnError"], opts: { contexts: Contexts; status: RunStatus }): boolean {
+  if (!token) return false;
+  return evaluateString(token, opts) === "true";
 }
 
 function compositeToNormal(step: CompositeStep, index: number, contexts: Contexts, status: RunStatus): NormalStep {
@@ -468,6 +486,63 @@ function stepsContext(steps: Record<string, StepContext>): Json {
   return out;
 }
 
+/**
+ * The environment every step gets before the workflow's own `env:` — the `GITHUB_*` and `RUNNER_*`
+ * variables the toolkit reads. An action that cannot find `RUNNER_TOOL_CACHE` or `GITHUB_ENV` fails
+ * before it does anything, so this is what makes real actions work rather than only `run:` steps.
+ */
+function standardEnv(rt: Runtime, planned: PlannedJob, eventPath: string): Record<string, string> {
+  const github = (rt.opts.contexts.github ?? {}) as Record<string, Json>;
+  const runner = runnerContext(rt.tempDir) as Record<string, Json>;
+  const str = (value: Json | undefined): string => (value === undefined || value === null ? "" : String(value));
+  const toolCache = str(runner.tool_cache);
+  return {
+    CI: "true",
+    GITHUB_ACTIONS: "true",
+    GITHUB_WORKSPACE: rt.opts.workspace,
+    GITHUB_EVENT_PATH: eventPath,
+    GITHUB_EVENT_NAME: str(github.event_name),
+    GITHUB_REPOSITORY: str(github.repository),
+    GITHUB_REPOSITORY_OWNER: str(github.repository_owner),
+    GITHUB_REF: str(github.ref),
+    GITHUB_REF_NAME: str(github.ref_name),
+    GITHUB_REF_TYPE: str(github.ref_type),
+    GITHUB_SHA: str(github.sha),
+    GITHUB_ACTOR: str(github.actor),
+    GITHUB_TRIGGERING_ACTOR: str(github.triggering_actor),
+    GITHUB_RUN_ID: str(github.run_id),
+    GITHUB_RUN_NUMBER: str(github.run_number),
+    GITHUB_RUN_ATTEMPT: str(github.run_attempt),
+    GITHUB_SERVER_URL: str(github.server_url),
+    GITHUB_API_URL: str(github.api_url),
+    GITHUB_TOKEN: str(github.token),
+    GITHUB_JOB: planned.key,
+    GITHUB_WORKFLOW: str(github.workflow),
+    RUNNER_NAME: str(runner.name),
+    RUNNER_OS: str(runner.os),
+    RUNNER_ARCH: str(runner.arch),
+    RUNNER_TEMP: rt.tempDir,
+    RUNNER_TOOL_CACHE: toolCache,
+    RUNNER_WORKSPACE: rt.opts.workspace,
+  };
+}
+
+/** `defaults: { run: { shell, working-directory } }` on the job, applied to every step that is silent about them. */
+function jobDefaults(planned: PlannedJob, contexts: Contexts): { shell?: string; workingDirectory?: string } {
+  const defaults = evaluateEnvLike(planned.job.defaults, contexts);
+  const run = (defaults?.run ?? null) as Record<string, Json> | null;
+  return {
+    shell: typeof run?.shell === "string" ? run.shell : undefined,
+    workingDirectory: typeof run?.["working-directory"] === "string" ? (run["working-directory"] as string) : undefined,
+  };
+}
+
+function evaluateEnvLike(token: StepModel["env"], contexts: Contexts): Record<string, Json> | null {
+  if (!token) return null;
+  const value = evaluateToken(token, { contexts });
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, Json>) : null;
+}
+
 /** Runs one planned job to completion and returns its conclusion, step results and outputs. */
 export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<JobResult> {
   const tempDir = await mkdtemp(join(tmpdir(), "buhtig-job-"));
@@ -480,8 +555,14 @@ export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<
   let failed = false;
 
   try {
+    // The toolkit reads the event payload off disk, and `runner.tool_cache` must exist to be used.
+    const eventPath = join(tempDir, "event.json");
+    await writeFile(eventPath, JSON.stringify(((opts.contexts.github ?? {}) as Record<string, Json>).event ?? {}));
+    await mkdir(join(tempDir, "tool-cache"), { recursive: true });
+
     const jobEnvContexts = contextsFor(rt, planned);
-    const jobEnv = evaluateEnv((planned.job as Job).env, { contexts: jobEnvContexts });
+    const jobEnv = evaluateEnv(planned.job.env, { contexts: jobEnvContexts });
+    const defaults = jobDefaults(planned, jobEnvContexts);
 
     for (const templateStep of planned.job.steps) {
       rt.status = failed ? "failure" : "success";
@@ -489,24 +570,23 @@ export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<
       const step = evaluateStep(templateStep, contexts, rt.status);
       if (!step) continue;
 
-      const shouldRun = step.if ? evaluateCondition(step.if, { contexts, status: rt.status, workspace: opts.workspace }) : !failed;
+      if (!step.shell) step.shell = defaults.shell;
+      if (!step.workingDirectory) step.workingDirectory = defaults.workingDirectory;
+      const shouldRun = stepShouldRun(step, failed, { contexts, status: rt.status, workspace: opts.workspace });
       if (!shouldRun) {
         rt.steps[step.id] = { outputs: {}, outcome: "skipped", conclusion: "skipped" };
-        results.push({ id: step.id, name: step.name ?? step.id, outcome: "skipped", conclusion: "skipped", outputs: {} });
+        results.push({ id: step.id, name: displayName(step), outcome: "skipped", conclusion: "skipped", outputs: {} });
         continue;
       }
 
       const env = {
-        ...process.env as Record<string, string>,
+        ...(process.env as Record<string, string>),
+        ...standardEnv(rt, planned, eventPath),
         ...opts.env,
         ...opts.workflowEnv,
         ...jobEnv,
         ...rt.env,
         ...step.env,
-        GITHUB_WORKSPACE: opts.workspace,
-        RUNNER_TEMP: tempDir,
-        RUNNER_OS: String((runnerContext(tempDir) as Record<string, Json>).os),
-        CI: "true",
       };
 
       let outcome: Conclusion = "success";
@@ -521,7 +601,7 @@ export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<
       }
       const conclusion: Conclusion = outcome === "failure" && step.continueOnError ? "success" : outcome;
       rt.steps[step.id] = { outputs, outcome, conclusion };
-      results.push({ id: step.id, name: step.name ?? step.id, outcome, conclusion, outputs });
+      results.push({ id: step.id, name: displayName(step), outcome, conclusion, outputs });
       if (outcome === "failure" && !step.continueOnError) failed = true;
     }
 
@@ -531,7 +611,7 @@ export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<
 
     const outputs: Record<string, string> = {};
     const finalContexts = contextsFor(rt, planned);
-    const outputToken = (planned.job as Job).outputs;
+    const outputToken = planned.job.outputs;
     if (outputToken) {
       for (const [name, value] of Object.entries(evaluateEnv(outputToken, { contexts: finalContexts, status: failed ? "failure" : "success" }))) outputs[name] = value;
     }

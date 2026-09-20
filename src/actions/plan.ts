@@ -5,8 +5,8 @@
  * A planned job is self-contained — its matrix values are resolved, its labels are strings — so the
  * server can store it and a runner can execute it without re-reading the workflow.
  */
-import type { Job, WorkflowJob, WorkflowTemplate } from "@actions/workflow-parser/model/workflow-template";
 import { type Contexts, type Json, evaluateString, evaluateToken } from "./expr.ts";
+import type { JobModel, WorkflowModel } from "./model.ts";
 
 export interface PlannedJob {
   /** The workflow's job id (`test`), shared by every matrix leg. */
@@ -19,21 +19,17 @@ export interface PlannedJob {
   needs: string[];
   /** `runs-on` flattened to labels; a runner takes the job when it has all of them. */
   labels: string[];
-  /** The raw `if:` expression, evaluated when the job is about to start (it may read `needs`). */
-  if: string;
+  /** The `if:` as written, evaluated when the job is about to start (it may read `needs`). */
+  if?: string;
   failFast: boolean;
   maxParallel?: number;
-  /** The template job this came from; the executor walks its steps. */
-  job: Job;
+  /** The job this came from; the executor walks its steps. */
+  job: JobModel;
 }
 
 export interface Plan {
   jobs: PlannedJob[];
   errors: string[];
-}
-
-function isJob(job: WorkflowJob): job is Job {
-  return job.type === "job";
 }
 
 /**
@@ -97,51 +93,49 @@ function labelsFrom(value: Json): string[] {
  * Plans every job in a workflow. `contexts` are the ones available before a job runs — `github`,
  * `vars`, `inputs`, `needs` — since `strategy` and `runs-on` may read them.
  */
-export function planWorkflow(template: WorkflowTemplate, contexts: Contexts): Plan {
+export function planWorkflow(model: WorkflowModel, contexts: Contexts): Plan {
   const errors: string[] = [];
   const jobs: PlannedJob[] = [];
 
-  for (const templateJob of template.jobs) {
-    const key = templateJob.id.value;
-    if (!isJob(templateJob)) {
-      errors.push(`job "${key}": reusable workflows (\`uses:\`) are not supported yet`);
-      continue;
-    }
+  for (const job of model.jobs) {
     let strategy: Record<string, Json> | null = null;
     try {
-      strategy = (evaluateToken(templateJob.strategy, { contexts }) as Record<string, Json> | null) ?? null;
+      strategy = (evaluateToken(job.strategy, { contexts }) as Record<string, Json> | null) ?? null;
     } catch (err) {
-      errors.push(`job "${key}": ${(err as Error).message}`);
+      errors.push(`job "${job.id}": ${(err as Error).message}`);
       continue;
     }
     const matrixValue = strategy?.matrix ?? null;
     const matrix = matrixValue && typeof matrixValue === "object" && !Array.isArray(matrixValue) ? (matrixValue as Record<string, Json>) : null;
     const failFast = strategy?.["fail-fast"] !== false;
     const maxParallel = typeof strategy?.["max-parallel"] === "number" ? (strategy["max-parallel"] as number) : undefined;
-    const needs = (templateJob.needs ?? []).map((n) => n.value);
 
     for (const leg of expandMatrix(matrix)) {
-      const legContexts = { ...contexts, matrix: Object.keys(leg).length > 0 ? leg : null, strategy: { "fail-fast": failFast, "job-index": 0, "job-total": 1, "max-parallel": maxParallel ?? 1 } };
+      const legContexts = {
+        ...contexts,
+        matrix: Object.keys(leg).length > 0 ? leg : null,
+        strategy: { "fail-fast": failFast, "job-index": 0, "job-total": 1, "max-parallel": maxParallel ?? 1 },
+      };
       let labels: string[];
       let name: string;
       try {
-        labels = labelsFrom(evaluateToken(templateJob["runs-on"], { contexts: legContexts }));
-        name = templateJob.name ? evaluateString(templateJob.name, { contexts: legContexts }) : `${key}${matrixSuffix(leg)}`;
+        labels = labelsFrom(evaluateToken(job.runsOn, { contexts: legContexts }));
+        name = job.name ? evaluateString(job.name, { contexts: legContexts }) : `${job.id}${matrixSuffix(leg)}`;
       } catch (err) {
-        errors.push(`job "${key}": ${(err as Error).message}`);
+        errors.push(`job "${job.id}": ${(err as Error).message}`);
         continue;
       }
       jobs.push({
-        key,
-        id: `${key}${matrixSuffix(leg)}`,
+        key: job.id,
+        id: `${job.id}${matrixSuffix(leg)}`,
         name,
         matrix: leg,
-        needs,
+        needs: job.needs,
         labels,
-        if: templateJob.if.expression,
+        if: job.if,
         failFast,
         maxParallel,
-        job: templateJob,
+        job,
       });
     }
   }
