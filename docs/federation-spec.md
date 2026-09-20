@@ -130,6 +130,14 @@ buhtig mirror remove <owner>/<name> [--data <dir>]
 `mirror add` creates the repo if it does not exist (owned by the named user or org) and does
 the first sync in the foreground, so the command finishing means the repo is there.
 
+## Switching it off
+
+`BUHTIG_MIRRORS=off` removes replication entirely: the `/remotes`, `/repos/:o/:r/mirror` and
+`/federation` routes answer 404, `buhtig mirror` refuses, the scheduler never starts, a repo
+cannot be created as a mirror, and an existing mirror is served as an ordinary repo without ever
+contacting its upstream. `BUHTIG_FEDERATION=off` hides `/.well-known/buhtig` on its own, for an
+instance that mirrors from others but publishes nothing about itself.
+
 ## Deliberately out of scope
 
 Push mirroring (buhtig to upstream), mirroring issues and PRs (only git data is replicated),

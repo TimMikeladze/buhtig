@@ -1,4 +1,5 @@
 import type { MiddlewareHandler } from "hono";
+import { publicOrigin } from "./origin.ts";
 import { ApiError } from "../api/errors.ts";
 import type { AppEnv } from "../server.ts";
 
@@ -17,8 +18,7 @@ export function csrfCheck(): MiddlewareHandler<AppEnv> {
         return next();
       }
 
-      const requestUrl = new URL(c.req.url);
-      const requestOrigin = `${requestUrl.protocol}//${requestUrl.host}`;
+      const requestOrigin = publicOrigin(c.req.raw, c.get("ctx")?.trustProxy);
 
       if (origin && origin === requestOrigin) {
         return next();

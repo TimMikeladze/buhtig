@@ -45,6 +45,7 @@ const OPTIONS = {
 
 function open(dataFlag: string | undefined) {
   const config = loadConfig({ data: dataFlag });
+  if (!config.features.mirrors) throw new Error("mirroring is disabled on this server (BUHTIG_MIRRORS is off)");
   mkdirSync(join(config.dataDir, "repos"), { recursive: true });
   const db = openDb(join(config.dataDir, "buhtig.db"));
   return { db, dataDir: config.dataDir, close: () => db.close() };

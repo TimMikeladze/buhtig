@@ -20,6 +20,7 @@ import { rateLimit } from "./api/ratelimit.ts";
 import { authConfigFromEnv, type Auth } from "./auth/better-auth.ts";
 import { authenticate, type AuthInfo } from "./auth/middleware.ts";
 import { csrfCheck } from "./auth/csrf.ts";
+import { featuresFromEnv, type Features } from "./config.ts";
 import { openData } from "./db/index.ts";
 import { requestLog } from "./log.ts";
 import { VERSION } from "./version.ts";
@@ -50,6 +51,8 @@ export interface AppContext {
   mirrorScheduler: MirrorScheduler;
   /** Stable id of this instance, published at /.well-known/buhtig. */
   nodeId: string;
+  /** Replication and federation switches (BUHTIG_MIRRORS, BUHTIG_FEDERATION). */
+  features: Features;
   /** The built UI; absent or empty when it isn't built. */
   web?: WebAssets;
   /** Demo mode: page loads without a session are signed in as the demo user. */
@@ -73,17 +76,19 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   app.get("/healthz", health);
   app.get("/api/v1/healthz", health);
 
-  app.get("/.well-known/buhtig", (c) =>
-    c.json({
+  app.get("/.well-known/buhtig", (c) => {
+    // An instance with federation off tells peers nothing about itself.
+    if (!ctx.features.federation) return c.json({ error: { code: "not_found", message: "Federation is disabled on this server" } }, 404);
+    return c.json({
       node: ctx.nodeId,
       name: Bun.env.BUHTIG_NODE_NAME ?? new URL(ctx.url || "http://localhost").host,
       version: VERSION,
       api: `${ctx.url}/api/v1`,
       git: ctx.url,
       // Another instance can list /api/v1/federation/repos and mirror what it finds.
-      federation: { repos: `${ctx.url}/api/v1/federation/repos` },
-    }),
-  );
+      federation: ctx.features.mirrors ? { repos: `${ctx.url}/api/v1/federation/repos` } : false,
+    });
+  });
 
   app.route("/", gitRouter);
   app.route("/internal", internalRouter);
@@ -101,6 +106,7 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   api.route("/", teamsRouter);
   api.route("/", reposRouter);
   api.route("/", mirrorsRouter);
+
   api.route("/", browseRouter);
   api.route("/", issuesRouter);
   api.route("/", pullsRouter);
@@ -136,6 +142,8 @@ export interface StartOptions {
   ready?: Promise<unknown>;
   /** False leaves mirrors to be synced by hand (tests). */
   mirrorScheduler?: boolean;
+  /** Overrides the BUHTIG_MIRRORS / BUHTIG_FEDERATION switches (tests). */
+  features?: Partial<Features>;
 }
 
 export interface RunningServer {
@@ -194,6 +202,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     mirrors: undefined as unknown as MirrorCache,
     mirrorScheduler: undefined as unknown as MirrorScheduler,
     nodeId: nodeId(db),
+    features: { ...featuresFromEnv(), ...opts.features },
     web,
     demo: opts.demo,
     ready: opts.ready,
@@ -210,7 +219,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     throw err;
   }
   ctx.webhooks.start();
-  if (opts.mirrorScheduler !== false) ctx.mirrorScheduler.start();
+  if (ctx.features.mirrors && opts.mirrorScheduler !== false) ctx.mirrorScheduler.start();
   const port = server.port as number;
   const urlHost = host === "0.0.0.0" || host === "::" ? "localhost" : host;
   ctx.url = `http://${urlHost}:${port}`;

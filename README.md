@@ -100,7 +100,7 @@ Better Auth owns identity, mounted at `/api/auth` (the whole handler, so its rou
 
 - **Sign in** with `POST /api/auth/sign-in/username` `{username, password}`. It sets `buhtig.session_token`: `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` over https, 30-day expiry, stored hashed. `POST /api/auth/sign-out` ends it, and `GET /api/auth/get-session` returns the session or `200 null` when signed out (never a 401, so `/login` logs no console error).
 - **Change your own password**: `POST /api/auth/change-password` with `revokeOtherSessions: true`. **See and revoke sessions**: `GET /api/auth/list-sessions`, `POST /api/auth/revoke-session`, `POST /api/auth/revoke-other-sessions`. Both are on `/settings/account`.
-- Passwords are scrypt-hashed by Better Auth, minimum 8 characters. Sign-up over HTTP is disabled: admins create users.
+- Passwords are scrypt-hashed by Better Auth, minimum 8 characters. **There is no sign-up**: `/api/auth/sign-up/*` answers `EMAIL_PASSWORD_SIGN_UP_DISABLED`, and the only ways to make a user are `buhtig admin create-user` and an admin calling `POST /api/v1/admin/users`. Nobody can register on a public instance.
 - The `/api/v1` API accepts a Bearer token **or** the session cookie. Git endpoints never take the cookie.
 - **CSRF**: a cookie-authenticated `POST`, `PUT`, `PATCH` or `DELETE` to `/api/v1` must carry an `Origin` equal to the request's own origin (or `Sec-Fetch-Site: same-origin`), else `403 {"error":{"code":"csrf",...}}`. Bearer requests are unaffected. Better Auth applies the same same-origin rule to its own routes — except in dev (`BUHTIG_DEV=1`, which `bun run dev` sets), where any origin is trusted so Vite can run on its own port.
 - **Rate limits**: every `/api/auth` route is limited (100/minute per IP, sign-in 10 per 15 minutes), and `/api/v1` writes are limited to 120/minute per caller with `Retry-After`. Client IPs come from the socket unless `BUHTIG_TRUST_PROXY=1`, in which case `X-Forwarded-For` is believed.
@@ -153,10 +153,14 @@ buhtig --version
 | Host | `--host` | `0.0.0.0` |
 | Data dir | `--data`, else `$BUHTIG_DATA` | `./buhtig-data` |
 | Auth secret | `$BUHTIG_AUTH_SECRET` | generated once, kept in the database |
-| Trust `X-Forwarded-For` | `$BUHTIG_TRUST_PROXY=1` | off (the socket address is used) |
+| Behind a proxy | `$BUHTIG_TRUST_PROXY=1` | off; on, `X-Forwarded-For` keys rate limits and `X-Forwarded-Proto`/`-Host` give the origin the browser used |
+| Mirroring | `$BUHTIG_MIRRORS=off` | on |
+| Federation | `$BUHTIG_FEDERATION=off` | on |
 | Dev mode (any origin) | `$BUHTIG_DEV=1` | off; `bun run dev` and `demo` set it |
 | Webhooks to private addresses | `$BUHTIG_ALLOW_PRIVATE_WEBHOOKS=1` | off |
 | Access log | `$BUHTIG_LOG=none` silences it | one line per request |
+
+`off`, `0`, `false` and `no` all switch a feature off. With `BUHTIG_MIRRORS=off` the `/remotes`, `/repos/:o/:r/mirror` and `/federation` routes answer 404, `buhtig mirror` refuses, the sync scheduler never starts, and a repo cannot be created as a mirror; existing mirrors are served as ordinary repos and never contact their upstream again. `BUHTIG_FEDERATION=off` hides `/.well-known/buhtig` alone, so the instance still mirrors from others but publishes nothing about itself. Neither switch touches hosting, git, the API or the UI.
 
 If the port comes from the default and is busy, buhtig tries the next ports and logs the real URL. An explicit port (`--port` or `$PORT`) that is busy is an error.
 
@@ -376,7 +380,7 @@ Run **one** machine only: SQLite and the bare repos share the volume, so a secon
 buhtig needs a real filesystem, `git` on `PATH` as a subprocess, and long-lived streaming bodies, so it runs on Fly, a VPS, Railway, Render or any container host with a volume — **not** on Vercel or Cloudflare Workers.
 
 - **Backups.** `buhtig admin backup ./buhtig-backup.db --data ./buhtig-data` copies the database consistently while the server runs. The repos under `<data>/repos` are plain bare git repos: copy or rsync that directory alongside the database.
-- **Behind a proxy.** Pass the public host and `X-Forwarded-Proto` through (the origin check compares against the URL the server sees) and set `BUHTIG_TRUST_PROXY=1` so rate limits key on the real client.
+- **Behind a proxy.** Set `BUHTIG_TRUST_PROXY=1` and pass `X-Forwarded-Proto` and `X-Forwarded-Host` through: rate limits then key on the real client, and the CSRF and trusted-origin checks compare against the `https://` origin the browser used rather than the plain HTTP the proxy forwards.
 - **Logs.** One line per request on stdout: method, path, status, milliseconds — no query strings, headers or bodies. `BUHTIG_LOG=none` turns it off.
 - **Repacking.** After a push that changed refs, buhtig runs `git gc --auto`, so repos stay packed without a cron job.
 - **Mirrors.** The scheduler refetches each mirror on its `interval_s` (default 900s, at most one repo at a time). `buhtig mirror list` shows the last sync and the last error; `buhtig mirror sync` forces a pass.

@@ -11,6 +11,7 @@ import { organization } from "better-auth/plugins/organization";
 import { username as usernamePlugin } from "better-auth/plugins/username";
 import { isValidOwner } from "../git/exec.ts";
 import { isReservedName } from "../services/names.ts";
+import { publicOrigin } from "./origin.ts";
 
 export const SESSION_DAYS = 30;
 export const MIN_PASSWORD_LENGTH = 8;
@@ -50,7 +51,8 @@ export function authOptions(db: Database, cfg: AuthConfig = {}) {
     // No fixed baseURL: the binary is served from whatever host and port the operator picked.
     trustedOrigins: (request?: Request) => {
       if (!request) return [];
-      const own = new URL(request.url).origin;
+      // Behind a TLS-terminating proxy the browser's origin is https while the request arrives as http.
+      const own = publicOrigin(request, cfg.trustProxy);
       // Dev: Vite runs on another port, so whatever origin asks is fine. Production: same-origin only.
       if (cfg.dev) return [request.headers.get("origin") ?? own];
       return [own];

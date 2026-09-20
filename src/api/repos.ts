@@ -21,7 +21,7 @@ import {
 } from "../services/repos.ts";
 import { getMirror, mirrorJson, setMirror, syncMirror } from "../services/mirrors.ts";
 import { callerOf, ctxOf, requireRepo } from "./access.ts";
-import { mirrorBody } from "./mirrors.ts";
+import { mirrorBody, requireMirrors } from "./mirrors.ts";
 import { forbidden, notFound, parseBody } from "./errors.ts";
 import { paginate } from "./paginate.ts";
 
@@ -62,6 +62,7 @@ export function repoJson(repo: Repo, permission: Permission) {
  * means the replica is there. A failed first sync leaves the (empty) repo with `mirror.last_error` set.
  */
 export async function attachMirror(c: Parameters<typeof ctxOf>[0], repo: Repo, input: z.infer<typeof mirrorBody>) {
+  requireMirrors(c);
   const { db, dataDir } = ctxOf(c);
   await setMirror(db, repo.id, input);
   await syncMirror(db, dataDir, repo);
@@ -83,6 +84,7 @@ reposRouter.get("/user/repos", (c) => {
 reposRouter.post("/user/repos", async (c) => {
   const { user } = requireAuth(c);
   const body = await parseBody(c, createRepoBody);
+  if (body.mirror) requireMirrors(c);
   const { db, dataDir } = ctxOf(c);
   const repo = await createRepo(db, dataDir, { kind: "user", id: user.id, name: user.username }, body);
   const mirror = body.mirror ? await attachMirror(c, repo, body.mirror) : null;

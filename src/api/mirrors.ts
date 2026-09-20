@@ -55,6 +55,22 @@ function requireAdmin(c: Parameters<typeof callerOf>[0]) {
 
 export const mirrorsRouter = new Hono<AppEnv>();
 
+/** Mirroring off: every replication route answers 404, as if the feature did not exist. */
+export function requireMirrors(c: Parameters<typeof ctxOf>[0]): void {
+  if (!ctxOf(c).features.mirrors) throw notFound("Mirroring is disabled on this server");
+}
+
+mirrorsRouter.use("/remotes", (c, next) => (requireMirrors(c), next()));
+mirrorsRouter.use("/remotes/*", (c, next) => (requireMirrors(c), next()));
+mirrorsRouter.use("/user/mirrors", (c, next) => (requireMirrors(c), next()));
+mirrorsRouter.use("/repos/:owner/:repo/mirror", (c, next) => (requireMirrors(c), next()));
+mirrorsRouter.use("/repos/:owner/:repo/mirror/*", (c, next) => (requireMirrors(c), next()));
+mirrorsRouter.use("/federation/*", (c, next) => {
+  const ctx = ctxOf(c);
+  if (!ctx.features.federation || !ctx.features.mirrors) throw notFound("Federation is disabled on this server");
+  return next();
+});
+
 mirrorsRouter.get("/remotes", (c) => {
   requireAdmin(c);
   return c.json(listRemotes(ctxOf(c).db).map(remoteJson));

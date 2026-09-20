@@ -214,6 +214,36 @@ describe("mirroring a repo from another instance", () => {
   });
 });
 
+describe("with replication switched off", () => {
+  let off: TestServer;
+  beforeAll(async () => {
+    off = await startTestServer({ features: { mirrors: false, federation: false }, mirrorScheduler: false });
+    const user = await createUser(off.ctx.auth, off.ctx.db, { username: "cass", email: "cass@example.com", password: "password-cass" });
+    tokens.cass = createToken(off.ctx.db, user.id, { name: "t" }).token;
+    off.ctx.db.query("UPDATE user SET role = 'admin' WHERE id = ?").run(user.id);
+  });
+  afterAll(async () => await off.cleanup());
+
+  test("the mirror and federation routes are gone", async () => {
+    expect((await api(off, "cass", "GET", "/remotes")).status).toBe(404);
+    expect((await api(off, "cass", "GET", "/user/mirrors")).status).toBe(404);
+    expect((await api(off, "cass", "GET", "/federation/repos")).status).toBe(404);
+    expect((await off.fetch("/.well-known/buhtig")).status).toBe(404);
+  });
+
+  test("a repo cannot be created as a mirror", async () => {
+    const res = await api(off, "cass", "POST", "/user/repos", { name: "nope", mirror: { url: cloneUrl(up, "ada/kernel") } });
+    expect(res.status).toBe(404);
+    // Refused before anything was created: no half-made repo left behind.
+    expect((await api(off, "cass", "GET", "/repos/cass/nope")).status).toBe(404);
+  });
+
+  test("ordinary hosting still works", async () => {
+    expect((await api(off, "cass", "POST", "/user/repos", { name: "plain" })).status).toBe(201);
+    expect((await off.fetch("/healthz")).status).toBe(200);
+  });
+});
+
 describe("remotes", () => {
   test("a remote's token is write-only and only admins see remotes", async () => {
     const created = await api(down, "bo", "POST", "/remotes", { name: "github", kind: "github", token: "ghp_secret" });

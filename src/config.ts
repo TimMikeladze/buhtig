@@ -4,18 +4,37 @@ export const DEFAULT_PORT = 7070;
 export const DEFAULT_HOST = "0.0.0.0";
 export const DEFAULT_DATA_DIR = "./buhtig-data";
 
+/** What this instance is allowed to do beyond hosting its own repos. Both default to on. */
+export interface Features {
+  /** Pull replication: mirrors, remotes, the sync scheduler and the `buhtig mirror` CLI. */
+  mirrors: boolean;
+  /** Publishing this instance to peers: `/.well-known/buhtig` and `/api/v1/federation/repos`. */
+  federation: boolean;
+}
+
 export interface Config {
   dataDir: string;
   host: string;
   port: number;
   /** True when the port came from --port or $PORT: a busy port is then an error. */
   portExplicit: boolean;
+  features: Features;
 }
 
 export interface ConfigFlags {
   port?: string;
   host?: string;
   data?: string;
+}
+
+/** `0`, `off`, `false` and `no` turn a feature off; anything else (including unset) leaves it on. */
+export function featureEnabled(raw: string | undefined): boolean {
+  const value = (raw ?? "").trim().toLowerCase();
+  return !(value === "0" || value === "off" || value === "false" || value === "no");
+}
+
+export function featuresFromEnv(env: Record<string, string | undefined> = Bun.env): Features {
+  return { mirrors: featureEnabled(env.BUHTIG_MIRRORS), federation: featureEnabled(env.BUHTIG_FEDERATION) };
 }
 
 function parsePort(raw: string, source: string): number {
@@ -41,5 +60,6 @@ export function loadConfig(flags: ConfigFlags = {}, env: Record<string, string |
     host: flags.host ?? DEFAULT_HOST,
     port,
     portExplicit,
+    features: featuresFromEnv(env),
   };
 }

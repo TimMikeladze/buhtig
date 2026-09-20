@@ -9,6 +9,7 @@ import { getUserByUsername } from "../services/users.ts";
 import { callerOf, ctxOf, loadOrg, requireOrgMember, requireOrgOwner } from "./access.ts";
 import { forbidden, notFound, parseBody } from "./errors.ts";
 import { paginate } from "./paginate.ts";
+import { requireMirrors } from "./mirrors.ts";
 import { attachMirror, createRepoBody, repoJson } from "./repos.ts";
 
 const createOrgBody = z.object({
@@ -87,6 +88,7 @@ orgsRouter.post("/orgs/:org/repos", async (c) => {
   const org = loadOrg(c, c.req.param("org"));
   requireOrgOwner(c, org);
   const body = await parseBody(c, createRepoBody);
+  if (body.mirror) requireMirrors(c);
   const { db, dataDir } = ctxOf(c);
   const repo = await createRepo(db, dataDir, { kind: "org", id: org.id, name: org.name }, body);
   const mirror = body.mirror ? await attachMirror(c, repo, body.mirror) : null;
