@@ -45,7 +45,21 @@ missing for a team to actually run this.
 
 Search, notifications and email, editing files in the browser, line comments on
 diffs, forks, SSH, OAuth/SSO, CI/Actions, LFS. Search is the one that bites a
-real team first and is the obvious v0.4 candidate.
+real team first.
+
+## v0.4 closed the replication gap instead
+
+v0.3 could host repos but could not *get* them: every repo started empty, an
+instance was an island, and using buhtig in front of GitHub meant a manual
+`git clone --mirror` and a cron job. v0.4 makes replication first-class —
+mirrors (full, minimal, proxy), named remotes with write-only tokens,
+pull-through caching on clone, `/.well-known/buhtig` and
+`/api/v1/federation/repos`, and a `buhtig mirror` CLI. `docs/federation-spec.md`
+has the design.
+
+Still open there: push mirroring (buhtig to an upstream), replication of issues
+and pull requests (only git data moves), signed instance-to-instance
+federation, and any UI for mirrors.
 
 ## Hygiene fixed in v0.3
 

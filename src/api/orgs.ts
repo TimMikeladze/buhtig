@@ -4,12 +4,12 @@ import { requireAuth } from "../auth/middleware.ts";
 import { atLeast } from "../perm.ts";
 import type { AppEnv } from "../server.ts";
 import * as orgs from "../services/orgs.ts";
-import { createRepo, listReposByOwner, permissionFor } from "../services/repos.ts";
+import { createRepo, getRepoById, listReposByOwner, permissionFor } from "../services/repos.ts";
 import { getUserByUsername } from "../services/users.ts";
 import { callerOf, ctxOf, loadOrg, requireOrgMember, requireOrgOwner } from "./access.ts";
 import { forbidden, notFound, parseBody } from "./errors.ts";
 import { paginate } from "./paginate.ts";
-import { createRepoBody, repoJson } from "./repos.ts";
+import { attachMirror, createRepoBody, repoJson } from "./repos.ts";
 
 const createOrgBody = z.object({
   name: z.string().min(1).max(39),
@@ -89,6 +89,7 @@ orgsRouter.post("/orgs/:org/repos", async (c) => {
   const body = await parseBody(c, createRepoBody);
   const { db, dataDir } = ctxOf(c);
   const repo = await createRepo(db, dataDir, { kind: "org", id: org.id, name: org.name }, body);
-  return c.json(repoJson(repo, "admin"), 201);
+  const mirror = body.mirror ? await attachMirror(c, repo, body.mirror) : null;
+  return c.json({ ...repoJson(getRepoById(db, repo.id) ?? repo, "admin"), mirror }, 201);
 });
 

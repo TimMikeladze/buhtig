@@ -11,6 +11,7 @@ import { orgsRouter } from "./api/orgs.ts";
 import { webhooksRouter } from "./api/webhooks.ts";
 import { protectionsRouter } from "./api/protections.ts";
 import { pullsRouter } from "./api/pulls.ts";
+import { mirrorsRouter } from "./api/mirrors.ts";
 import { reposRouter } from "./api/repos.ts";
 import { teamsRouter } from "./api/teams.ts";
 import { usersRouter } from "./api/users.ts";
@@ -23,6 +24,7 @@ import { openData } from "./db/index.ts";
 import { requestLog } from "./log.ts";
 import { VERSION } from "./version.ts";
 import { checkGit } from "./git/exec.ts";
+import { MirrorCache, MirrorScheduler } from "./services/mirrors.ts";
 import { WebhookDispatcher, type DispatcherOptions } from "./services/webhooks.ts";
 import { resolveWebAssets, webMiddleware, type WebAssets } from "./web/index.ts";
 
@@ -42,6 +44,12 @@ export interface AppContext {
   url: string;
   /** Turns domain events into signed webhook deliveries. */
   webhooks: WebhookDispatcher;
+  /** Pull-through cache: freshens a `proxy` mirror on the first request of a clone or fetch. */
+  mirrors: MirrorCache;
+  /** Background loop that refetches mirrors on their interval. */
+  mirrorScheduler: MirrorScheduler;
+  /** Stable id of this instance, published at /.well-known/buhtig. */
+  nodeId: string;
   /** The built UI; absent or empty when it isn't built. */
   web?: WebAssets;
   /** Demo mode: page loads without a session are signed in as the demo user. */
@@ -65,6 +73,18 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   app.get("/healthz", health);
   app.get("/api/v1/healthz", health);
 
+  app.get("/.well-known/buhtig", (c) =>
+    c.json({
+      node: ctx.nodeId,
+      name: Bun.env.BUHTIG_NODE_NAME ?? new URL(ctx.url || "http://localhost").host,
+      version: VERSION,
+      api: `${ctx.url}/api/v1`,
+      git: ctx.url,
+      // Another instance can list /api/v1/federation/repos and mirror what it finds.
+      federation: { repos: `${ctx.url}/api/v1/federation/repos` },
+    }),
+  );
+
   app.route("/", gitRouter);
   app.route("/internal", internalRouter);
 
@@ -80,6 +100,7 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   api.route("/", orgsRouter);
   api.route("/", teamsRouter);
   api.route("/", reposRouter);
+  api.route("/", mirrorsRouter);
   api.route("/", browseRouter);
   api.route("/", issuesRouter);
   api.route("/", pullsRouter);
@@ -113,6 +134,8 @@ export interface StartOptions {
   web?: WebAssets;
   /** Hold every request until this settles: the port opens before the demo is seeded. */
   ready?: Promise<unknown>;
+  /** False leaves mirrors to be synced by hand (tests). */
+  mirrorScheduler?: boolean;
 }
 
 export interface RunningServer {
@@ -143,6 +166,15 @@ function listen(app: Hono<AppEnv>, host: string, port: number, explicit: boolean
   throw lastErr;
 }
 
+/** This instance's id: created once per data dir, so a peer that mirrors from it sees a stable identity. */
+function nodeId(db: Database): string {
+  const row = db.query<{ value: string }, [string]>("SELECT value FROM settings WHERE key = ?").get("node_id");
+  if (row) return row.value;
+  const id = crypto.randomUUID();
+  db.query("INSERT INTO settings (key, value) VALUES (?, ?)").run("node_id", id);
+  return id;
+}
+
 /** Opens the data dir and database, checks git, and starts listening. */
 export async function startServer(opts: StartOptions): Promise<RunningServer> {
   await checkGit();
@@ -159,11 +191,16 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     internalSecret: crypto.randomUUID() + crypto.randomUUID(),
     url: "",
     webhooks: undefined as unknown as WebhookDispatcher,
+    mirrors: undefined as unknown as MirrorCache,
+    mirrorScheduler: undefined as unknown as MirrorScheduler,
+    nodeId: nodeId(db),
     web,
     demo: opts.demo,
     ready: opts.ready,
   };
   ctx.webhooks = new WebhookDispatcher(ctx, opts.webhooks);
+  ctx.mirrors = new MirrorCache(db, opts.dataDir);
+  ctx.mirrorScheduler = new MirrorScheduler(db, opts.dataDir);
   const host = opts.host ?? "127.0.0.1";
   let server: Bun.Server<undefined>;
   try {
@@ -173,6 +210,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     throw err;
   }
   ctx.webhooks.start();
+  if (opts.mirrorScheduler !== false) ctx.mirrorScheduler.start();
   const port = server.port as number;
   const urlHost = host === "0.0.0.0" || host === "::" ? "localhost" : host;
   ctx.url = `http://${urlHost}:${port}`;
@@ -182,6 +220,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     ctx,
     async stop() {
       await server.stop(true);
+      ctx.mirrorScheduler.stop();
       await ctx.webhooks.stop();
       db.close();
     },

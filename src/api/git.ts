@@ -4,6 +4,7 @@ import { ensurePreReceiveHook } from "../git/hooks.ts";
 import { advertiseRefs, isGitService, runRpc, type GitService } from "../git/http.ts";
 import { atLeast } from "../perm.ts";
 import type { AppContext, AppEnv } from "../server.ts";
+import { isMirror } from "../services/mirrors.ts";
 import { getRepo, permissionFor, repoDir, type Repo } from "../services/repos.ts";
 import { recordPush } from "../services/pushes.ts";
 import { callerOf, ctxOf } from "./access.ts";
@@ -39,7 +40,13 @@ function authorizeGit(c: Parameters<typeof callerOf>[0], owner: string, repoPara
   const repo = getRepo(db, owner, name);
   const permission = repo ? permissionFor(db, user, repo) : "none";
   const need = service === "git-receive-pack" ? "write" : "read";
-  if (repo && atLeast(permission, need)) return repo;
+  if (repo && atLeast(permission, need)) {
+    // A mirror's refs belong to its upstream: delete the mirror to make the repo writable.
+    if (service === "git-receive-pack" && isMirror(db, repo.id)) {
+      throw forbidden("This repository is a mirror and is read-only; remove the mirror to push to it");
+    }
+    return repo;
+  }
   if (!user) throw unauthorized(undefined, CHALLENGE);
   if (!repo || permission === "none") throw notFound("Repository not found");
   throw forbidden(`${need} access required`);
@@ -53,6 +60,8 @@ gitRouter.get(`/:owner/${REPO_PARAM}/info/refs`, gitAuth, async (c) => {
   const repo = authorizeGit(c, c.req.param("owner"), c.req.param("repo"), service);
   const ctx = ctxOf(c);
   if (service === "git-receive-pack") await ensurePreReceiveHook(repoDir(ctx.dataDir, repo));
+  // The first request of every clone and fetch: a proxy mirror catches up with its upstream here.
+  else await ctx.mirrors.freshen(repo);
   const body = await advertiseRefs(service, repoDir(ctx.dataDir, repo), c.req.header("git-protocol") ?? null, hookEnv(ctx, repo, callerOf(c)?.username ?? null));
   return new Response(body, { headers: { "Content-Type": `application/x-${service}-advertisement`, ...NO_CACHE } });
 });

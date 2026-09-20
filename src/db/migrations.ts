@@ -200,6 +200,31 @@ CREATE TABLE webhook_attempts (
 CREATE INDEX webhook_attempts_delivery_id ON webhook_attempts(delivery_id, id);
 `;
 
+const M010_MIRRORS = `
+CREATE TABLE remotes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  kind TEXT NOT NULL CHECK (kind IN ('github', 'buhtig', 'git')),
+  base_url TEXT NOT NULL,
+  token TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE mirrors (
+  repo_id INTEGER PRIMARY KEY REFERENCES repos(id) ON DELETE CASCADE,
+  remote_id INTEGER REFERENCES remotes(id) ON DELETE SET NULL,
+  url TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'full' CHECK (mode IN ('full', 'minimal', 'proxy')),
+  branch TEXT,
+  interval_s INTEGER NOT NULL DEFAULT 900,
+  ttl_s INTEGER NOT NULL DEFAULT 60,
+  last_sync_at TEXT,
+  last_error TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX mirrors_last_sync_at ON mirrors(last_sync_at);
+`;
+
 export const migrations: Migration[] = [
   { id: 1, name: "settings", sql: M001_SETTINGS },
   { id: 2, name: "tokens", sql: M002_TOKENS },
@@ -210,4 +235,5 @@ export const migrations: Migration[] = [
   { id: 7, name: "pulls", sql: M007_PULLS },
   { id: 8, name: "branch_protections", sql: M008_BRANCH_PROTECTIONS },
   { id: 9, name: "webhooks", sql: M009_WEBHOOKS },
+  { id: 10, name: "mirrors", sql: M010_MIRRORS },
 ];

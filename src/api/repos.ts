@@ -13,12 +13,15 @@ import {
   permissionFor,
   removeCollaborator,
   setCollaborator,
+  getRepoById,
   transferRepo,
   updateRepo,
   VISIBILITIES,
   type Repo,
 } from "../services/repos.ts";
+import { getMirror, mirrorJson, setMirror, syncMirror } from "../services/mirrors.ts";
 import { callerOf, ctxOf, requireRepo } from "./access.ts";
+import { mirrorBody } from "./mirrors.ts";
 import { forbidden, notFound, parseBody } from "./errors.ts";
 import { paginate } from "./paginate.ts";
 
@@ -27,6 +30,8 @@ export const createRepoBody = z.object({
   description: z.string().max(1000).optional(),
   visibility: z.enum(VISIBILITIES).optional(),
   default_branch: z.string().min(1).max(200).optional(),
+  /** Create the repo as a replica of an upstream instead of an empty repo. */
+  mirror: mirrorBody.optional(),
 });
 const updateRepoBody = z.object({
   name: z.string().min(1).max(100).optional(),
@@ -52,6 +57,18 @@ export function repoJson(repo: Repo, permission: Permission) {
   };
 }
 
+/**
+ * Attaches the mirror a create request asked for and does the first sync in the foreground, so a 201
+ * means the replica is there. A failed first sync leaves the (empty) repo with `mirror.last_error` set.
+ */
+export async function attachMirror(c: Parameters<typeof ctxOf>[0], repo: Repo, input: z.infer<typeof mirrorBody>) {
+  const { db, dataDir } = ctxOf(c);
+  await setMirror(db, repo.id, input);
+  await syncMirror(db, dataDir, repo);
+  const mirror = getMirror(db, repo.id);
+  return mirror ? mirrorJson(mirror, repo) : null;
+}
+
 export const reposRouter = new Hono<AppEnv>();
 
 reposRouter.get("/user/repos", (c) => {
@@ -68,7 +85,8 @@ reposRouter.post("/user/repos", async (c) => {
   const body = await parseBody(c, createRepoBody);
   const { db, dataDir } = ctxOf(c);
   const repo = await createRepo(db, dataDir, { kind: "user", id: user.id, name: user.username }, body);
-  return c.json(repoJson(repo, "admin"), 201);
+  const mirror = body.mirror ? await attachMirror(c, repo, body.mirror) : null;
+  return c.json({ ...repoJson(getRepoById(db, repo.id) ?? repo, "admin"), mirror }, 201);
 });
 
 reposRouter.get("/users/:name/repos", (c) => {

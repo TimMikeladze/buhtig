@@ -127,6 +127,10 @@ buhtig admin set-banned <username> [--off] [--reason <why>]
 buhtig admin list-users
 buhtig admin delete-user <username>                   (also deletes the repos they own)
 buhtig admin backup <file.db>
+buhtig mirror add <owner>/<name> --from <url> [--mode full|minimal|proxy] [--token <t>]
+buhtig mirror list
+buhtig mirror sync [<owner>/<name>]                   (no target: every mirror whose interval elapsed)
+buhtig mirror remove <owner>/<name>                   (keeps the repo; it becomes writable)
 buhtig demo [--port 7070]      (seeded sample data on 127.0.0.1, signed in as "demo")
 buhtig hook pre-receive        (internal: run by git)
 buhtig --version
@@ -137,6 +141,7 @@ buhtig --version
 - `admin delete-user` deletes the user, their sessions, their tokens and the repos they own. What they wrote in other people's repos stays, attributed to a ghost.
 - `admin backup` writes a consistent copy of the database with SQLite's `VACUUM INTO`, safe while the server runs.
 - `--expires` takes durations like `30d`. Without it the token never expires. Tokens can be revoked with `DELETE /api/v1/user/tokens/:id`.
+- Every `mirror` subcommand also works directly on the data dir. `mirror add` creates the repo if it is missing and does the first sync in the foreground, so the command finishing means the replica is there (see Mirrors and federation).
 - `demo` seeds a temp data dir and serves it on `127.0.0.1` (see Web UI).
 - `hook pre-receive` is run by git inside each repo on push. It calls back into the running server to enforce branch protection. It works from source (`bun src/cli.ts hook pre-receive`) and from the compiled binary.
 
@@ -297,7 +302,54 @@ Not under `/api/v1`. HTTP basic auth (username + token). Protocol v2 is passed t
 | GET | `/:owner/:repo.git/info/refs?service=git-receive-pack` | write |
 | POST | `/:owner/:repo.git/git-receive-pack` | write |
 
+### Mirrors and federation
+
+| Method | Path | Needs |
+| --- | --- | --- |
+| GET, POST | `/remotes` | admin: named upstreams; the token is write-only (`has_token`) |
+| PATCH, DELETE | `/remotes/:name` | admin: rotate the token / remove |
+| GET | `/repos/:o/:r/mirror` | read: mode, url, `last_sync_at`, `last_error` |
+| PUT, DELETE | `/repos/:o/:r/mirror` | admin: attach or reconfigure / unlink |
+| POST | `/repos/:o/:r/mirror/sync` | write: sync now (502 with the git error when the upstream fails) |
+| GET | `/user/mirrors` | the caller's mirrors |
+| GET | `/federation/repos` | anonymous: this instance's public repos with clone URLs |
+| GET | `/.well-known/buhtig` | anonymous, outside `/api/v1`: node id, name, version, API and git URLs |
+
+`POST /api/v1/user/repos` and `POST /api/v1/orgs/:org/repos` take an extra `mirror` object, which creates the repo as a replica.
+
 `POST /internal/pre-receive` is used by the hook and is guarded by a per-process secret; it is not part of the public API.
+
+## Mirrors and federation
+
+Any repo can be a replica of an upstream anywhere — GitHub, another buhtig, any git HTTP host — and everything else (browse, issues, PRs, permissions, webhooks, the UI) works on it as usual. `docs/federation-spec.md` has the design.
+
+```sh
+# a full replica of a public GitHub repo
+$ buhtig mirror add ada/kernel --from https://github.com/torvalds/linux.git --mode full
+
+# metadata only: commits and trees, blobs fetched lazily — seconds instead of minutes
+$ buhtig mirror add ada/kernel --from https://github.com/torvalds/linux.git --mode minimal
+
+# a fast cache in front of GitHub: refreshed on clone, at most once every 60s
+$ buhtig mirror add ada/kernel --from https://github.com/torvalds/linux.git --mode proxy --ttl 60
+
+# a private upstream: the token is kept on a remote, never in git config or a URL on disk
+$ buhtig mirror add ada/kernel --from https://github.com/acme/private.git --token ghp_xxx
+```
+
+| Mode | Fetches | For |
+| --- | --- | --- |
+| `full` | everything | a replica you could serve if the upstream vanished |
+| `minimal` | `--filter=blob:none`, optionally one branch | cheap replication; blobs arrive lazily when something reads them |
+| `proxy` | `minimal` plus pull-through on read | a cache in front of GitHub |
+
+**Proxy.** A `proxy` mirror syncs on the first request of a clone or fetch when it is older than `ttl_s` (default 60s), then serves from local disk. So a cold clone costs one upstream fetch and every clone inside the window costs none; concurrent clones share one in-flight sync. If the upstream is down and the mirror already has refs, buhtig logs it and serves what it has.
+
+**Read-only.** A mirrored repo rejects pushes with 403 — its refs belong to the upstream. `DELETE /repos/:o/:r/mirror` (or `buhtig mirror remove`) unlinks it and the repo becomes an ordinary writable repo holding everything replicated, which is also how you adopt a GitHub repo.
+
+**Federation.** An instance publishes `/.well-known/buhtig` and `GET /api/v1/federation/repos` (public repos with clone URLs). Another instance mirrors from those URLs with the commands above; nothing on the first instance has to know the second exists. Private repos federate the same way with a token on a remote.
+
+Upstream URLs go through the same SSRF guard as webhooks: loopback and private addresses are refused unless `BUHTIG_ALLOW_PRIVATE_WEBHOOKS=1`. Mirroring replicates git data only — issues and pull requests are not copied — and pushing back to an upstream is not supported.
 
 ## Operating
 
@@ -312,6 +364,8 @@ The image is the binary plus git; the data dir is a volume at `/data`.
 - **Behind a proxy.** Pass the public host and `X-Forwarded-Proto` through (the origin check compares against the URL the server sees) and set `BUHTIG_TRUST_PROXY=1` so rate limits key on the real client.
 - **Logs.** One line per request on stdout: method, path, status, milliseconds — no query strings, headers or bodies. `BUHTIG_LOG=none` turns it off.
 - **Repacking.** After a push that changed refs, buhtig runs `git gc --auto`, so repos stay packed without a cron job.
+- **Mirrors.** The scheduler refetches each mirror on its `interval_s` (default 900s, at most one repo at a time). `buhtig mirror list` shows the last sync and the last error; `buhtig mirror sync` forces a pass.
+- **Node name.** `BUHTIG_NODE_NAME` sets the name published at `/.well-known/buhtig`; it defaults to the host.
 - **Restore.** Put the database back at `<data>/buhtig.db`, restore `<data>/repos`, start `buhtig serve`. Migrations run at startup.
 
 ## Development
@@ -338,6 +392,8 @@ Git is spawned with argument arrays and an env that ignores the host's global an
 - **v0.2** — the web UI, inside the same binary.
 - **v0.3** — identity on Better Auth: password changes, password resets, session revocation, user administration (ban and delete), org invitations, repo rename and transfer, a webhook SSRF guard, rate limits, request logs, CI, a Dockerfile and backups. `docs/gaps.md` has the reasoning, `docs/auth-spec.md` the design. **There is no upgrade path from a v0.2 database.**
 
+- **v0.4** — mirrors, pull-through proxy and federation: replicate a repo from GitHub or another buhtig (full, minimal or proxy), named remotes with write-only tokens, `/.well-known/buhtig` and `/api/v1/federation/repos`, and a `buhtig mirror` CLI. `docs/federation-spec.md` has the design.
+
 ## Still missing
 
 - Search
@@ -348,3 +404,5 @@ Git is spawned with argument arrays and an env that ignores the host's global an
 - LFS
 - OAuth / SSO
 - An audit log
+- Push mirroring (buhtig to an upstream) and replication of issues and PRs
+- A UI for mirrors (the API and CLI are the surface)

@@ -207,6 +207,26 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     check((await mustGit(carolClone, "rev-parse", "HEAD")) === initial, "clone is not at the pushed commit");
     ok("clone over HTTP as carol");
 
+    // ---- mirror: this instance replicating one of its own repos, the same path a peer instance takes ----
+    await expectApi("alice", "POST", "/remotes", { name: "self", kind: "buhtig", base_url: base, token: tokens.alice }, 201);
+    const remotes = await expectApi("alice", "GET", "/remotes", undefined, 200);
+    check(remotes[0]?.has_token === true && remotes[0]?.token === undefined, "the remotes API must not return the token");
+    const mirrored = await expectApi("alice", "POST", "/orgs/acme/repos", { name: "app-mirror", mirror: { remote: "self", source: "acme/app", mode: "minimal" } }, 201);
+    check(mirrored.mirror?.last_error === null, `first mirror sync failed: ${mirrored.mirror?.last_error}`);
+    const mirrorRemote = `http://alice:${tokens.alice}@${new URL(base).host}/acme/app-mirror.git`;
+    const mirrorDir = await dir("mirror");
+    await mustGit(mirrorDir, "clone", "-q", mirrorRemote, "app-mirror");
+    check((await mustGit(join(mirrorDir, "app-mirror"), "rev-parse", "HEAD")) === initial, "the mirror is not at the upstream commit");
+    ok("mirror acme/app into acme/app-mirror (minimal) and clone it");
+
+    const mirrorPush = await git(join(mirrorDir, "app-mirror"), "push", mirrorRemote, "main");
+    check(mirrorPush.code !== 0, "pushing to a mirror should be rejected");
+    const mirrorRefs = await fetch(`${base}/acme/app-mirror.git/info/refs?service=git-receive-pack`, { headers: { authorization: `Bearer ${tokens.alice}` } });
+    check(mirrorRefs.status === 403, `pushing to a mirror should be 403, got ${mirrorRefs.status}`);
+    const node = await (await fetch(`${base}/.well-known/buhtig`)).json() as Record<string, any>;
+    check(typeof node.node === "string" && node.git === base, "/.well-known/buhtig should identify this instance");
+    ok("a mirror is read-only and the instance publishes /.well-known/buhtig");
+
     // ---- open PR, approve, merge ----
     await mustGit(alice, "checkout", "-q", "-b", "feature");
     await writeFile(join(alice, "feature.txt"), "feature\n");

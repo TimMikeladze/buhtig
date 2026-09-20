@@ -69,3 +69,9 @@ export async function checkWebhookUrl(raw: string): Promise<string> {
   }
   return raw;
 }
+
+/**
+ * The same guard for any URL the server itself fetches — mirror upstreams included.
+ * Webhooks and mirrors are the two places a user picks a target for the server to reach.
+ */
+export const checkOutboundUrl = checkWebhookUrl;
