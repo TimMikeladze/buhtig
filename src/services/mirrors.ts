@@ -31,6 +31,8 @@ export interface Mirror {
   ttl_s: number;
   last_sync_at: string | null;
   last_error: string | null;
+  /** When the blobs a partial mirror skipped were backfilled; null while it is still blobless. */
+  hydrated_at: string | null;
   created_at: string;
 }
 
@@ -43,6 +45,8 @@ const DEFAULT_BASE: Record<RemoteKind, string> = {
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,38}$/;
 /** Upstream fetches are network calls on a request path; a hung one must not hold a clone open forever. */
 export const SYNC_TIMEOUT_MS = 120_000;
+/** Hydration downloads every blob of a repo, so it gets longer than an incremental sync. */
+export const HYDRATE_TIMEOUT_MS = 600_000;
 
 export function listRemotes(db: Database): Remote[] {
   return db.query<Remote, []>("SELECT * FROM remotes ORDER BY name").all();
@@ -197,7 +201,8 @@ async function runSync(db: Database, dataDir: string, repo: Repo, mirror?: Mirro
   const remote = m.remote_id === null ? null : db.query<Remote, [number]>("SELECT * FROM remotes WHERE id = ?").get(m.remote_id);
   const dir = repoDir(dataDir, repo);
   if (!existsSync(dir)) throw new ServiceError("not_found", `the bare repo for ${repo.owner}/${repo.name} is missing from disk`);
-  const partial = m.mode !== "full";
+  // A hydrated mirror has all its blobs and must keep them: filtering again would strip new commits bare.
+  const partial = m.mode !== "full" && !m.hydrated_at;
   const started = Date.now();
 
   // Re-checked on every sync, not just when the mirror was created: the name may resolve somewhere else now.
@@ -263,6 +268,44 @@ function scrub(text: string, remote: Remote | null): string {
   return out;
 }
 
+/**
+ * Downloads the blobs a `minimal` or `proxy` mirror skipped.
+ *
+ * A blobless repo cannot serve an ordinary clone: git's upload-pack refuses to lazily fetch from a
+ * promisor remote while it is serving ("lazy fetching disabled"), and the client gets a corrupt-looking
+ * pack. So the cheap fetch is what replication costs, and the first clone pays for the blobs — once.
+ * After this the mirror is complete and every later sync is unfiltered.
+ */
+export async function hydrateMirror(db: Database, dataDir: string, repo: Repo, mirror?: Mirror): Promise<SyncResult> {
+  const m = mirror ?? getMirror(db, repo.id);
+  if (!m) throw new ServiceError("not_found", `${repo.owner}/${repo.name} is not a mirror`);
+  if (m.hydrated_at || m.mode === "full") return { ok: true, duration_ms: 0 };
+  const dir = repoDir(dataDir, repo);
+  if (!existsSync(dir)) throw new ServiceError("not_found", `the bare repo for ${repo.owner}/${repo.name} is missing from disk`);
+  const remote = m.remote_id === null ? null : db.query<Remote, [number]>("SELECT * FROM remotes WHERE id = ?").get(m.remote_id);
+  const started = Date.now();
+
+  // The filter has to come off the remote first, or --refetch just reapplies it.
+  await git(["config", "--unset", "remote.upstream.partialclonefilter"], { cwd: dir });
+  await git(["config", "--unset", "remote.upstream.promisor"], { cwd: dir });
+  const res = await git([...credentialArgs(remote), "fetch", "--refetch", "--quiet", "upstream", ...refspecs(m)], {
+    cwd: dir,
+    timeoutMs: HYDRATE_TIMEOUT_MS,
+  });
+  const duration_ms = Date.now() - started;
+  if (res.code !== 0) {
+    // Put the repo back the way it was: a half-hydrated mirror still serves nothing.
+    await git(["config", "remote.upstream.promisor", "true"], { cwd: dir });
+    await git(["config", "remote.upstream.partialclonefilter", "blob:none"], { cwd: dir });
+    const error = scrub(res.stderr.trim(), remote) || "hydration fetch failed";
+    db.query("UPDATE mirrors SET last_error = ? WHERE repo_id = ?").run(error.slice(0, 2000), repo.id);
+    return { ok: false, duration_ms, error };
+  }
+  await git(["config", "--unset", "extensions.partialclone"], { cwd: dir });
+  db.query("UPDATE mirrors SET hydrated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), last_error = NULL WHERE repo_id = ?").run(repo.id);
+  return { ok: true, duration_ms };
+}
+
 export function mirrorJson(mirror: Mirror, repo: Pick<Repo, "owner" | "name">) {
   return {
     repo: `${repo.owner}/${repo.name}`,
@@ -273,6 +316,7 @@ export function mirrorJson(mirror: Mirror, repo: Pick<Repo, "owner" | "name">) {
     ttl_s: mirror.ttl_s,
     last_sync_at: mirror.last_sync_at,
     last_error: mirror.last_error,
+    hydrated_at: mirror.hydrated_at,
     created_at: mirror.created_at,
   };
 }
@@ -295,8 +339,9 @@ export function dueMirrors(db: Database): { repo: Repo; mirror: Mirror }[] {
 }
 
 /**
- * Pull-through for `proxy` mirrors, called on the first request of every clone/fetch.
- * Concurrent readers share one in-flight sync; a failure on a repo that already has refs is
+ * What a mirror needs before upload-pack may serve it: the blobs a partial fetch skipped, and,
+ * for a `proxy` mirror past its freshness window, the newest refs from upstream.
+ * Concurrent readers share one in-flight pass; a failed refresh on a repo that already has refs is
  * logged and ignored, so the cache keeps serving when the upstream is down.
  */
 export class MirrorCache {
@@ -307,19 +352,30 @@ export class MirrorCache {
     private dataDir: string,
   ) {}
 
-  async freshen(repo: Repo): Promise<void> {
+  /** Called on `info/refs?service=git-upload-pack`: the first request of every clone and fetch. */
+  async prepareForFetch(repo: Repo): Promise<void> {
     const mirror = getMirror(this.db, repo.id);
-    if (!mirror || mirror.mode !== "proxy") return;
-    if (ageSeconds(mirror.last_sync_at) < mirror.ttl_s) return;
+    if (!mirror) return;
+    const needsHydration = mirror.mode !== "full" && !mirror.hydrated_at;
+    const stale = mirror.mode === "proxy" && ageSeconds(mirror.last_sync_at) >= mirror.ttl_s;
+    if (!needsHydration && !stale) return;
     let pending = this.inflight.get(repo.id);
     if (!pending) {
-      pending = this.run(repo, mirror).finally(() => this.inflight.delete(repo.id));
+      pending = this.run(repo, mirror, needsHydration, stale).finally(() => this.inflight.delete(repo.id));
       this.inflight.set(repo.id, pending);
     }
     await pending;
   }
 
-  private async run(repo: Repo, mirror: Mirror): Promise<void> {
+  private async run(repo: Repo, mirror: Mirror, needsHydration: boolean, stale: boolean): Promise<void> {
+    if (stale) await this.refresh(repo, mirror);
+    if (!needsHydration) return;
+    const hydrated = await hydrateMirror(this.db, this.dataDir, repo, getMirror(this.db, repo.id) ?? mirror);
+    // Serving a blobless repo hands the client a corrupt pack, so this failure is not survivable.
+    if (!hydrated.ok) throw new Error(`could not fetch the blobs of ${repo.owner}/${repo.name} from ${mirror.url}: ${hydrated.error}`);
+  }
+
+  private async refresh(repo: Repo, mirror: Mirror): Promise<void> {
     const result = await syncMirror(this.db, this.dataDir, repo, mirror).catch((err) => ({
       ok: false,
       duration_ms: 0,

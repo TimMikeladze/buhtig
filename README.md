@@ -340,10 +340,12 @@ $ buhtig mirror add ada/kernel --from https://github.com/acme/private.git --toke
 | Mode | Fetches | For |
 | --- | --- | --- |
 | `full` | everything | a replica you could serve if the upstream vanished |
-| `minimal` | `--filter=blob:none`, optionally one branch | cheap replication; blobs arrive lazily when something reads them |
+| `minimal` | `--filter=blob:none`, optionally one branch | cheap replication; blobs are backfilled on the first clone |
 | `proxy` | `minimal` plus pull-through on read | a cache in front of GitHub |
 
 **Proxy.** A `proxy` mirror syncs on the first request of a clone or fetch when it is older than `ttl_s` (default 60s), then serves from local disk. So a cold clone costs one upstream fetch and every clone inside the window costs none; concurrent clones share one in-flight sync. If the upstream is down and the mirror already has refs, buhtig logs it and serves what it has.
+
+**Hydration.** A blobless mirror cannot serve a clone — git's `upload-pack` will not lazily fetch from a promisor remote while serving, and the client sees `fatal: early EOF`. So the first clone of a `minimal` or `proxy` mirror backfills the blobs first, once; after that the repo is complete and every sync is unfiltered. Replicating a thousand repos stays cheap, and only the ones people clone cost full size.
 
 **Read-only.** A mirrored repo rejects pushes — and pull request merges — with 403 — its refs belong to the upstream. `DELETE /repos/:o/:r/mirror` (or `buhtig mirror remove`) unlinks it and the repo becomes an ordinary writable repo holding everything replicated, which is also how you adopt a GitHub repo.
 

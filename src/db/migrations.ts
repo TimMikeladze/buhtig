@@ -225,6 +225,10 @@ CREATE TABLE mirrors (
 CREATE INDEX mirrors_last_sync_at ON mirrors(last_sync_at);
 `;
 
+const M011_MIRROR_HYDRATION = `
+ALTER TABLE mirrors ADD COLUMN hydrated_at TEXT;
+`;
+
 export const migrations: Migration[] = [
   { id: 1, name: "settings", sql: M001_SETTINGS },
   { id: 2, name: "tokens", sql: M002_TOKENS },
@@ -236,4 +240,5 @@ export const migrations: Migration[] = [
   { id: 8, name: "branch_protections", sql: M008_BRANCH_PROTECTIONS },
   { id: 9, name: "webhooks", sql: M009_WEBHOOKS },
   { id: 10, name: "mirrors", sql: M010_MIRRORS },
+  { id: 11, name: "mirror_hydration", sql: M011_MIRROR_HYDRATION },
 ];

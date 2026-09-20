@@ -16,12 +16,25 @@ buhtig, not a pusher, writes its refs.
 | Mode | Fetch | For |
 | --- | --- | --- |
 | `full` | all blobs, all branches, tags | a real replica you could serve if the upstream vanished |
-| `minimal` | `--filter=blob:none` (commits and trees only), optionally one branch | the cheap case: metadata, history, PR/issue work, a few seconds and a few MB for a huge repo |
+| `minimal` | `--filter=blob:none` (commits and trees only), optionally one branch, blobs backfilled on the first clone | the cheap case: replicate many repos in seconds and a few MB each, pay for the blobs only of the ones somebody clones |
 | `proxy` | `minimal` plus **pull-through on read** | a fast cache in front of GitHub |
 
-`minimal` configures the upstream as a git *promisor* remote, so a blob nobody has fetched yet
-is lazily fetched from upstream when something actually asks for it. That is what makes a
-"minimal replication" still a usable repo rather than a broken one.
+`minimal` configures the upstream as a git *promisor* remote, so buhtig itself (browsing a file,
+diffing a PR) lazily fetches a blob when something asks for it.
+
+### Hydration
+
+A blobless repo **cannot serve an ordinary clone**. Git's `upload-pack` refuses to lazily fetch
+from a promisor remote while it is serving a client — `warning: lazy fetching disabled` — and the
+client aborts with `fatal: early EOF`. So the first `info/refs?service=git-upload-pack` on a
+`minimal` or `proxy` mirror backfills the blobs first (`git fetch --refetch` with the filter
+removed) and only then serves. That happens once: `mirrors.hydrated_at` records it, the promisor
+config comes off, and every later sync is unfiltered, so new commits arrive with their blobs.
+
+The shape this gives: replication is cheap for every repo, and full cost is paid only for the
+repos someone actually clones. A hydration that fails is not survivable — serving the client a
+pack with missing objects looks like repository corruption — so the request fails with the
+upstream's error instead.
 
 ### Pull-through (the proxy)
 

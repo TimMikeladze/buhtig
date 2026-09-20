@@ -90,14 +90,31 @@ describe("mirroring a repo from another instance", () => {
       mirror: { url: cloneUrl(up, "ada/kernel"), mode: "minimal" },
     });
     expect(res.status).toBe(201);
-    const body = (await res.json()) as { mirror: { mode: string; last_sync_at: string; last_error: string | null } };
+    const body = (await res.json()) as { mirror: { mode: string; last_sync_at: string; last_error: string | null; hydrated_at: string | null } };
     expect(body.mirror.mode).toBe("minimal");
     expect(body.mirror.last_error).toBeNull();
     expect(body.mirror.last_sync_at).toBeTruthy();
 
+    // A blobless mirror cannot serve a clone as it stands: the blobs are backfilled on this first fetch.
+    expect(body.mirror.hydrated_at).toBeNull();
     const clone = join(down.tmp, "clone");
     await ok(["clone", "--quiet", cloneUrl(down, "bo/kernel"), clone], down.tmp);
     expect(await Bun.file(join(clone, "a.txt")).text()).toBe("first\n");
+
+    const after = (await (await api(down, "bo", "GET", "/repos/bo/kernel/mirror")).json()) as { hydrated_at: string | null };
+    expect(after.hydrated_at).toBeTruthy();
+  });
+
+  test("a hydrated mirror keeps the blobs of later upstream commits", async () => {
+    const url = new URL(cloneUrl(up, "ada/kernel"));
+    url.username = "ada";
+    url.password = tokens.ada!;
+    await commitAndPush(work, "later.txt", "after hydration", url.toString());
+    expect((await api(down, "bo", "POST", "/repos/bo/kernel/mirror/sync")).status).toBe(200);
+
+    const clone = join(down.tmp, "clone-2");
+    await ok(["clone", "--quiet", cloneUrl(down, "bo/kernel"), clone], down.tmp);
+    expect(await Bun.file(join(clone, "later.txt")).text()).toBe("after hydration\n");
   });
 
   test("a mirror is read-only over git", async () => {

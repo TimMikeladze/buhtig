@@ -60,8 +60,8 @@ gitRouter.get(`/:owner/${REPO_PARAM}/info/refs`, gitAuth, async (c) => {
   const repo = authorizeGit(c, c.req.param("owner"), c.req.param("repo"), service);
   const ctx = ctxOf(c);
   if (service === "git-receive-pack") await ensurePreReceiveHook(repoDir(ctx.dataDir, repo));
-  // The first request of every clone and fetch: a proxy mirror catches up with its upstream here.
-  else await ctx.mirrors.freshen(repo);
+  // The first request of every clone and fetch: a mirror catches up with its upstream and backfills blobs here.
+  else await ctx.mirrors.prepareForFetch(repo);
   const body = await advertiseRefs(service, repoDir(ctx.dataDir, repo), c.req.header("git-protocol") ?? null, hookEnv(ctx, repo, callerOf(c)?.username ?? null));
   return new Response(body, { headers: { "Content-Type": `application/x-${service}-advertisement`, ...NO_CACHE } });
 });
