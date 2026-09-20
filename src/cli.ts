@@ -7,6 +7,7 @@ import { loadConfig } from "./config.ts";
 import { runPreReceive } from "./hook.ts";
 import { runActionsCli } from "./actions/cli.ts";
 import { runMirror } from "./mirror-cli.ts";
+import { runRunner } from "./runner-cli.ts";
 import { startServer, type RunningServer } from "./server.ts";
 import { seedDemo } from "./services/demo.ts";
 import { VERSION } from "./version.ts";
@@ -20,6 +21,7 @@ Usage:
                                                   delete-user, backup; run "buhtig admin")
   buhtig mirror <command>                        (add, list, sync, remove; run "buhtig mirror")
   buhtig actions <command>                       (list, validate, run; run "buhtig actions")
+  buhtig runner --url … --token …                (run queued Actions jobs; run "buhtig runner --help")
   buhtig demo [--port 7070]                      (seeded sample data on 127.0.0.1, signed in as "demo")
   buhtig hook pre-receive        (internal: run by git)
   buhtig --version
@@ -92,6 +94,8 @@ async function main(argv: string[]): Promise<void> {
       return runMirror(rest);
     case "actions":
       return runActionsCli(rest);
+    case "runner":
+      return runRunner(rest);
     case "demo":
       return demo(rest);
     case "hook":

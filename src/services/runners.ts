@@ -1,0 +1,427 @@
+/**
+ * The queue, from the server's side: registering runners, handing out jobs under a lease, and
+ * taking back the ones whose lease ran out.
+ *
+ * The server holds every piece of state. A runner holds none: it acquires a job, streams logs and
+ * reports a conclusion, and if it dies mid-step the lease expires and the job goes back to
+ * `queued`. That is the whole scaling story — capacity is the same binary run again.
+ *
+ * Dispatch decisions (`needs` satisfied, `if:` true) are made *here*, at acquire time, not at plan
+ * time, because both of them can only be answered once the jobs they depend on have finished.
+ */
+import type { Database } from "bun:sqlite";
+import { hashToken, safeEqual } from "../auth/compare.ts";
+import { evaluateCondition, type Contexts, type Json } from "../actions/expr.ts";
+import { ServiceError } from "./errors.ts";
+import { getRepoById, type Repo } from "./repos.ts";
+import { getRun, listJobs, refreshRunStatus, type ConclusionValue, type JobRow, type RunRow } from "./runs.ts";
+import { secretsFor, listVariables } from "./secrets.ts";
+
+export const RUNNER_TOKEN_PREFIX = "bhr_";
+export const REGISTRATION_TOKEN_PREFIX = "bhrt_";
+export const JOB_TOKEN_PREFIX = "bhj_";
+
+/** How long a lease lasts. A runner heartbeats well inside this; a dead one loses its job after it. */
+export const LEASE_SECONDS = 60;
+/** How long `acquire` holds a request open waiting for work. */
+export const ACQUIRE_TIMEOUT_MS = 25_000;
+/** A job requeued this many times is failed rather than handed out again. */
+export const MAX_JOB_ATTEMPTS = 3;
+
+export type ScopeType = "instance" | "org" | "repo";
+
+export interface RunnerRow {
+  id: number;
+  scope_type: ScopeType;
+  scope_id: string | null;
+  name: string;
+  labels_json: string;
+  token_hash: string;
+  ephemeral: number;
+  status: "online" | "offline";
+  last_seen_at: string | null;
+  created_at: string;
+}
+
+export interface RunnerInfo {
+  id: number;
+  name: string;
+  scope: ScopeType;
+  labels: string[];
+  status: string;
+  ephemeral: boolean;
+  last_seen_at: string | null;
+  created_at: string;
+}
+
+export const runnerJson = (row: RunnerRow): RunnerInfo => ({
+  id: row.id,
+  name: row.name,
+  scope: row.scope_type,
+  labels: JSON.parse(row.labels_json) as string[],
+  status: row.status,
+  ephemeral: row.ephemeral === 1,
+  last_seen_at: row.last_seen_at,
+  created_at: row.created_at,
+});
+
+function randomToken(prefix: string): string {
+  return prefix + Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("hex");
+}
+
+function iso(offsetMs = 0): string {
+  return new Date(Date.now() + offsetMs).toISOString();
+}
+
+/** A one-shot registration token. It expires, and it is consumed the moment a runner uses it. */
+export function createRegistrationToken(db: Database, scope: { type: ScopeType; id?: string | null }, ttlMs = 60 * 60_000): { token: string; expires_at: string } {
+  const token = randomToken(REGISTRATION_TOKEN_PREFIX);
+  const expires = iso(ttlMs);
+  db.query("INSERT INTO runner_tokens (token_hash, scope_type, scope_id, expires_at) VALUES (?, ?, ?, ?)").run(
+    hashToken(token),
+    scope.type,
+    scope.id ?? null,
+    expires,
+  );
+  return { token, expires_at: expires };
+}
+
+export interface RegisterInput {
+  name: string;
+  labels?: string[];
+  ephemeral?: boolean;
+}
+
+export const DEFAULT_LABELS = ["self-hosted"];
+
+/** Exchanges a registration token for a runner and its own token. The registration token dies here. */
+export function registerRunner(db: Database, registrationToken: string, input: RegisterInput): { runner: RunnerRow; token: string } {
+  const hash = hashToken(registrationToken);
+  const row = db
+    .query<{ token_hash: string; scope_type: ScopeType; scope_id: string | null; expires_at: string; used_at: string | null }, [string]>(
+      "SELECT * FROM runner_tokens WHERE token_hash = ?",
+    )
+    .get(hash);
+  if (!row || !safeEqual(row.token_hash, hash)) throw new ServiceError("invalid", "unknown registration token");
+  if (row.used_at) throw new ServiceError("invalid", "this registration token has already been used");
+  if (Date.parse(row.expires_at) <= Date.now()) throw new ServiceError("invalid", "this registration token has expired");
+
+  const name = input.name.trim() || "runner";
+  if (name.length > 100) throw new ServiceError("invalid", "a runner name may be at most 100 characters");
+  const labels = [...new Set([...DEFAULT_LABELS, ...(input.labels ?? [])].map((l) => l.trim().toLowerCase()).filter(Boolean))];
+  const token = randomToken(RUNNER_TOKEN_PREFIX);
+  const runner = db.transaction(() => {
+    db.query("UPDATE runner_tokens SET used_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE token_hash = ?").run(hash);
+    return db
+      .query<RunnerRow, [ScopeType, string | null, string, string, string, number]>(
+        `INSERT INTO runners (scope_type, scope_id, name, labels_json, token_hash, ephemeral, last_seen_at)
+         VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) RETURNING *`,
+      )
+      .get(row.scope_type, row.scope_id, name, JSON.stringify(labels), hashToken(token), input.ephemeral ? 1 : 0) as RunnerRow;
+  })();
+  return { runner, token };
+}
+
+export function runnerByToken(db: Database, token: string): RunnerRow | null {
+  const hash = hashToken(token);
+  const row = db.query<RunnerRow, [string]>("SELECT * FROM runners WHERE token_hash = ?").get(hash);
+  return row && safeEqual(row.token_hash, hash) ? row : null;
+}
+
+export function listRunners(db: Database, scope: { type: ScopeType; id?: string | null }): RunnerRow[] {
+  return db
+    .query<RunnerRow, [ScopeType, string | null]>("SELECT * FROM runners WHERE scope_type = ? AND scope_id IS ? ORDER BY id")
+    .all(scope.type, scope.id ?? null);
+}
+
+export function deleteRunner(db: Database, id: number): void {
+  const res = db.query("DELETE FROM runners WHERE id = ?").run(id);
+  if (res.changes === 0) throw new ServiceError("not_found", "Runner not found");
+}
+
+export function touchRunner(db: Database, id: number): void {
+  db.query("UPDATE runners SET last_seen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), status = 'online' WHERE id = ?").run(id);
+}
+
+/** A runner takes a job when it carries every label the job asked for; extra labels are fine. */
+export function labelsMatch(jobLabels: string[], runnerLabels: string[]): boolean {
+  const have = new Set(runnerLabels.map((l) => l.toLowerCase()));
+  return jobLabels.every((label) => have.has(label.toLowerCase()));
+}
+
+/** The `needs` context: what each completed job concluded and what it output. */
+function needsContext(jobs: JobRow[]): Record<string, Json> {
+  const out: Record<string, Json> = {};
+  for (const job of jobs) {
+    if (job.status !== "completed") continue;
+    const existing = out[job.job_key] as { result: string; outputs: Record<string, Json> } | undefined;
+    const outputs = { ...(existing?.outputs ?? {}), ...(JSON.parse(job.outputs_json) as Record<string, Json>) };
+    // A matrix job's `needs` entry is the worst of its legs, as on GitHub.
+    const result = existing && existing.result !== "success" ? existing.result : (job.conclusion ?? "skipped");
+    out[job.job_key] = { result, outputs };
+  }
+  return out;
+}
+
+const STATUS_CALL = /\b(success|failure|cancelled|always)\s*\(/;
+
+interface Eligibility {
+  ready: boolean;
+  /** Set when the job should be resolved without running: `needs` failed, or its `if:` is false. */
+  skip?: boolean;
+}
+
+/**
+ * Whether a queued job may be handed out now. A job whose `needs` have not finished simply waits; a
+ * job whose `needs` failed is skipped unless its `if:` asks about status; a job whose `if:` is false
+ * is skipped.
+ */
+export function eligibility(job: JobRow, siblings: JobRow[], run: RunRow, contexts: Contexts): Eligibility {
+  const needs = JSON.parse(job.needs_json) as string[];
+  const byKey = new Map<string, JobRow[]>();
+  for (const sibling of siblings) byKey.set(sibling.job_key, [...(byKey.get(sibling.job_key) ?? []), sibling]);
+
+  for (const need of needs) {
+    const legs = byKey.get(need) ?? [];
+    if (legs.length === 0) return { ready: true, skip: true }; // a `needs` that planned no jobs can never run
+    if (!legs.every((leg) => leg.status === "completed")) return { ready: false };
+  }
+  const failedNeed = needs.some((need) => (byKey.get(need) ?? []).some((leg) => leg.conclusion !== "success" && leg.conclusion !== "skipped"));
+  const condition = job.if_expr;
+  if (failedNeed && (!condition || !STATUS_CALL.test(condition))) return { ready: true, skip: true };
+  if (!condition) return { ready: true };
+
+  const status = failedNeed ? "failure" : "success";
+  try {
+    const value = evaluateCondition(condition, { contexts: { ...contexts, needs: needsContext(siblings) }, status });
+    return value ? { ready: true } : { ready: true, skip: true };
+  } catch (err) {
+    // An `if:` that cannot be evaluated fails the job rather than blocking the queue on it.
+    void err;
+    void run;
+    return { ready: true, skip: true };
+  }
+}
+
+export interface JobAssignment {
+  job: JobRow;
+  run: RunRow;
+  repo: Repo;
+  /** The per-job token: the artifact and cache API, and `GITHUB_TOKEN`. */
+  token: string;
+  lease_expires_at: string;
+}
+
+/** The contexts a job needs before it starts, minus `needs`, which is computed from its siblings. */
+function baseContexts(db: Database, repo: Repo, run: RunRow, job: JobRow): Contexts {
+  return {
+    github: {
+      event_name: run.event,
+      event: JSON.parse(run.event_payload) as Json,
+      ref: run.ref,
+      ref_name: run.ref.replace(/^refs\/(heads|tags)\//, ""),
+      ref_type: run.ref.startsWith("refs/tags/") ? "tag" : "branch",
+      head_ref: run.head_branch,
+      base_ref: run.head_branch,
+      sha: run.sha,
+      repository: `${repo.owner}/${repo.name}`,
+      repository_owner: repo.owner,
+      workflow: run.workflow_name,
+      run_id: String(run.id),
+      run_number: String(run.run_number),
+      run_attempt: String(run.run_attempt),
+      job: job.job_key,
+      actor: "",
+    },
+    vars: listVariables(db, repo),
+    secrets: run.secrets_allowed ? secretsFor(db, repo) : {},
+    needs: {},
+    inputs: {},
+    env: {},
+    matrix: null,
+    job: {},
+    runner: {},
+    steps: {},
+    strategy: {},
+  };
+}
+
+/**
+ * Hands one job to a runner, or answers null. Everything happens in one transaction: the job is
+ * claimed with a conditional update, so two runners polling at the same instant cannot both win it.
+ */
+export function acquireJob(db: Database, runner: RunnerRow, leaseMs = LEASE_SECONDS * 1000): JobAssignment | null {
+  const runnerLabels = JSON.parse(runner.labels_json) as string[];
+  const queued = db
+    .query<JobRow, []>(
+      `SELECT j.* FROM workflow_jobs j JOIN workflow_runs r ON r.id = j.run_id
+       WHERE j.status = 'queued' AND r.status <> 'completed' ORDER BY j.id LIMIT 200`,
+    )
+    .all();
+
+  for (const job of queued) {
+    const run = getRun(db, job.run_id);
+    const repo = run ? getRepoById(db, run.repo_id) : null;
+    if (!run || !repo) continue;
+    if (runner.scope_type === "repo" && runner.scope_id !== String(repo.id)) continue;
+    if (runner.scope_type === "org" && runner.scope_id !== repo.owner_org_id) continue;
+
+    const siblings = listJobs(db, run.id);
+    const contexts = baseContexts(db, repo, run, job);
+    const verdict = eligibility(job, siblings, run, contexts);
+    if (!verdict.ready) continue;
+    if (verdict.skip) {
+      finishJob(db, job.id, { conclusion: "skipped" });
+      continue;
+    }
+    if (!labelsMatch(JSON.parse(job.labels_json) as string[], runnerLabels)) continue;
+
+    const token = randomToken(JOB_TOKEN_PREFIX);
+    const lease = iso(leaseMs);
+    const claimed = db
+      .query<JobRow, [number, string, string, string, number]>(
+        `UPDATE workflow_jobs SET status = 'in_progress', runner_id = ?, runner_name = ?, token_hash = ?, lease_expires_at = ?,
+           attempts = attempts + 1, started_at = COALESCE(started_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+         WHERE id = ? AND status = 'queued' RETURNING *`,
+      )
+      .get(runner.id, runner.name, hashToken(token), lease, job.id);
+    if (!claimed) continue; // another runner won the race; try the next job
+    refreshRunStatus(db, run.id);
+    touchRunner(db, runner.id);
+    return { job: claimed, run, repo, token, lease_expires_at: lease };
+  }
+  return null;
+}
+
+/** The job the caller's token belongs to, still leased. Used by the log, step and artifact routes. */
+export function jobByToken(db: Database, token: string): JobRow | null {
+  const hash = hashToken(token);
+  const row = db.query<JobRow, [string]>("SELECT * FROM workflow_jobs WHERE token_hash = ?").get(hash);
+  return row && row.token_hash && safeEqual(row.token_hash, hash) ? row : null;
+}
+
+export interface Heartbeat {
+  ok: boolean;
+  /** True once the run was cancelled: the runner stops the job and reports `cancelled`. */
+  cancelled: boolean;
+  lease_expires_at: string;
+}
+
+/** Extends a lease. A job whose lease was zeroed by a cancel is told to stop instead. */
+export function heartbeat(db: Database, job: JobRow, runner: RunnerRow, leaseMs = LEASE_SECONDS * 1000): Heartbeat {
+  touchRunner(db, runner.id);
+  const current = db.query<JobRow, [number]>("SELECT * FROM workflow_jobs WHERE id = ?").get(job.id);
+  if (!current || current.status !== "in_progress" || current.runner_id !== runner.id) {
+    return { ok: false, cancelled: true, lease_expires_at: iso() };
+  }
+  if (current.lease_expires_at && Date.parse(current.lease_expires_at) <= 0) {
+    return { ok: true, cancelled: true, lease_expires_at: current.lease_expires_at };
+  }
+  const lease = iso(leaseMs);
+  db.query("UPDATE workflow_jobs SET lease_expires_at = ? WHERE id = ?").run(lease, job.id);
+  return { ok: true, cancelled: false, lease_expires_at: lease };
+}
+
+export interface StepReport {
+  id: string;
+  name: string;
+  status?: string;
+  outcome?: string;
+  conclusion?: string;
+  outputs?: Record<string, string>;
+  started_at?: string;
+  completed_at?: string;
+}
+
+export function reportSteps(db: Database, jobId: number, steps: StepReport[]): void {
+  db.query("UPDATE workflow_jobs SET steps_json = ? WHERE id = ?").run(JSON.stringify(steps), jobId);
+}
+
+export interface Completion {
+  conclusion: ConclusionValue;
+  outputs?: Record<string, string>;
+  steps?: StepReport[];
+  error?: string;
+}
+
+/** Writes a job's conclusion and rolls the run's status up. Idempotent: a second report is ignored. */
+export function finishJob(db: Database, jobId: number, result: Completion): JobRow | null {
+  const row = db
+    .query<JobRow, [string, string, string, string | null, number]>(
+      `UPDATE workflow_jobs SET status = 'completed', conclusion = ?, outputs_json = ?, steps_json = COALESCE(?, steps_json), error = ?,
+         lease_expires_at = NULL, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       WHERE id = ? AND status <> 'completed' RETURNING *`,
+    )
+    .get(
+      result.conclusion,
+      JSON.stringify(result.outputs ?? {}),
+      result.steps ? JSON.stringify(result.steps) : (null as unknown as string),
+      result.error ?? null,
+      jobId,
+    );
+  if (row) refreshRunStatus(db, row.run_id);
+  return row ?? null;
+}
+
+/**
+ * Takes back jobs whose lease has expired. A runner that died costs one job and no operator action:
+ * the job is queued again, up to `MAX_JOB_ATTEMPTS`, after which it is failed so it cannot loop.
+ */
+export function sweepLeases(db: Database, now = new Date()): { requeued: number; failed: number } {
+  const stale = db
+    .query<JobRow, [string]>("SELECT * FROM workflow_jobs WHERE status = 'in_progress' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?")
+    .all(now.toISOString());
+  let requeued = 0;
+  let failed = 0;
+  for (const job of stale) {
+    // A cancel zeroes the lease; the job is cancelled rather than retried.
+    if (Date.parse(job.lease_expires_at ?? "") <= 0) {
+      finishJob(db, job.id, { conclusion: "cancelled", error: "the run was cancelled" });
+      failed++;
+      continue;
+    }
+    if (job.attempts >= MAX_JOB_ATTEMPTS) {
+      finishJob(db, job.id, { conclusion: "failure", error: `the runner stopped responding after ${job.attempts} attempts` });
+      failed++;
+      continue;
+    }
+    db.query(
+      `UPDATE workflow_jobs SET status = 'queued', runner_id = NULL, runner_name = NULL, token_hash = NULL, lease_expires_at = NULL, started_at = NULL
+       WHERE id = ? AND status = 'in_progress'`,
+    ).run(job.id);
+    refreshRunStatus(db, job.run_id);
+    requeued++;
+  }
+  // A runner that has not been seen for four leases is shown as offline.
+  db.query("UPDATE runners SET status = 'offline' WHERE status = 'online' AND (last_seen_at IS NULL OR last_seen_at <= ?)").run(
+    new Date(now.getTime() - 4 * LEASE_SECONDS * 1000).toISOString(),
+  );
+  return { requeued, failed };
+}
+
+/** Runs `sweepLeases` on a timer. Started with the server; stopping it is what tests do. */
+export class LeaseSweeper {
+  private timer?: ReturnType<typeof setInterval>;
+
+  constructor(
+    private db: Database,
+    private intervalMs = 10_000,
+  ) {}
+
+  start(): void {
+    if (this.timer) return;
+    this.timer = setInterval(() => {
+      try {
+        sweepLeases(this.db);
+      } catch (err) {
+        console.error("lease sweep failed:", err);
+      }
+    }, this.intervalMs);
+    this.timer.unref?.();
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+  }
+}

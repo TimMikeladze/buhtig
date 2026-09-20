@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { authenticate } from "../auth/middleware.ts";
 import { ensurePreReceiveHook } from "../git/hooks.ts";
 import { advertiseRefs, isGitService, runRpc, type GitService } from "../git/http.ts";
@@ -7,11 +7,49 @@ import type { AppContext, AppEnv } from "../server.ts";
 import { isMirror } from "../services/mirrors.ts";
 import { getRepo, permissionFor, repoDir, type Repo } from "../services/repos.ts";
 import { recordPush } from "../services/pushes.ts";
+import { JOB_TOKEN_PREFIX, jobByToken } from "../services/runners.ts";
+import { getRun } from "../services/runs.ts";
 import { callerOf, ctxOf } from "./access.ts";
 import { ApiError, forbidden, notFound, unauthorized } from "./errors.ts";
 
 const CHALLENGE = 'Basic realm="buhtig"';
-const gitAuth = authenticate({ allowPassword: true, challenge: CHALLENGE });
+const userAuth = authenticate({ allowPassword: true, challenge: CHALLENGE });
+
+/**
+ * An Actions job token is a git credential too, so `actions/checkout` and the runner's own clone
+ * work against this server the way they do against GitHub (`x-access-token:<token>`). It is read
+ * only, and only for the repo whose run it belongs to; anything else falls through to the ordinary
+ * user authenticator.
+ */
+const gitAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const secret = credentialSecret(c.req.header("authorization"));
+  const job = secret?.startsWith(JOB_TOKEN_PREFIX) ? jobByToken(ctxOf(c).db, secret) : null;
+  const run = job ? getRun(ctxOf(c).db, job.run_id) : null;
+  if (job && run && job.status === "in_progress") {
+    c.set("jobToken", { jobId: job.id, repoId: run.repo_id });
+    c.set("auth", null);
+    return next();
+  }
+  return userAuth(c, next);
+};
+
+/** The password half of basic auth, or the bearer value: where a token lives in a git request. */
+function credentialSecret(header: string | undefined): string | null {
+  if (!header) return null;
+  const space = header.indexOf(" ");
+  const scheme = (space < 0 ? header : header.slice(0, space)).toLowerCase();
+  const value = space < 0 ? "" : header.slice(space + 1).trim();
+  if (!value) return null;
+  if (scheme === "bearer") return value;
+  if (scheme !== "basic") return null;
+  try {
+    const decoded = Buffer.from(value, "base64").toString("utf8");
+    const colon = decoded.indexOf(":");
+    return colon < 0 ? null : decoded.slice(colon + 1) || null;
+  } catch {
+    return null;
+  }
+}
 
 export const gitRouter = new Hono<AppEnv>();
 
@@ -38,6 +76,12 @@ function authorizeGit(c: Parameters<typeof callerOf>[0], owner: string, repoPara
   const user = callerOf(c);
   const name = repoParam.slice(0, -".git".length);
   const repo = getRepo(db, owner, name);
+  const job = c.get("jobToken");
+  if (job) {
+    if (!repo || repo.id !== job.repoId) throw notFound("Repository not found");
+    if (service === "git-receive-pack") throw forbidden("An Actions job token is read-only");
+    return repo;
+  }
   const permission = repo ? permissionFor(db, user, repo) : "none";
   const need = service === "git-receive-pack" ? "write" : "read";
   if (repo && atLeast(permission, need)) {

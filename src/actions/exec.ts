@@ -11,6 +11,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { arch, platform, tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ActionDefinition, type CompositeStep, ActionError, nodeRuntime, resolveAction } from "./actions.ts";
+import { type Backend, HostBackend, buildActionImage, spawnDockerAction } from "./backend.ts";
 import { type Contexts, type Json, type RunStatus, evaluateCondition, evaluateEnv, evaluateExpression, evaluateString, evaluateToken } from "./expr.ts";
 import type { StepModel } from "./model.ts";
 import type { PlannedJob } from "./plan.ts";
@@ -52,6 +53,10 @@ export interface JobRunOptions {
   defaultShell?: string;
   /** Job timeout in minutes. Default 360, as on GitHub. */
   timeoutMinutes?: number;
+  /** Aborting it kills the running step and stops the job; the job's conclusion becomes `cancelled`. */
+  signal?: AbortSignal;
+  /** Where the steps run. Default: this machine, with no boundary (`HostBackend`). */
+  backend?: Backend;
 }
 
 /** Replaces every registered secret in a line with `***`, longest first so overlaps are covered. */
@@ -161,6 +166,7 @@ interface StepContext {
 
 interface Runtime {
   opts: JobRunOptions;
+  backend: Backend;
   masker: Masker;
   /** Accumulates `$GITHUB_ENV` writes; every later step sees them. */
   env: Record<string, string>;
@@ -173,9 +179,18 @@ interface Runtime {
   posts: { action: ActionDefinition; script: string; env: Record<string, string>; id: string; state: Record<string, string> }[];
 }
 
-function runnerContext(tempDir: string): Json {
-  const os = platform() === "darwin" ? "macOS" : platform() === "win32" ? "Windows" : "Linux";
-  return { os, arch: arch() === "x64" ? "X64" : arch() === "arm64" ? "ARM64" : arch(), name: "buhtig", temp: tempDir, tool_cache: join(tempDir, "tool-cache"), debug: "0" };
+/** The `runner` context. Paths are as the step will see them, which is not where they are on disk. */
+function runnerContext(rt: Runtime): Json {
+  const os = rt.backend.kind === "docker" ? "Linux" : platform() === "darwin" ? "macOS" : platform() === "win32" ? "Windows" : "Linux";
+  const temp = rt.backend.pathFor(rt.tempDir);
+  return {
+    os,
+    arch: arch() === "x64" ? "X64" : arch() === "arm64" ? "ARM64" : arch(),
+    name: "buhtig",
+    temp,
+    tool_cache: `${temp}/tool-cache`,
+    debug: "0",
+  };
 }
 
 function contextsFor(rt: Runtime, planned: PlannedJob, extra: Contexts = {}): Contexts {
@@ -184,8 +199,8 @@ function contextsFor(rt: Runtime, planned: PlannedJob, extra: Contexts = {}): Co
     env: { ...rt.opts.workflowEnv, ...rt.env },
     matrix: Object.keys(planned.matrix).length > 0 ? planned.matrix : null,
     steps: stepsContext(rt.steps),
-    job: { status: rt.status, container: null, services: null },
-    runner: runnerContext(rt.tempDir),
+    job: { status: rt.status, container: null, services: rt.backend.services() },
+    runner: runnerContext(rt),
     strategy: { "fail-fast": planned.failFast, "job-index": 0, "job-total": 1, "max-parallel": planned.maxParallel ?? 1 },
     ...extra,
   };
@@ -299,10 +314,28 @@ function inputEnv(inputs: Record<string, string>): Record<string, string> {
   return out;
 }
 
-async function runProcess(
+type ProcOptions = { cwd: string; env: Record<string, string>; timeoutMinutes?: number };
+
+/** Runs a step's process through the backend: the ordinary case. */
+async function runProcess(rt: Runtime, command: string[], options: ProcOptions): Promise<{ code: number; outputs: Record<string, string> }> {
+  return runProcessWith(rt, options, (fileEnv) => {
+    const pathPrefix = rt.path.length > 0 ? `${rt.path.join(":")}:` : "";
+    return rt.backend.spawn(command, {
+      cwd: options.cwd,
+      env: { ...options.env, ...fileEnv, PATH: `${pathPrefix}${options.env.PATH ?? process.env.PATH ?? ""}` },
+    });
+  });
+}
+
+/**
+ * The part every step shares whatever spawns it: the runtime files it writes back through, the
+ * workflow-command protocol on its output, masking, the timeout and cancellation. `spawn` is handed
+ * the runtime-file paths *as the step will see them*, which is the one thing a backend changes.
+ */
+async function runProcessWith(
   rt: Runtime,
-  command: string[],
-  options: { cwd: string; env: Record<string, string>; timeoutMinutes?: number },
+  options: ProcOptions,
+  spawn: (fileEnv: Record<string, string>) => Bun.Subprocess<"ignore", "pipe", "pipe"> | Promise<Bun.Subprocess<"ignore", "pipe", "pipe">>,
 ): Promise<{ code: number; outputs: Record<string, string> }> {
   const files = {
     GITHUB_OUTPUT: join(rt.tempDir, `output-${crypto.randomUUID()}`),
@@ -312,17 +345,13 @@ async function runProcess(
     GITHUB_STEP_SUMMARY: join(rt.tempDir, `summary-${crypto.randomUUID()}`),
   };
   for (const file of Object.values(files)) await writeFile(file, "");
+  const fileEnv = Object.fromEntries(Object.entries(files).map(([key, path]) => [key, rt.backend.pathFor(path)]));
 
-  const pathPrefix = rt.path.length > 0 ? `${rt.path.join(":")}:` : "";
-  const proc = Bun.spawn(command, {
-    cwd: options.cwd,
-    env: { ...options.env, ...files, PATH: `${pathPrefix}${options.env.PATH ?? process.env.PATH ?? ""}` },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-
+  const proc = await spawn(fileEnv);
   const timeoutMs = (options.timeoutMinutes ?? rt.opts.timeoutMinutes ?? 360) * 60_000;
   const timer = setTimeout(() => proc.kill("SIGKILL"), timeoutMs);
+  const abort = () => proc.kill("SIGKILL");
+  rt.opts.signal?.addEventListener("abort", abort, { once: true });
   const outputs: Record<string, string> = {};
   const pump = async (stream: ReadableStream<Uint8Array>, which: "stdout" | "stderr") => {
     for await (const line of readLines(stream)) {
@@ -336,6 +365,7 @@ async function runProcess(
   await Promise.all([pump(proc.stdout, "stdout"), pump(proc.stderr, "stderr")]);
   const code = await proc.exited;
   clearTimeout(timer);
+  rt.opts.signal?.removeEventListener("abort", abort);
 
   Object.assign(outputs, parseEnvFile(await Bun.file(files.GITHUB_OUTPUT).text()));
   Object.assign(rt.env, parseEnvFile(await Bun.file(files.GITHUB_ENV).text()));
@@ -401,7 +431,7 @@ async function runShellStep(rt: Runtime, step: NormalStep, env: Record<string, s
   const spec = shellSpec(shell);
   const script = join(rt.tempDir, `${crypto.randomUUID()}.${spec.extension}`);
   await writeFile(script, step.run ?? "");
-  const command = spec.command.map((part) => part.replace("{0}", script));
+  const command = spec.command.map((part) => part.replace("{0}", rt.backend.pathFor(script)));
   const cwd = step.workingDirectory ? join(rt.opts.workspace, step.workingDirectory) : rt.opts.workspace;
   return runProcess(rt, command, { cwd, env, timeoutMinutes: step.timeoutMinutes });
 }
@@ -427,15 +457,40 @@ async function runActionStep(rt: Runtime, planned: PlannedJob, step: NormalStep,
   if (action.runs.using === "composite") {
     return runCompositeAction(rt, planned, step, action, inputs, env);
   }
-  if (!nodeRuntime(action.runs.using)) {
-    throw new ActionError(`${step.uses}: \`runs.using: ${action.runs.using}\` is not supported by the host backend`);
-  }
   const stepEnv = { ...env, ...inputEnv(inputs) };
+  if (action.runs.using === "docker") return runDockerAction(rt, step, action, stepEnv);
+  if (!nodeRuntime(action.runs.using)) {
+    throw new ActionError(`${step.uses}: \`runs.using: ${action.runs.using}\` is not supported`);
+  }
+  const script = (name: string) => rt.backend.pathFor(join(action.dir, name));
   if (action.runs.pre) {
-    await runProcess(rt, ["node", join(action.dir, action.runs.pre)], { cwd: rt.opts.workspace, env: stepEnv });
+    await runProcess(rt, ["node", script(action.runs.pre)], { cwd: rt.opts.workspace, env: stepEnv });
   }
   if (action.runs.post) rt.posts.push({ action, script: action.runs.post, env: stepEnv, id: step.id, state: {} });
-  return runProcess(rt, ["node", join(action.dir, action.runs.main ?? "index.js")], { cwd: rt.opts.workspace, env: stepEnv, timeoutMinutes: step.timeoutMinutes });
+  return runProcess(rt, ["node", script(action.runs.main ?? "index.js")], { cwd: rt.opts.workspace, env: stepEnv, timeoutMinutes: step.timeoutMinutes });
+}
+
+/**
+ * A docker action — `uses: docker://image`, or an action whose `runs.using` is `docker`. It runs as
+ * a sibling container on the job's network, so it exists only under the container backend: on the
+ * host backend there is no network to join and no boundary to put it behind.
+ */
+async function runDockerAction(
+  rt: Runtime,
+  step: NormalStep,
+  action: ActionDefinition,
+  env: Record<string, string>,
+): Promise<{ code: number; outputs: Record<string, string> }> {
+  if (rt.backend.kind !== "docker") {
+    throw new ActionError(`${step.uses}: docker actions need the container backend (run the runner with --backend docker)`);
+  }
+  const declared = action.runs.image ?? "";
+  const image = declared.startsWith("docker://")
+    ? declared.slice("docker://".length)
+    : await buildActionImage(action.dir, declared || "Dockerfile", `buhtig-action-${crypto.randomUUID().slice(0, 12)}`);
+  return runProcessWith(rt, { cwd: rt.opts.workspace, env, timeoutMinutes: step.timeoutMinutes }, (files) =>
+    spawnDockerAction(rt.backend, { image, env: { ...env, ...files }, workspace: rt.opts.workspace, tempDir: rt.tempDir }),
+  );
 }
 
 async function runCompositeAction(
@@ -493,14 +548,16 @@ function stepsContext(steps: Record<string, StepContext>): Json {
  */
 function standardEnv(rt: Runtime, planned: PlannedJob, eventPath: string): Record<string, string> {
   const github = (rt.opts.contexts.github ?? {}) as Record<string, Json>;
-  const runner = runnerContext(rt.tempDir) as Record<string, Json>;
+  const runner = runnerContext(rt) as Record<string, Json>;
+  const workspace = rt.backend.pathFor(rt.opts.workspace);
+  const temp = rt.backend.pathFor(rt.tempDir);
   const str = (value: Json | undefined): string => (value === undefined || value === null ? "" : String(value));
   const toolCache = str(runner.tool_cache);
   return {
     CI: "true",
     GITHUB_ACTIONS: "true",
-    GITHUB_WORKSPACE: rt.opts.workspace,
-    GITHUB_EVENT_PATH: eventPath,
+    GITHUB_WORKSPACE: workspace,
+    GITHUB_EVENT_PATH: rt.backend.pathFor(eventPath),
     GITHUB_EVENT_NAME: str(github.event_name),
     GITHUB_REPOSITORY: str(github.repository),
     GITHUB_REPOSITORY_OWNER: str(github.repository_owner),
@@ -521,9 +578,9 @@ function standardEnv(rt: Runtime, planned: PlannedJob, eventPath: string): Recor
     RUNNER_NAME: str(runner.name),
     RUNNER_OS: str(runner.os),
     RUNNER_ARCH: str(runner.arch),
-    RUNNER_TEMP: rt.tempDir,
+    RUNNER_TEMP: temp,
     RUNNER_TOOL_CACHE: toolCache,
-    RUNNER_WORKSPACE: rt.opts.workspace,
+    RUNNER_WORKSPACE: workspace,
   };
 }
 
@@ -547,10 +604,13 @@ function evaluateEnvLike(token: StepModel["env"], contexts: Contexts): Record<st
 export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<JobResult> {
   const tempDir = await mkdtemp(join(tmpdir(), "buhtig-job-"));
   await mkdir(opts.workspace, { recursive: true });
+  await mkdir(opts.cacheDir, { recursive: true });
   const masker = new Masker();
+  // Every secret is registered before the first step, so a secret echoed by a step is *** in storage.
   for (const value of Object.values((opts.contexts.secrets ?? {}) as Record<string, string>)) masker.add(String(value));
 
-  const rt: Runtime = { opts, masker, env: {}, path: [], steps: {}, tempDir, status: "success", posts: [] };
+  const backend = opts.backend ?? new HostBackend();
+  const rt: Runtime = { opts, backend, masker, env: {}, path: [], steps: {}, tempDir, status: "success", posts: [] };
   const results: StepResult[] = [];
   let failed = false;
 
@@ -559,12 +619,14 @@ export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<
     const eventPath = join(tempDir, "event.json");
     await writeFile(eventPath, JSON.stringify(((opts.contexts.github ?? {}) as Record<string, Json>).event ?? {}));
     await mkdir(join(tempDir, "tool-cache"), { recursive: true });
+    await backend.prepare({ workspace: opts.workspace, tempDir, cacheDir: opts.cacheDir });
 
     const jobEnvContexts = contextsFor(rt, planned);
     const jobEnv = evaluateEnv(planned.job.env, { contexts: jobEnvContexts });
     const defaults = jobDefaults(planned, jobEnvContexts);
 
     for (const templateStep of planned.job.steps) {
+      if (opts.signal?.aborted) break;
       rt.status = failed ? "failure" : "success";
       const contexts = contextsFor(rt, planned);
       const step = evaluateStep(templateStep, contexts, rt.status);
@@ -615,6 +677,7 @@ export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<
     if (outputToken) {
       for (const [name, value] of Object.entries(evaluateEnv(outputToken, { contexts: finalContexts, status: failed ? "failure" : "success" }))) outputs[name] = value;
     }
+    if (opts.signal?.aborted) return { conclusion: "cancelled", steps: results, outputs };
     return { conclusion: failed ? "failure" : "success", steps: results, outputs };
   } finally {
     await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
