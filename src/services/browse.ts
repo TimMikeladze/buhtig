@@ -176,6 +176,21 @@ export async function getTree(dataDir: string, repo: Repo, segments: string[]): 
   return { ...base, type: "tree", entries: (await gb.lsTree(dir, sha, path + "/")).map(entryOut) };
 }
 
+export interface PathsOut {
+  ref: string;
+  commit: string;
+  truncated: boolean;
+  paths: string[];
+}
+
+/** Every path at `<ref>`, for the file tree. */
+export async function getPaths(dataDir: string, repo: Repo, segments: string[]): Promise<PathsOut> {
+  const dir = dirOf(dataDir, repo);
+  const { ref, sha } = await splitRefPath(dir, segments);
+  const { paths, truncated } = await gb.lsPaths(dir, sha);
+  return { ref, commit: sha, truncated, paths };
+}
+
 const TYPES: Record<string, string> = {
   png: "image/png",
   jpg: "image/jpeg",

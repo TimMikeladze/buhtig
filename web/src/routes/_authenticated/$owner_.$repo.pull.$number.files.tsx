@@ -22,7 +22,7 @@ function PullFilesPage() {
   const pr = pull.data;
   return (
     <>
-      <DiffViewer files={files.data} blob={{ owner, repo, ref: pr.merged && pr.merge_commit_sha ? pr.merge_commit_sha : pr.head.sha }} />
+      <DiffViewer files={files.data} blob={{ owner, repo, ref: pr.merged && pr.merge_commit_sha ? pr.merge_commit_sha : pr.head.sha, base: pr.base.sha }} />
       {pr.state === "open" && <ReviewBox owner={owner} repo={repo} number={number} permission={r?.permission} isAuthor={pr.user.username === user.username} />}
     </>
   );

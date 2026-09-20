@@ -60,8 +60,9 @@ origin as a signed-in session.
 - **Markdown** (READMEs, issue and PR bodies, comments) through react-markdown
   + remark-gfm with raw HTML off; `javascript:`/`data:` links dropped; images
   only from the same origin.
-- Files and diffs are highlighted by a lazy-loaded highlighter (per-language
-  dynamic imports); highlighting never blocks first paint.
+- Files and diffs are rendered by `@pierre/diffs` (Shiki), inside a shadow
+  root, with language grammars loaded lazily; the file tree beside them is
+  `@pierre/trees`. See `docs/code-viewing-spec.md`.
 
 ## Routes (the UI's URL scheme)
 
@@ -79,7 +80,7 @@ origin as a signed-in session.
 | `/orgs/:org/teams/:id` | Team: members and repo grants |
 | `/orgs/:org/settings` | Org settings (owners): rename/description, members and roles, delete |
 | `/:o/:r` | Code: default branch tree, README, clone URL, branch/tag switcher |
-| `/:o/:r/tree/:ref/*path`, `/:o/:r/blob/:ref/*path` | Directory, file (highlighted, line numbers, raw link) |
+| `/:o/:r/tree/:ref/*path`, `/:o/:r/blob/:ref/*path` | Directory, file (highlighted, line numbers, selectable lines, raw link), with the repo file tree beside them |
 | `/:o/:r/commits/:ref`, `/:o/:r/commit/:sha` | History; commit with per-file diffs |
 | `/:o/:r/branches`, `/:o/:r/tags` | Lists (branch protection shown as a badge) |
 | `/:o/:r/compare/:base...:head` | Diff between refs, with "Open pull request" |

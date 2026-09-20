@@ -182,6 +182,13 @@ export type TreeResponse =
   | { ref: string; commit: string; path: string; type: "tree"; entries: TreeEntry[] }
   | { ref: string; commit: string; path: string; type: "blob" | "commit"; entry: TreeEntry };
 
+export interface PathsResponse {
+  ref: string;
+  commit: string;
+  truncated: boolean;
+  paths: string[];
+}
+
 export interface Compare {
   base: string;
   head: string;

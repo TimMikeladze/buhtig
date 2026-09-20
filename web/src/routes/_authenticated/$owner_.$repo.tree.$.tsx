@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { PathBar, useRefPath } from "@/components/repo/path-bar";
 import { RepoBody } from "@/components/repo/repo-bar";
+import { WithRepoTree } from "@/components/repo/repo-tree";
 import { TreeView } from "@/components/repo/tree-view";
 
 export const Route = createFileRoute("/_authenticated/$owner_/$repo/tree/$")({
@@ -15,7 +16,9 @@ function TreePage() {
     <>
       <PathBar owner={owner} repo={repo} gitRef={at.ref} path={at.path} kind="tree" />
       <RepoBody>
-        <TreeView owner={owner} repo={repo} gitRef={at.ref} path={at.path} readme />
+        <WithRepoTree owner={owner} repo={repo} gitRef={at.ref} path={at.path}>
+          <TreeView owner={owner} repo={repo} gitRef={at.ref} path={at.path} readme />
+        </WithRepoTree>
       </RepoBody>
     </>
   );

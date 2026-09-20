@@ -69,7 +69,7 @@ Screens:
 | --- | --- |
 | Account | `/login`, `/` (your repos, orgs, open PRs and issues), `/new`, `/orgs/new`, `/settings/account` (password, sessions), `/settings/tokens`, `/invitations`, `/admin/users` |
 | Users and orgs | `/:owner`, `/orgs/:org/people` (owners invite from here), `/orgs/:org/teams`, `/orgs/:org/teams/:id`, `/orgs/:org/settings` |
-| Code | `/:o/:r`, `/:o/:r/tree/:ref/*`, `/:o/:r/blob/:ref/*` (highlighted, line numbers, raw link), `/:o/:r/commits/:ref`, `/:o/:r/commit/:sha`, `/:o/:r/branches`, `/:o/:r/tags` |
+| Code | `/:o/:r`, `/:o/:r/tree/:ref/*`, `/:o/:r/blob/:ref/*` (highlighted, line numbers, selectable lines, file tree, raw link), `/:o/:r/commits/:ref`, `/:o/:r/commit/:sha`, `/:o/:r/branches`, `/:o/:r/tags` |
 | Issues | `/:o/:r/issues`, `/issues/new`, `/issues/:n`, `/:o/:r/labels` |
 | Pull requests | `/:o/:r/compare/:base...:head`, `/pulls`, `/pull/:n`, `/pull/:n/commits`, `/pull/:n/files` (reviews, mergeability, merge or squash) |
 | Repo settings | `/:o/:r/settings`, `/settings/access`, `/settings/branches`, `/settings/hooks`, `/settings/hooks/:id` (deliveries, redeliver) |
@@ -128,7 +128,7 @@ Link and unlink GitHub on **Settings → Account**. Linking matches on email, an
 
 ### Untrusted content
 
-Repo files, READMEs, issues and PR text render on the session's origin. The raw endpoint (`/api/v1/repos/:o/:r/raw/...`) never serves HTML or SVG: text is `text/plain`, png/jpeg/gif/webp are themselves, everything else is `application/octet-stream`, always with `nosniff` and `Content-Security-Policy: sandbox`. Markdown has raw HTML off and drops unsafe URLs. UI responses carry a CSP (`default-src 'self'`, `frame-ancestors 'none'`), `nosniff` and `Referrer-Policy: same-origin`. Syntax highlighting loads lazily per language.
+Repo files, READMEs, issues and PR text render on the session's origin. The raw endpoint (`/api/v1/repos/:o/:r/raw/...`) never serves HTML or SVG: text is `text/plain`, png/jpeg/gif/webp are themselves, everything else is `application/octet-stream`, always with `nosniff` and `Content-Security-Policy: sandbox`. Markdown has raw HTML off and drops unsafe URLs. UI responses carry a CSP (`default-src 'self'`, `frame-ancestors 'none'`), `nosniff` and `Referrer-Policy: same-origin`. Files and diffs render through `@pierre/diffs` (Shiki) in a shadow root, with grammars loaded lazily; the file tree is `@pierre/trees`.
 
 ### Not in v0.3
 

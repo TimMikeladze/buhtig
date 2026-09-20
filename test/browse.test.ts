@@ -178,6 +178,18 @@ describe("commits", () => {
   });
 });
 
+describe("paths", () => {
+  test("lists every path at a ref, for the file tree", async () => {
+    const p = await json("olivia", "/paths/main");
+    expect(p).toMatchObject({ ref: "main", commit: sha.c3, truncated: false });
+    expect(p.paths).toContain("src/a.txt");
+    expect(p.paths).toContain("nested dir/with space.txt");
+    expect(p.paths).not.toContain("src");
+    expect((await json("olivia", "/paths/feature/x")).ref).toBe("feature/x");
+    expect((await get("olivia", "/paths/nope")).status).toBe(404);
+  });
+});
+
 describe("tree", () => {
   test("lists the root at a branch", async () => {
     const t = await json("olivia", "/tree/main");

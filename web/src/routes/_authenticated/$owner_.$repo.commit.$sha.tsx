@@ -55,7 +55,7 @@ function CommitPage() {
           </div>
         </BoxHeader>
       </Box>
-      <DiffViewer files={data.files} blob={{ owner, repo, ref: data.sha }} />
+      <DiffViewer files={data.files} blob={{ owner, repo, ref: data.sha, base: data.parents[0] }} />
     </RepoBody>
   );
 }

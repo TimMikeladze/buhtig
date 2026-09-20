@@ -44,7 +44,7 @@ describe("XChaCha20-Poly1305", () => {
     expect(new TextDecoder().decode(open(KEY, nonce, box, aad)!)).toBe("hunter2");
 
     const tampered = new Uint8Array(box);
-    tampered[0] ^= 1;
+    tampered[0] = (tampered[0] ?? 0) ^ 1;
     expect(open(KEY, nonce, tampered, aad)).toBeNull();
     expect(open(KEY, new Uint8Array(24), box, aad)).toBeNull();
     expect(open(deriveKey("another key"), nonce, box, aad)).toBeNull();

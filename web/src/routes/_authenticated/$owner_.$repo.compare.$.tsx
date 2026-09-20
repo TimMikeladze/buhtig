@@ -110,7 +110,7 @@ function CompareBody({ owner, name, base, head }: { owner: string; name: string;
                 ))}
               </Box>
             )}
-            <DiffViewer files={data.files} blob={{ owner, repo: name, ref: data.head_commit }} />
+            <DiffViewer files={data.files} blob={{ owner, repo: name, ref: data.head_commit, base: data.base_commit }} />
           </>
         )}
       </RepoBody>

@@ -198,6 +198,15 @@ export async function lsTree(dir: string, commit: string, path = ""): Promise<Tr
   return entries;
 }
 
+export const MAX_TREE_PATHS = 50_000;
+
+/** Every file path in `commit`, in git's own order. Truncated at `MAX_TREE_PATHS`. */
+export async function lsPaths(dir: string, commit: string): Promise<{ paths: string[]; truncated: boolean }> {
+  const out = await run(dir, ["--literal-pathspecs", "ls-tree", "-r", "-z", "--name-only", "--full-tree", commit]);
+  const all = out.split("\0").filter((p) => p !== "");
+  return { paths: all.slice(0, MAX_TREE_PATHS), truncated: all.length > MAX_TREE_PATHS };
+}
+
 /** Starts `git cat-file blob`; the caller reads `stdout` and kills it if it stops early. */
 export function catBlob(dir: string, sha: string) {
   return Bun.spawn(["git", "--git-dir", dir, "cat-file", "blob", sha], { env: gitEnv(), stdin: "ignore", stdout: "pipe", stderr: "ignore" });

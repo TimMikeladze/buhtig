@@ -58,6 +58,11 @@ browseRouter.get("/repos/:owner/:repo/tree/*", async (c) => {
   return c.json(await browse.getTree(dataDir, repo, restOf(c)));
 });
 
+browseRouter.get("/repos/:owner/:repo/paths/*", async (c) => {
+  const { repo, dataDir } = load(c);
+  return c.json(await browse.getPaths(dataDir, repo, restOf(c)));
+});
+
 browseRouter.get("/repos/:owner/:repo/raw/*", async (c) => {
   const { repo, dataDir } = load(c);
   const file = await browse.getRaw(dataDir, repo, restOf(c));

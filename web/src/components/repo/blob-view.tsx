@@ -7,11 +7,11 @@ import { Markdown } from "@/components/markdown";
 import { NotFound } from "@/components/not-found";
 import { RelativeTime } from "@/components/relative-time";
 import { api, ApiError } from "@/lib/api";
-import { languageFor, languageLabel } from "@/lib/highlight";
+import { languageFor, languageLabel } from "@/lib/language";
 import { blobHref, commitsHref, formatBytes, isImage, isMarkdown, looksBinary, MAX_VIEW_BYTES, rawPath, rawUrl, splitMessage, treeHref } from "@/lib/repo-paths";
 import { cn } from "@/lib/utils";
 import { Author, Box, BoxHeader, Sha, headerLink } from "./bits";
-import { CodeViewer, splitLines } from "./code-viewer";
+import { CodePanel, splitLines } from "./code-panel";
 import { copyText } from "./clone-box";
 import { repoKey, useLastCommit } from "./use-repo";
 import { useTree } from "./tree-view";
@@ -84,7 +84,7 @@ export function BlobView({ owner, repo, gitRef, path }: { owner: string; repo: s
       md && mode === "preview" ? (
         <Markdown content={content.data.text} className="prose-md px-3 py-2.5 md:px-5 md:pb-4 md:pt-3.5" />
       ) : (
-        <CodeViewer code={content.data.text} filename={name} />
+        <CodePanel code={content.data.text} filename={name} cacheKey={`${tree.data.commit}:${path}`} />
       );
   }
 
