@@ -41,6 +41,8 @@ export interface ActionDefinition {
     "post-if"?: string;
     steps?: CompositeStep[];
     image?: string;
+    args?: string[];
+    entrypoint?: string;
   };
 }
 
@@ -120,8 +122,9 @@ async function resolveRemoteRef(url: string, ref: string, label: string): Promis
 
 /** Resolves a `uses:` value to an action on disk, fetching it if needed. */
 export async function resolveAction(uses: string, opts: ResolveOptions): Promise<ActionDefinition> {
+  // `uses: docker://image` has no action.yml: the image is the action, and `with:` carries its args.
   if (uses.startsWith("docker://")) {
-    throw new ActionError(`docker actions are not supported yet: ${uses}`);
+    return { dir: opts.workspace, inputs: {}, outputs: {}, runs: { using: "docker", image: uses } };
   }
   if (uses.startsWith("./") || uses.startsWith("../") || isAbsolute(uses)) {
     const dir = resolve(opts.workspace, uses);

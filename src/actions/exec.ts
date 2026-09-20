@@ -427,7 +427,8 @@ async function* readLines(stream: ReadableStream<Uint8Array>): AsyncGenerator<st
 }
 
 async function runShellStep(rt: Runtime, step: NormalStep, env: Record<string, string>): Promise<{ code: number; outputs: Record<string, string> }> {
-  const shell = step.shell ?? rt.opts.defaultShell ?? (Bun.which("bash") ? "bash" : "sh");
+  // What shell exists is a property of where the step runs, not of the machine dispatching it.
+  const shell = step.shell ?? rt.opts.defaultShell ?? (rt.backend.kind === "docker" || Bun.which("bash") ? "bash" : "sh");
   const spec = shellSpec(shell);
   const script = join(rt.tempDir, `${crypto.randomUUID()}.${spec.extension}`);
   await writeFile(script, step.run ?? "");
@@ -488,9 +489,17 @@ async function runDockerAction(
   const image = declared.startsWith("docker://")
     ? declared.slice("docker://".length)
     : await buildActionImage(action.dir, declared || "Dockerfile", `buhtig-action-${crypto.randomUUID().slice(0, 12)}`);
+  // GitHub takes `args:` and `entrypoint:` from the action, and lets the step's `with:` override them.
+  const args = step.with.args !== undefined ? splitArgs(step.with.args) : (action.runs.args ?? []).map((arg) => interpolateString(String(arg), {}, "success"));
+  const entrypoint = step.with.entrypoint ?? action.runs.entrypoint;
   return runProcessWith(rt, { cwd: rt.opts.workspace, env, timeoutMinutes: step.timeoutMinutes }, (files) =>
-    spawnDockerAction(rt.backend, { image, env: { ...env, ...files }, workspace: rt.opts.workspace, tempDir: rt.tempDir }),
+    spawnDockerAction(rt.backend, { image, args, entrypoint, env: { ...env, ...files }, workspace: rt.opts.workspace, tempDir: rt.tempDir }),
   );
+}
+
+/** `args:` as a step writes it: one string is a command line, and quoting follows the shell's rules. */
+function splitArgs(value: string): string[] {
+  return value.match(/"[^"]*"|'[^']*'|\S+/g)?.map((part) => part.replace(/^["'](.*)["']$/, "$1")) ?? [];
 }
 
 async function runCompositeAction(
