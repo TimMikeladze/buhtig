@@ -71,7 +71,7 @@ describe("demo seed", () => {
     const refs = (await git(["for-each-ref", "--format=%(refname:short) %(objecttype)"], { cwd: dir })).stdout.trim().split("\n");
     expect(refs).toEqual(["feature/greeting commit", "fix/typo commit", "main commit", "v0.1.0 tag"]);
     const files = (await git(["ls-tree", "-r", "--name-only", "main"], { cwd: dir })).stdout.trim().split("\n");
-    expect(files).toEqual(["README.md", "package.json", "src/lib/version.ts", "src/main.ts", "src/utils.ts"]);
+    expect(files).toEqual([".github/workflows/ci.yml", "README.md", "package.json", "src/lib/version.ts", "src/main.ts", "src/utils.ts"]);
     expect((await git(["fsck", "--strict"], { cwd: dir })).code).toBe(0);
   });
 
@@ -104,6 +104,31 @@ describe("demo seed", () => {
     const deliveries = (await (await api(`/repos/acme/hello/hooks/${hooks[0]!.id}/deliveries`)).json()) as { status: string }[];
     expect(deliveries.length).toBeGreaterThanOrEqual(1);
     expect(deliveries[0]!.status).toBe("success");
+  });
+
+  test("the Actions tab has something to show: a finished run with logs", async () => {
+    const runs = (await (await api("/repos/acme/hello/actions/runs")).json()) as {
+      workflow_runs: { id: number; name: string; event: string; status: string; conclusion: string }[];
+    };
+    // The push run, plus one per pull request the seed opened. None is left hanging in `queued`.
+    expect(runs.workflow_runs.length).toBeGreaterThanOrEqual(1);
+    expect(runs.workflow_runs.every((r) => r.status === "completed")).toBe(true);
+    const run = runs.workflow_runs[0]!;
+    expect(run).toMatchObject({ name: "CI", event: "push", status: "completed", conclusion: "failure" });
+
+    const jobs = (await (await api(`/repos/acme/hello/actions/runs/${run.id}/jobs`)).json()) as { jobs: { name: string; conclusion: string; id: number }[] };
+    expect(jobs.jobs.map((job) => job.name)).toEqual(["test (1.1)", "test (1.2)", "publish"]);
+    const failed = jobs.jobs.at(-1)!;
+    expect(failed.conclusion).toBe("failure");
+
+    const log = await (await api(`/repos/acme/hello/actions/jobs/${failed.id}/logs`)).text();
+    expect(log).toContain("Process completed with exit code 1");
+    // The seeded secret is masked in the log the way a real one would be.
+    expect(log).not.toContain("npm_demo_not_a_real_token");
+
+    const secrets = (await (await api("/repos/acme/hello/actions/secrets")).json()) as { secrets: { name: string }[] };
+    expect(secrets.secrets.map((s) => s.name)).toEqual(["NPM_TOKEN"]);
+    expect(JSON.stringify(secrets)).not.toContain("npm_demo_not_a_real_token");
   });
 
   test("the approved PR really merges under the protection rule", async () => {

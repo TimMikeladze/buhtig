@@ -5,13 +5,14 @@ import { cn } from "@/lib/utils";
 import { Pill } from "./bits";
 import { useBranches, useOpenCounts, useTags } from "./use-repo";
 
-type TabId = "code" | "issues" | "pulls" | "commits" | "branches" | "settings";
+type TabId = "code" | "issues" | "pulls" | "actions" | "commits" | "branches" | "settings";
 
 /** Which tab a `/:owner/:repo/...` path belongs to. */
 export function tabOf(pathname: string): TabId {
   const first = pathname.split("/")[3] ?? "";
   if (first === "issues" || first === "labels") return "issues";
   if (first === "pulls" || first === "pull" || first === "compare") return "pulls";
+  if (first === "actions") return "actions";
   if (first === "commits" || first === "commit") return "commits";
   if (first === "branches" || first === "tags") return "branches";
   if (first === "settings") return "settings";
@@ -36,6 +37,7 @@ export function RepoHeader({ repo }: { repo: Repo }) {
     { id: "code", label: "Code", href: base },
     { id: "issues", label: "Issues", href: `${base}/issues`, count: counts.issues },
     { id: "pulls", label: "Pull requests", short: "PRs", href: `${base}/pulls`, count: counts.pulls },
+    { id: "actions", label: "Actions", href: `${base}/actions` },
     { id: "commits", label: "Commits", href: `${base}/commits/${encodeURIComponent(repo.default_branch)}` },
     { id: "branches", label: "Branches", href: `${base}/branches` },
   ];

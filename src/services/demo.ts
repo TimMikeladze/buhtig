@@ -7,6 +7,9 @@ import { closePull, createPull, createReview } from "./pulls.ts";
 import { createComment, createIssue, createLabel, type Actor } from "./issues.ts";
 import { createProtection } from "./protections.ts";
 import { createWebhook, buildPayload } from "./webhooks.ts";
+import { appendLogs, listJobs, listRuns, recordRun, type JobRow } from "./runs.ts";
+import { finishJob } from "./runners.ts";
+import { repoScope, setSecret, setVariable } from "./secrets.ts";
 import type { AppContext } from "../server.ts";
 
 export interface DemoData {
@@ -67,6 +70,28 @@ console.log(greet("buhtig"));
 | \`bun run src/main.ts\` | Prints a greeting |
 `;
 
+const CI_WORKFLOW = `name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        bun: ["1.1", "1.2"]
+    steps:
+      - run: bun install
+      - run: bun test
+  publish:
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - run: bun run build
+      - run: echo "published \${{ vars.PACKAGE_NAME }}"
+`;
+
 const MAIN_V1 = `console.log("Hello, buhtig!");\n`;
 const MAIN_V2 = `import { greet } from "./utils";\n\nconsole.log(greet("buhtig"));\n`;
 const UTILS = `export function greet(name: string): string {\n  return \`Hello, \${name}!\`;\n}\n`;
@@ -81,7 +106,12 @@ async function seedHistory(dir: string): Promise<void> {
   const c1 = await commit(dir, c1Tree, "Initial commit", "2025-01-06T10:00:00Z");
   const c2Tree: Tree = { "README.md": README(""), src: { "main.ts": MAIN_V2, "utils.ts": UTILS } };
   const c2 = await commit(dir, c2Tree, "Add a greet helper", "2025-01-08T14:20:00Z", c1);
-  const c3Tree: Tree = { "README.md": README(""), "package.json": PKG, src: { "main.ts": MAIN_V2, "utils.ts": UTILS, lib: { "version.ts": VERSION } } };
+  const c3Tree: Tree = {
+    "README.md": README(""),
+    "package.json": PKG,
+    ".github": { workflows: { "ci.yml": CI_WORKFLOW } },
+    src: { "main.ts": MAIN_V2, "utils.ts": UTILS, lib: { "version.ts": VERSION } },
+  };
   const c3 = await commit(dir, c3Tree, "Add package.json and a version constant", "2025-01-10T09:05:00Z", c2);
   const c4Tree: Tree = { ...c3Tree, "README.md": README(USAGE) };
   const c4 = await commit(dir, c4Tree, "Document usage in the README", "2025-01-13T16:45:00Z", c3);
@@ -171,5 +201,84 @@ export async function seedDemo(ctx: AppContext): Promise<DemoData> {
     JSON.stringify({ "content-type": "application/json", "user-agent": "buhtig-webhook", "x-buhtig-event": "pull_request" }),
   );
 
+  await seedActions(ctx, hello, demo);
   return { demo, acme, hello };
+}
+
+const TEST_LOG = [
+  "##[group]buhtig runner: acme/hello CI / test",
+  "commit on refs/heads/main, attempt 1",
+  "##[endgroup]",
+  "bun install v1.2.0",
+  "+ typescript@5.9.2",
+  "3 packages installed [412.00ms]",
+  "bun test v1.2.0",
+  "src/utils.test.ts:",
+  "(pass) greet > says hello to a name [1.20ms]",
+  "(pass) greet > handles an empty name [0.40ms]",
+  " 2 pass",
+  " 0 fail",
+];
+
+/**
+ * A run the demo can show without a runner: recorded through the same path a push takes, then
+ * resolved as if a runner had taken it. The last job fails, because a CI page where everything is
+ * green shows you nothing about how failure reads.
+ */
+async function seedActions(ctx: AppContext, hello: Repo, demo: User): Promise<void> {
+  setVariable(ctx.db, repoScope(hello), "PACKAGE_NAME", "hello");
+  setSecret(ctx.db, repoScope(hello), "NPM_TOKEN", "npm_demo_not_a_real_token");
+
+  const head = await must(repoPath(ctx.dataDir, hello.owner, hello.name), ["rev-parse", "refs/heads/main"]);
+  await recordRun(ctx, {
+    repo: hello,
+    event: "push",
+    ref: "refs/heads/main",
+    sha: head,
+    actorId: demo.id,
+    payload: { ref: "refs/heads/main", after: head },
+  });
+
+  // The pull requests opened above queued runs of their own; the demo has no runner, so every run
+  // here is resolved by hand. The newest one fails, because a CI page where everything is green
+  // shows you nothing about how failure reads.
+  const runs = listRuns(ctx.db, hello.id, {}, 20);
+  for (const [index, run] of runs.entries()) {
+    for (const job of listJobs(ctx.db, run.id)) resolveJob(ctx, job, index === 0 && job.job_key === "publish");
+  }
+}
+
+function resolveJob(ctx: AppContext, job: JobRow, failing: boolean): void {
+  {
+    ctx.db.query("UPDATE workflow_jobs SET runner_name = 'demo-runner', started_at = created_at WHERE id = ?").run(job.id);
+    appendLogs(
+      ctx.db,
+      job.id,
+      failing
+        ? [
+            { line: "##[group]buhtig runner: acme/hello CI / publish" },
+            { line: "##[endgroup]" },
+            { line: "$ bun run build" },
+            { line: "build complete in 1.2s" },
+            { line: "$ echo published hello" },
+            { line: "published hello" },
+            { line: "error: NPM_TOKEN is ***, but the registry refused it", stream: "stderr" },
+            { line: "##[error]Process completed with exit code 1", stream: "stderr" },
+          ]
+        : TEST_LOG.map((line) => ({ line })),
+    );
+    finishJob(ctx.db, job.id, {
+      conclusion: failing ? "failure" : "success",
+      steps: failing
+        ? [
+            { id: "0", name: "Run bun run build", outcome: "success", conclusion: "success" },
+            { id: "1", name: "Run echo published", outcome: "failure", conclusion: "failure" },
+          ]
+        : [
+            { id: "0", name: "Run bun install", outcome: "success", conclusion: "success" },
+            { id: "1", name: "Run bun test", outcome: "success", conclusion: "success" },
+          ],
+      error: failing ? "the publish step exited 1" : undefined,
+    });
+  }
 }

@@ -8,7 +8,7 @@
  */
 import { NoOperationTraceWriter, convertWorkflowTemplate, parseWorkflow } from "@actions/workflow-parser";
 import type { WorkflowTemplate } from "@actions/workflow-parser/model/workflow-template";
-import { git, gitOk } from "../git/exec.ts";
+import { git } from "../git/exec.ts";
 import { buildModel, type WorkflowModel } from "./model.ts";
 
 export const WORKFLOW_DIR = ".github/workflows";
@@ -93,7 +93,8 @@ export async function loadWorkflowsFromDir(root: string): Promise<LoadedWorkflow
  * database — a run never needs a checkout to know what it should do.
  */
 export async function loadWorkflowsFromCommit(gitDir: string, commit: string): Promise<LoadedWorkflow[]> {
-  const listed = await git(["ls-tree", "-z", "--full-name", commit, `${WORKFLOW_DIR}/`], { cwd: gitDir });
+  // A repo that has been deleted, or a commit that is not there, simply has no workflows.
+  const listed = await git(["ls-tree", "-z", "--full-name", commit, `${WORKFLOW_DIR}/`], { cwd: gitDir }).catch(() => ({ code: 1, stdout: "", stderr: "" }));
   if (listed.code !== 0) return [];
   const out: LoadedWorkflow[] = [];
   for (const entry of listed.stdout.split("\0")) {
@@ -102,8 +103,9 @@ export async function loadWorkflowsFromCommit(gitDir: string, commit: string): P
     const [meta, path] = entry.split("\t");
     const parts = meta?.split(" ") ?? [];
     if (parts[1] !== "blob" || !path || !isWorkflowFile(path)) continue;
-    const content = await gitOk(["cat-file", "blob", parts[2] ?? ""], { cwd: gitDir });
-    out.push(await parseWorkflowFile(path, content));
+    const blob = await git(["cat-file", "blob", parts[2] ?? ""], { cwd: gitDir }).catch(() => ({ code: 1, stdout: "", stderr: "" }));
+    if (blob.code !== 0) continue;
+    out.push(await parseWorkflowFile(path, blob.stdout));
   }
   return out.sort((a, b) => a.path.localeCompare(b.path));
 }

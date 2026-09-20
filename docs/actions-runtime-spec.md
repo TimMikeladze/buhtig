@@ -5,7 +5,9 @@ other half — the queue, the runners, the secrets, the boundary, the storage an
 the API. `docs/actions-spec.md` holds the design rationale and the threat model;
 this file is the build plan and the decisions taken while building it.
 
-Six steps, dependency-ordered, each shippable alone.
+Six steps, dependency-ordered, each shippable alone. **All six are built**; what
+follows is what was built and why, including the decisions that only came up
+once the code existed.
 
 ## 1. Tables and the run record
 
@@ -165,3 +167,27 @@ log. Re-run and cancel are buttons on those pages.
 `docs/actions-spec.md`), and `concurrency:` groups — the last because a correct
 implementation needs cancel-in-progress semantics across runs, and a wrong one
 silently drops work.
+
+## What changed while building it
+
+- **A runner re-plans rather than replaying a plan.** The acquire payload carries
+  the workflow source and the leg's `job_key` and matrix; the runner parses and
+  plans it again and picks its leg. Serializing the parser's token tree through
+  JSON does not round-trip, and re-parsing is deterministic.
+- **The runner clones the workspace itself** before the first step, with the job
+  token as the git credential. GitHub leaves the workspace empty and makes you
+  use `actions/checkout`; here both work, because that token is also a read-only
+  git credential for that one repo, which is what makes `actions/checkout`
+  against this server work at all.
+- **A workflow that does not parse is recorded as a failed run.** It cannot say
+  what triggers it, so it is recorded against whatever event arrived — which is
+  how GitHub surfaces an invalid workflow file, and better than a silent skip.
+- **The default shell is a property of the backend, not the machine.** Looking
+  for `bash` on the dispatching host is wrong the moment the step runs in a
+  container.
+- **`--read-only` needs an escape hatch.** Actions that install into `/usr/local`
+  (`setup-node` does) cannot run on a read-only root, so `--writable-root` opts
+  out of that one control while keeping the rest.
+- **Blob URLs are signed, not stored.** The HMAC covers direction, kind and id,
+  so a leaked URL cannot be edited into one for another blob and nothing extra
+  has to be persisted to check it.

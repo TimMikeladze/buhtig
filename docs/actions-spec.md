@@ -168,7 +168,7 @@ a branch*.
 | Runner token theft | Runner registration tokens are one-shot and exchange for a per-runner token; job tokens are scoped to the one repo and expire with the job. |
 | Resource exhaustion | `timeout-minutes` (default 360) enforced by the executor, job log capped, concurrency groups honoured, per-runner job limit. |
 
-## Distributed layer (v0.7 — designed, not yet built)
+## Distributed layer (built in v0.7)
 
 ### Tables
 
@@ -211,6 +211,13 @@ artifacts,secrets,variables,runners}` mirroring GitHub's shapes, so `gh run
 list`-style tooling and dashboards port over.
 
 ## Status
+
+**v0.7 built everything in the plan below.** The queue and its tables, the runner
+protocol and `buhtig runner`, secrets and variables, the container backend with
+`services:` and docker actions, artifacts and caches, and the GitHub-shaped API
+with the Actions UI on top. `docs/actions-runtime-spec.md` records the decisions
+taken while building it; what follows is the v0.6 engine and the plan that led
+here, kept because the reasoning still explains the shape.
 
 Built and tested in v0.6: `workflows.ts`, `model.ts`, `events.ts`, `expr.ts`,
 `plan.ts`, `exec.ts`, `actions.ts`, and `buhtig actions {list,validate,run}` — a

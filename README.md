@@ -72,6 +72,7 @@ Screens:
 | Code | `/:o/:r`, `/:o/:r/tree/:ref/*`, `/:o/:r/blob/:ref/*` (highlighted, line numbers, selectable lines, file tree, raw link), `/:o/:r/commits/:ref`, `/:o/:r/commit/:sha`, `/:o/:r/branches`, `/:o/:r/tags` |
 | Issues | `/:o/:r/issues`, `/issues/new`, `/issues/:n`, `/:o/:r/labels` |
 | Pull requests | `/:o/:r/compare/:base...:head`, `/pulls`, `/pull/:n`, `/pull/:n/commits`, `/pull/:n/files` (reviews, mergeability, merge or squash) |
+| Actions | `/:o/:r/actions` (runs, filtered by workflow), `/:o/:r/actions/:runId` (jobs, steps and a log that follows a running job; re-run and cancel) |
 | Repo settings | `/:o/:r/settings`, `/settings/access`, `/settings/branches`, `/settings/hooks`, `/settings/hooks/:id` (deliveries, redeliver) |
 
 Controls follow permission: write and admin actions are hidden from readers, and the server still decides. A repo you cannot read is a 404 page.
@@ -154,6 +155,9 @@ buhtig actions list [--dir .]                         (workflows, their events a
 buhtig actions validate [--dir .]                     (parse and validate; exits 1 on any error)
 buhtig actions run [--dir .] [--workflow ci.yml] [--job build] [--event push]
                    [--ref refs/heads/main] [--secret K=V] [--var K=V] [--env K=V]
+buhtig runner --url <u> --registration-token <t> [--name ci-1] [--labels linux,ubuntu-latest]
+buhtig runner --url <u> --token <t> [--backend docker|host] [--image label=image]
+              [--writable-root] [--unsafe-host] [--jobs 1] [--once] [--data ./buhtig-runner]
 buhtig demo [--port 7070]      (seeded sample data on 127.0.0.1, signed in as "demo")
 buhtig hook pre-receive        (internal: run by git)
 buhtig --version
@@ -166,6 +170,7 @@ buhtig --version
 - `--expires` takes durations like `30d`. Without it the token never expires. Tokens can be revoked with `DELETE /api/v1/user/tokens/:id`.
 - Every `mirror` subcommand also works directly on the data dir. `mirror add` creates the repo if it is missing and does the first sync in the foreground, so the command finishing means the replica is there (see Mirrors and federation).
 - Every `actions` subcommand reads `.github/workflows` from a working tree and needs no server and no data dir (see Actions).
+- `runner` drains the queue of a running server. With `--registration-token` it registers and prints the runner token; with `--token` it runs. It holds no state: killing it costs the one job it held, which is queued again when its lease expires (see Actions).
 - `demo` seeds a temp data dir and serves it on `127.0.0.1` (see Web UI).
 - `hook pre-receive` is run by git inside each repo on push. It calls back into the running server to enforce branch protection. It works from source (`bun src/cli.ts hook pre-receive`) and from the compiled binary.
 
@@ -179,6 +184,8 @@ buhtig --version
 | Auth secret | `$BUHTIG_AUTH_SECRET` | generated once, kept in the database |
 | Behind a proxy | `$BUHTIG_TRUST_PROXY=1` | off; on, `X-Forwarded-For` keys rate limits and `X-Forwarded-Proto`/`-Host` give the origin the browser used |
 | Mirroring | `$BUHTIG_MIRRORS=off` | on |
+| Actions | `$BUHTIG_ACTIONS=off` | on |
+| Actions secret key | `$BUHTIG_SECRET_KEY` | generated once, kept in the database (with a warning) |
 | Federation | `$BUHTIG_FEDERATION=off` | on |
 | GitHub sign-in | `$BUHTIG_GITHUB_CLIENT_ID` + `$BUHTIG_GITHUB_CLIENT_SECRET` | off; both or neither |
 | GitHub first-login policy | `$BUHTIG_GITHUB_SIGNUP` = `off`, `invite` or `open` | `off` |
@@ -197,6 +204,7 @@ Data dir layout:
 buhtig-data/
   buhtig.db                       SQLite (WAL)
   repos/<owner>/<name>.git        bare repos
+  actions-blobs/<repo id>/        Actions artifacts and caches
 ```
 
 Migrations are embedded in the binary and run at startup. The binary reads nothing from the source tree, so it runs from any directory.
@@ -322,6 +330,27 @@ Admin on the repo. Events: `push`, `issues`, `issue_comment`, `pull_request`, `p
 | GET | `/repos/:owner/:repo/hooks/:id/deliveries/:delivery` |
 | POST | `/repos/:owner/:repo/hooks/:id/deliveries/:delivery/redeliver` |
 
+### Actions
+
+Reading a run needs read on the repo, re-running or cancelling needs write, and secrets, variables and runners need admin. A job's log is `text/plain`; `?format=json&after=<seq>` returns only the lines after that sequence number, which is how the UI follows a running job. Secrets are write-only: the API returns names and timestamps, never values.
+
+| Method | Path |
+| --- | --- |
+| GET | `/repos/:owner/:repo/actions/workflows` |
+| GET | `/repos/:owner/:repo/actions/runs` (`?workflow=`, `?branch=`, `?event=`, `?status=`) |
+| GET, DELETE | `/repos/:owner/:repo/actions/runs/:id` |
+| GET | `/repos/:owner/:repo/actions/runs/:id/jobs` |
+| POST | `/repos/:owner/:repo/actions/runs/:id/rerun`, `/cancel` |
+| GET | `/repos/:owner/:repo/actions/jobs/:id`, `/logs` |
+| GET, DELETE | `/repos/:owner/:repo/actions/artifacts/:id` (`/zip` downloads it) |
+| GET, DELETE | `/repos/:owner/:repo/actions/caches`, `/caches/:id` |
+| GET, PUT, DELETE | `/repos/:owner/:repo/actions/secrets[/:name]`, `/actions/variables[/:name]` |
+| GET, PUT, DELETE | `/orgs/:org/actions/secrets[/:name]`, `/orgs/:org/actions/variables[/:name]` |
+| GET, DELETE | `/repos/:owner/:repo/actions/runners[/:id]` |
+| POST | `/repos/:owner/:repo/actions/runners/registration-token` |
+
+Runners speak their own routes, authenticated by a runner or job token rather than a user credential: `POST /api/v1/runners/register`, `/runners/jobs/acquire` (a 25 s long poll), `/runners/jobs/:id/{lease,logs,steps,complete}`, plus the artifact and cache protocols under `/api/v1/actions-results` and `/api/v1/actions-cache`.
+
 ### Git smart HTTP
 
 Not under `/api/v1`. HTTP basic auth (username + token). Protocol v2 is passed through via `Git-Protocol`. The dumb protocol is not supported.
@@ -391,9 +420,13 @@ parsing, validation and `${{ }}` are GitHub's own `@actions/workflow-parser` and
 `@actions/expressions`, so a workflow that runs on GitHub runs here, and one
 that does not gets the error GitHub would give, at the same line and column.
 
-Today this is the engine plus a local runner — the server-side queue, the
-`buhtig runner` daemon and the Actions UI are the next slice. `docs/actions-spec.md`
-has the design and the security model.
+A push or a pull request is matched against every workflow **at that commit**,
+planned (matrix × `needs`) and written to the queue. Runners drain it: the
+server holds all the state, a runner holds none, and adding capacity is running
+`buhtig runner` again somewhere else. `docs/actions-spec.md` has the design and
+the threat model; `docs/actions-runtime-spec.md` has the runtime.
+
+### Locally, with no server
 
 ```sh
 $ buhtig actions list
@@ -404,34 +437,89 @@ $ buhtig actions list
 $ buhtig actions validate
 1 workflow(s), 0 with errors
 
-$ buhtig actions run --event push --ref refs/heads/main --secret NPM_TOKEN=... 
+$ buhtig actions run --event push --ref refs/heads/main --secret NPM_TOKEN=...
 === CI / build (20)
 hello from node 20
   success  Run echo "artifact=app.tar" >> "$GITHUB_OUTPUT"
 === build (20): success
 ```
 
-What works: `push`/`pull_request`/`schedule`/`workflow_dispatch` filters
-(branches, tags, paths, types, with GitHub's `*`/`**`/`!` dialect), `strategy.matrix`
-with `include` and `exclude`, `needs` with job `outputs`, `if:` with the status
+### With the server: a queue and runners
+
+```sh
+# on the server: a one-shot registration token (repo admin)
+$ curl -X POST -H "authorization: Bearer $TOKEN" \
+    https://buhtig.example/api/v1/repos/acme/widgets/actions/runners/registration-token
+{"token":"bhrt_…","expires_at":"…"}
+
+# on the runner box: exchange it for this runner's own token
+$ buhtig runner --url https://buhtig.example --registration-token bhrt_… \
+    --name ci-1 --labels linux,ubuntu-latest
+registered runner #1 "ci-1" with labels self-hosted, linux, ubuntu-latest
+
+# then run it
+$ buhtig runner --url https://buhtig.example --token bhr_… \
+    --image ubuntu-latest=catthehacker/ubuntu:act-22.04
+buhtig runner "ci-1" on https://buhtig.example (backend: docker, 1 job(s) at a time)
+→ acme/widgets #7 build (20)
+```
+
+Runs, jobs and streaming logs are on the repo's **Actions** tab, and under
+`/api/v1/repos/:owner/:repo/actions/…` in GitHub's shapes.
+
+A job carries a token scoped to its own run. It is the `GITHUB_TOKEN` the steps
+see, a read-only git credential for that one repo (so `actions/checkout` works),
+and the credential for the artifact and cache services.
+
+### The boundary
+
+**The host backend has no boundary.** Steps run as processes on the runner's
+machine, which is correct for a single-tenant box and wrong for anything where
+someone who can push a branch is not someone you would give a shell to. The
+default backend is `docker` — one container per job, no docker socket mounted,
+`--cap-drop ALL`, `--security-opt no-new-privileges`, a read-only root with
+tmpfs for `/tmp` and `/home`, and bind mounts for the workspace, the job temp
+directory and the actions cache. `--backend host` refuses to start without
+`--unsafe-host`.
+
+`runs-on: ubuntu-latest` means whatever the operator's `--image` map says it
+means; there is no pool to rent.
+
+### Secrets and variables
+
+Repo and org scoped, a repo secret shadowing the org's. Secrets are sealed with
+XChaCha20-Poly1305 under a key derived from `$BUHTIG_SECRET_KEY`, decrypted only
+to hand to a job the server scheduled, and registered with the log masker before
+the job's first step — a secret echoed by a step is `***` in storage, not just
+in the UI. A fork pull request gets no secrets and a read-only token.
+
+```sh
+curl -X PUT -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"value":"s3cret"}' \
+  https://buhtig.example/api/v1/repos/acme/widgets/actions/secrets/NPM_TOKEN
+```
+
+### What works
+
+`push` / `pull_request` / `schedule` / `workflow_dispatch` filters (branches,
+tags, paths, types, with GitHub's `*`/`**`/`!` dialect), `strategy.matrix` with
+`include` and `exclude`, `needs` with job `outputs`, `if:` with the status
 functions, `continue-on-error`, `timeout-minutes`, `defaults.run`, every shell,
 the runtime files (`$GITHUB_OUTPUT`, `$GITHUB_ENV`, `$GITHUB_PATH`,
 `$GITHUB_STEP_SUMMARY`), the `::workflow command::` protocol, secret masking,
-and `uses:` for JavaScript and composite actions, local or fetched from
-github.com.
+`uses:` for JavaScript, composite and docker actions (local or fetched from
+github.com), `container:` and `services:`, `actions/upload-artifact` and
+`download-artifact` (v4), and `actions/cache` (v3 and v4).
 
-Not yet: docker actions (`runs.using: docker`), reusable workflows
-(`jobs.<id>.uses`), `services`, `container`, artifacts and caches, and
-`pull_request_target` — which is deliberate, not an oversight.
+Not yet: reusable workflows (`jobs.<id>.uses`), `concurrency:` groups, and
+`pull_request_target` — the last is deliberate, not an oversight.
 
 | Setting | Meaning |
 | --- | --- |
+| `$BUHTIG_SECRET_KEY` | key Actions secrets are sealed with (hex, base64 or a passphrase); without it a random key is kept in the database and a warning is logged |
+| `$BUHTIG_ACTIONS=off` | turn the whole feature off: no runs are recorded and the `/actions`, `/runners` and results routes 404 |
 | `$BUHTIG_ACTIONS_REGISTRY` | where `owner/repo@ref` actions are fetched from (default `https://github.com`) |
 | `$BUHTIG_ACTIONS_ALLOW` | comma-separated `owner/repo` globs an action must match to be fetched; unset allows everything |
-
-Steps run as processes on the machine running the command. That is right for a
-single-tenant box and wrong for untrusted workflows; the container backend is
-specified in `docs/actions-spec.md`.
 
 ## Operating
 
@@ -493,13 +581,15 @@ Git is spawned with argument arrays and an env that ignores the host's global an
 
 - **v0.5** — sign in with GitHub: Better Auth's `github` provider behind a first-login policy (`off`, `invite`, `open`), a login allowlist, username derivation from the GitHub login, and link / unlink on the account page. `docs/github-oauth-spec.md` has the design.
 
+- **v0.7** — Actions, distributed: the run queue and tables, the runner protocol and the `buhtig runner` daemon (leases, so a dead runner costs one job), secrets and variables sealed with XChaCha20-Poly1305, the container backend with `services:` and docker actions, artifacts and caches, and the GitHub-shaped `/actions` API with the UI on top. `docs/actions-runtime-spec.md` has the design.
+
 ## Still missing
 
 - Search
 - Notifications and email
 - SSH transport
 - Forks (pull requests are within one repo)
-- CI: the run queue, the `buhtig runner` daemon, the container backend, artifacts and the Actions UI (the engine is in — see Actions)
+- Reusable workflows (`jobs.<id>.uses`) and `concurrency:` groups
 - LFS
 - SSO beyond GitHub (GitLab, Google, OIDC — the same wiring with another provider id)
 - An audit log

@@ -87,3 +87,21 @@ Still open there: the run queue and tables, the `buhtig runner` daemon and its
 protocol, the container backend (the host backend has no boundary, so it is
 single-tenant only), artifacts and caches, the Actions UI, and the
 GitHub-shaped `/actions/*` API. `docs/actions-spec.md` specifies all of them.
+
+## v0.7 closed the other half of CI
+
+v0.6 left the engine without a queue: workflows could be parsed, planned and run
+from a working tree, and nothing on the server ever ran them. v0.7 is the
+distributed half — `workflow_runs` and `workflow_jobs` written straight off the
+push and pull-request events, a runner protocol with leases (a dead runner costs
+one job and no operator action), Actions secrets and variables sealed with
+XChaCha20-Poly1305, a container backend so an instance taking untrusted
+workflows is no longer a remote code execution hole, artifacts and caches
+speaking the protocols the official actions hard-code, and the GitHub-shaped
+`/actions` API with the Actions tab on top of it.
+`docs/actions-runtime-spec.md` has the build plan and the decisions.
+
+Still open there: reusable workflows (`jobs.<id>.uses`), `concurrency:` groups,
+`workflow_dispatch` from the UI, and a runner pool view for operators. Forks
+remain unimplemented product-wide, so the fork-PR secret gate exists and has
+nothing to gate yet.
