@@ -11,13 +11,17 @@
  * `job_key` and matrix. Serializing the parser's token tree would not survive JSON; re-parsing does.
  */
 import type { Database, SQLQueryBindings } from "bun:sqlite";
+import { fetchRepoAtRef } from "../actions/actions.ts";
 import { matchesTrigger, type TriggerEvent } from "../actions/events.ts";
+import { callSpec, dispatchInputs, declaresEvent } from "../actions/model.ts";
+import { concurrencyOf, expandWorkflow, resolveInputs, type ExpandedJob, type WorkflowResolver } from "../actions/reusable.ts";
 import type { Contexts, Json } from "../actions/expr.ts";
-import { planWorkflow } from "../actions/plan.ts";
 import { loadWorkflowsFromCommit, type LoadedWorkflow } from "../actions/workflows.ts";
-import { git } from "../git/exec.ts";
+import { git, gitOk } from "../git/exec.ts";
 import type { AppContext } from "../server.ts";
+import { ServiceError } from "./errors.ts";
 import { events, type DomainEvent } from "./events.ts";
+import { join } from "node:path";
 import { repoDir, type Repo } from "./repos.ts";
 import { listVariables } from "./secrets.ts";
 
@@ -42,6 +46,9 @@ export interface RunRow {
   status: RunStatusValue;
   conclusion: ConclusionValue | null;
   secrets_allowed: number;
+  concurrency_group: string | null;
+  cancel_in_progress: number;
+  inputs_json: string;
   created_at: string;
   started_at: string | null;
   completed_at: string | null;
@@ -67,6 +74,20 @@ export interface JobRow {
   steps_json: string;
   outputs_json: string;
   error: string | null;
+  /** Set when this row came out of a reusable workflow: the calling job's key. */
+  parent_key: string | null;
+  /** The workflow this job's steps live in; null means the run's own. */
+  workflow_content: string | null;
+  workflow_path: string | null;
+  /** The job and leg to run inside that workflow (differs from `job_key` for a called job). */
+  exec_job_key: string | null;
+  exec_leg_id: string | null;
+  inputs_json: string;
+  /** null: every repo secret. `"inherit"`: the caller's set. A map: called name → caller name. */
+  secrets_json: string | null;
+  call_outputs_json: string | null;
+  concurrency_group: string | null;
+  cancel_in_progress: number;
   created_at: string;
   started_at: string | null;
   completed_at: string | null;
@@ -92,6 +113,8 @@ export interface RunTrigger {
   secretsAllowed?: boolean;
   /** `workflow_dispatch` inputs. */
   inputs?: Record<string, Json>;
+  /** `workflow_dispatch`: the one workflow this run is for, since no trigger filter selects it. */
+  workflowPath?: string;
 }
 
 export interface RecordedRun {
@@ -171,19 +194,55 @@ export async function recordRun(ctx: AppContext, trigger: RunTrigger): Promise<R
   const event = triggerEvent(trigger, paths);
   const vars = listVariables(ctx.db, trigger.repo);
   const contexts = planningContexts(trigger, vars);
+  const resolve = workflowResolver(ctx, dir, trigger.sha);
 
   const out: RecordedRun[] = [];
   for (const workflow of workflows) {
     // A workflow that does not parse cannot say what triggers it, so it is recorded as a failed run
     // on whatever event arrived — the way GitHub surfaces an invalid workflow file.
     if (!workflow.template || !workflow.model) {
-      out.push(writeRun(ctx.db, trigger, workflow, contexts, workflow.errors.map(diagnostic).join("; ")));
+      out.push(writeRun(ctx, trigger, workflow, { jobs: [], errors: [workflow.errors.map(diagnostic).join("; ")] }, contexts));
       continue;
     }
-    if (!matchesTrigger(workflow.template, event)) continue;
-    out.push(writeRun(ctx.db, trigger, workflow, contexts));
+    if (trigger.event === "workflow_dispatch" ? workflow.path !== trigger.workflowPath : !matchesTrigger(workflow.template, event)) continue;
+    const expansion = await expandWorkflow({ content: workflow.content, path: workflow.path, model: workflow.model, contexts }, resolve);
+    out.push(writeRun(ctx, trigger, workflow, expansion, contexts));
   }
   return out;
+}
+
+/**
+ * Finds the workflow a `uses:` names. A local path is read out of the run's own commit, so a call
+ * always means the version of the file that was pushed; a `owner/repo/path@ref` is fetched into the
+ * same immutable, SHA-keyed cache actions use.
+ */
+function workflowResolver(ctx: AppContext, gitDir: string, sha: string): WorkflowResolver {
+  return async (uses: string) => {
+    if (uses.startsWith("./")) {
+      const path = uses.slice(2);
+      const content = await gitOk(["cat-file", "blob", `${sha}:${path}`], { cwd: gitDir }).catch(() => {
+        throw new Error(`${path} is not in this commit`);
+      });
+      return { path, content };
+    }
+    const at = uses.lastIndexOf("@");
+    const parts = (at > 0 ? uses.slice(0, at) : uses).split("/");
+    const ref = at > 0 ? uses.slice(at + 1) : "";
+    if (parts.length < 3 || !ref) {
+      throw new Error(`\`uses: ${uses}\` must be ./path/to/workflow.yml or owner/repo/path/to/workflow.yml@ref`);
+    }
+    const [owner, repo] = parts as [string, string];
+    const path = parts.slice(2).join("/");
+    const dir = await fetchRepoAtRef(owner, repo, ref, {
+      workspace: gitDir,
+      cacheDir: join(ctx.dataDir, "actions-cache"),
+      registry: Bun.env.BUHTIG_ACTIONS_REGISTRY,
+      allow: Bun.env.BUHTIG_ACTIONS_ALLOW?.split(",").map((s) => s.trim()).filter(Boolean),
+    });
+    const file = Bun.file(join(dir, path));
+    if (!(await file.exists())) throw new Error(`${path} is not in ${owner}/${repo}@${ref}`);
+    return { path: `${owner}/${repo}/${path}@${ref}`, content: await file.text() };
+  };
 }
 
 function diagnostic(error: { message: string; line?: number; col?: number }): string {
@@ -191,17 +250,18 @@ function diagnostic(error: { message: string; line?: number; col?: number }): st
 }
 
 /** Writes one run and its jobs in a single transaction, so a half-planned run is never observable. */
-function writeRun(db: Database, trigger: RunTrigger, workflow: LoadedWorkflow, contexts: Contexts, invalid?: string): RecordedRun {
-  const plan = workflow.model ? planWorkflow(workflow.model, contexts) : { jobs: [], errors: [invalid ?? "the workflow is not valid"] };
+function writeRun(ctx: AppContext, trigger: RunTrigger, workflow: LoadedWorkflow, expansion: { jobs: ExpandedJob[]; errors: string[] }, contexts: Contexts): RecordedRun {
+  const db = ctx.db;
   const branch = trigger.ref.startsWith("refs/heads/") ? trigger.ref.slice("refs/heads/".length) : null;
-  const failed = plan.errors.length > 0 || plan.jobs.length === 0;
+  const failed = expansion.errors.length > 0 || expansion.jobs.length === 0;
+  const concurrency = workflow.model ? concurrencyOf(workflow.model.concurrency, contexts) : undefined;
 
-  return db.transaction(() => {
+  const recorded = db.transaction(() => {
     const run = db
       .query<RunRow, SQLQueryBindings[]>(
         `INSERT INTO workflow_runs (repo_id, workflow_path, workflow_name, workflow_content, event, event_action, event_payload,
-           ref, head_branch, sha, actor_id, run_number, status, conclusion, secrets_allowed)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+           ref, head_branch, sha, actor_id, run_number, status, conclusion, secrets_allowed, concurrency_group, cancel_in_progress, inputs_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
       )
       .get(
         trigger.repo.id,
@@ -219,10 +279,13 @@ function writeRun(db: Database, trigger: RunTrigger, workflow: LoadedWorkflow, c
         failed ? "completed" : "queued",
         failed ? "failure" : null,
         trigger.secretsAllowed === false ? 0 : 1,
+        concurrency?.group ?? null,
+        concurrency?.cancelInProgress ? 1 : 0,
+        JSON.stringify(trigger.inputs ?? {}),
       ) as RunRow;
 
     if (failed) {
-      const message = plan.errors.join("; ") || "the workflow planned no jobs";
+      const message = expansion.errors.filter(Boolean).join("; ") || "the workflow planned no jobs";
       db.query("UPDATE workflow_runs SET completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").run(run.id);
       const job = db
         .query<JobRow, SQLQueryBindings[]>(
@@ -233,17 +296,122 @@ function writeRun(db: Database, trigger: RunTrigger, workflow: LoadedWorkflow, c
       return { run: getRun(db, run.id) as RunRow, jobs: [job] };
     }
 
-    const jobs = plan.jobs.map(
+    const insert = db.query<JobRow, SQLQueryBindings[]>(
+      `INSERT INTO workflow_jobs (run_id, job_key, leg_id, name, matrix_json, needs_json, labels_json, if_expr,
+         parent_key, workflow_content, workflow_path, exec_job_key, exec_leg_id, inputs_json, secrets_json, call_outputs_json,
+         concurrency_group, cancel_in_progress)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+    );
+    const jobs = expansion.jobs.map(
       (job) =>
-        db
-          .query<JobRow, SQLQueryBindings[]>(
-            `INSERT INTO workflow_jobs (run_id, job_key, leg_id, name, matrix_json, needs_json, labels_json, if_expr)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
-          )
-          .get(run.id, job.key, job.id, job.name, JSON.stringify(job.matrix), JSON.stringify(job.needs), JSON.stringify(job.labels), job.if ?? null) as JobRow,
+        insert.get(
+          run.id,
+          job.key,
+          job.legId,
+          job.name,
+          JSON.stringify(job.matrix),
+          JSON.stringify(job.needs),
+          JSON.stringify(job.labels),
+          job.if ?? null,
+          job.parentKey ?? null,
+          job.workflowContent ?? null,
+          job.workflowPath ?? null,
+          job.execJobKey,
+          job.execLegId,
+          JSON.stringify(job.inputs),
+          job.secrets === null ? null : JSON.stringify(job.secrets),
+          job.callOutputs && Object.keys(job.callOutputs).length > 0 ? JSON.stringify(job.callOutputs) : null,
+          job.concurrency?.group ?? null,
+          job.concurrency?.cancelInProgress ? 1 : 0,
+        ) as JobRow,
     );
     return { run, jobs };
   })();
+
+  if (!failed) applyRunConcurrency(db, recorded.run);
+  return recorded;
+}
+
+/**
+ * GitHub's concurrency rule, at the run level: one run of a group runs, one waits, and a third
+ * replaces the waiting one. `cancel-in-progress` additionally stops whatever is already running.
+ * The waiting run simply stays `queued` — `acquireJob` will not hand out its jobs while an older
+ * run of the group is still going.
+ */
+export function applyRunConcurrency(db: Database, run: RunRow): void {
+  if (!run.concurrency_group) return;
+  const others = db
+    .query<RunRow, [number, string, number]>(
+      "SELECT * FROM workflow_runs WHERE repo_id = ? AND concurrency_group = ? AND id <> ? AND status <> 'completed' ORDER BY id",
+    )
+    .all(run.repo_id, run.concurrency_group, run.id);
+  for (const other of others) {
+    const pending = other.status === "queued" && other.started_at === null;
+    if (run.cancel_in_progress || pending) {
+      cancelRun(db, other.id);
+      db.query("UPDATE workflow_jobs SET error = COALESCE(error, ?) WHERE run_id = ? AND conclusion = 'cancelled'").run(
+        `superseded by run #${run.run_number} in concurrency group ${run.concurrency_group}`,
+        other.id,
+      );
+    }
+  }
+}
+
+/** True when an older run of the same group is still going, so this one has to wait its turn. */
+export function blockedByConcurrency(db: Database, run: RunRow): boolean {
+  if (!run.concurrency_group) return false;
+  const older = db
+    .query<{ n: number }, [number, string, number]>(
+      "SELECT COUNT(*) AS n FROM workflow_runs WHERE repo_id = ? AND concurrency_group = ? AND id < ? AND status <> 'completed'",
+    )
+    .get(run.repo_id, run.concurrency_group, run.id);
+  return (older?.n ?? 0) > 0;
+}
+
+export interface DispatchInput {
+  /** Workflow file path, or just its file name. */
+  workflow: string;
+  /** Branch or tag: `main`, `refs/heads/main`, `refs/tags/v1`. */
+  ref: string;
+  inputs?: Record<string, Json>;
+  actorId: string | null;
+}
+
+/**
+ * Starts a run by hand — `workflow_dispatch`. The ref is resolved to the commit it points at, the
+ * workflow is read from *that* commit, and the inputs are checked against what it declares, so the
+ * run records what will actually happen rather than what the caller hoped.
+ */
+export async function dispatchRun(ctx: AppContext, repo: Repo, input: DispatchInput): Promise<RunRow> {
+  const dir = repoDir(ctx.dataDir, repo);
+  const ref = input.ref.startsWith("refs/") ? input.ref : `refs/heads/${input.ref}`;
+  const sha = (await git(["rev-parse", "--verify", `${ref}^{commit}`], { cwd: dir })).stdout.trim();
+  if (!sha) throw new ServiceError("not_found", `${input.ref} is not a branch or tag in this repository`);
+
+  const workflows = await loadWorkflowsFromCommit(dir, sha);
+  const workflow = workflows.find((w) => w.path === input.workflow || w.path.endsWith(`/${input.workflow}`) || w.name === input.workflow);
+  if (!workflow) throw new ServiceError("not_found", `${input.workflow} is not a workflow at ${input.ref}`);
+  if (!workflow.model) throw new ServiceError("invalid", `${workflow.path} is not valid: ${workflow.errors.map(diagnostic).join("; ")}`);
+  const declared = dispatchInputs(workflow.model);
+  if (!declared) throw new ServiceError("invalid", `${workflow.path} does not declare \`on: workflow_dispatch\``);
+
+  const errors: string[] = [];
+  const inputs = resolveInputs(declared, input.inputs ?? {}, errors);
+  if (errors.length > 0) throw new ServiceError("invalid", errors.join("; "));
+
+  const recorded = await recordRun(ctx, {
+    repo,
+    event: "workflow_dispatch",
+    workflowPath: workflow.path,
+    ref,
+    sha,
+    actorId: input.actorId,
+    inputs,
+    payload: { inputs, ref, workflow: workflow.path },
+  });
+  const run = recorded[0]?.run;
+  if (!run) throw new ServiceError("invalid", `${workflow.path} produced no run`);
+  return run;
 }
 
 export function getRun(db: Database, id: number): RunRow | null {

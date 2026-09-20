@@ -8,6 +8,7 @@
  */
 import { Hono } from "hono";
 import { z } from "zod";
+import { dispatchInputs } from "../actions/model.ts";
 import { loadWorkflowsFromCommit } from "../actions/workflows.ts";
 import type { AppEnv } from "../server.ts";
 import {
@@ -25,6 +26,7 @@ import { repoDir, type Repo } from "../services/repos.ts";
 import { createRegistrationToken, deleteRunner, listRunners, runnerJson, type ScopeType } from "../services/runners.ts";
 import {
   cancelRun,
+  dispatchRun,
   getJob,
   getRunForRepo,
   listJobs,
@@ -73,16 +75,39 @@ actionsRouter.get("/repos/:owner/:repo/actions/workflows", async (c) => {
   const workflows = head ? await loadWorkflowsFromCommit(dir, head) : [];
   const list = workflows.map((workflow) => {
     const last = listRuns(ctx.db, repo.id, { workflowPath: workflow.path }, 1)[0];
+    // `dispatch` is what the "Run workflow" form is built from: null when the workflow has no
+    // `workflow_dispatch`, and an empty object when it has one that takes no inputs.
+    const dispatch = workflow.model ? dispatchInputs(workflow.model) : null;
     return {
       id: workflow.path,
       name: workflow.name,
       path: workflow.path,
       state: workflow.errors.length > 0 ? "invalid" : "active",
       errors: workflow.errors,
+      dispatch,
       last_run: last ? runJson(ctx.db, repo, last) : null,
     };
   });
   return c.json({ total_count: list.length, workflows: list });
+});
+
+const dispatchBody = z.object({
+  ref: z.string().min(1).max(200).optional(),
+  inputs: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+});
+
+/** Starts a run by hand. Needs write, like pushing the branch that would have started it. */
+actionsRouter.post("/repos/:owner/:repo/actions/workflows/:workflow/dispatches", async (c) => {
+  const repo = write(c);
+  const ctx = ctxOf(c);
+  const body = await parseBody(c, dispatchBody);
+  const run = await dispatchRun(ctx, repo, {
+    workflow: decodeURIComponent(c.req.param("workflow") ?? ""),
+    ref: body.ref ?? repo.default_branch,
+    inputs: body.inputs,
+    actorId: callerOf(c)?.id ?? null,
+  });
+  return c.json(runJson(ctx.db, repo, run), 201);
 });
 
 /* ------------------------------------------------------------------- runs */

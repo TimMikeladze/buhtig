@@ -72,7 +72,7 @@ Screens:
 | Code | `/:o/:r`, `/:o/:r/tree/:ref/*`, `/:o/:r/blob/:ref/*` (highlighted, line numbers, selectable lines, file tree, raw link), `/:o/:r/commits/:ref`, `/:o/:r/commit/:sha`, `/:o/:r/branches`, `/:o/:r/tags` |
 | Issues | `/:o/:r/issues`, `/issues/new`, `/issues/:n`, `/:o/:r/labels` |
 | Pull requests | `/:o/:r/compare/:base...:head`, `/pulls`, `/pull/:n`, `/pull/:n/commits`, `/pull/:n/files` (reviews, mergeability, merge or squash) |
-| Actions | `/:o/:r/actions` (runs, filtered by workflow), `/:o/:r/actions/:runId` (jobs, steps and a log that follows a running job; re-run and cancel) |
+| Actions | `/:o/:r/actions` (runs, filtered by workflow, **Run workflow** for `workflow_dispatch`), `/:o/:r/actions/:runId` (jobs, steps and a log that follows a running job; re-run and cancel) |
 | Repo settings | `/:o/:r/settings`, `/settings/access`, `/settings/branches`, `/settings/hooks`, `/settings/hooks/:id` (deliveries, redeliver) |
 
 Controls follow permission: write and admin actions are hidden from readers, and the server still decides. A repo you cannot read is a 404 page.
@@ -341,6 +341,7 @@ Reading a run needs read on the repo, re-running or cancelling needs write, and 
 | GET, DELETE | `/repos/:owner/:repo/actions/runs/:id` |
 | GET | `/repos/:owner/:repo/actions/runs/:id/jobs` |
 | POST | `/repos/:owner/:repo/actions/runs/:id/rerun`, `/cancel` |
+| POST | `/repos/:owner/:repo/actions/workflows/:workflow/dispatches` (`{ref, inputs}`) |
 | GET | `/repos/:owner/:repo/actions/jobs/:id`, `/logs` |
 | GET, DELETE | `/repos/:owner/:repo/actions/artifacts/:id` (`/zip` downloads it) |
 | GET, DELETE | `/repos/:owner/:repo/actions/caches`, `/caches/:id` |
@@ -487,6 +488,73 @@ actions cache. `--backend host` refuses to start without
 `runs-on: ubuntu-latest` means whatever the operator's `--image` map says it
 means; there is no pool to rent.
 
+### Reusable workflows
+
+A job may be a call rather than steps — `uses: ./.github/workflows/build.yml`, or
+`owner/repo/.github/workflows/build.yml@ref` — with `with:`, `secrets:` and
+`needs:` as on GitHub, nested up to four levels.
+
+```yaml
+jobs:
+  build:
+    needs: [lint]
+    uses: ./.github/workflows/build.yml
+    with: { version: "1.4.0" }
+    secrets:
+      TOKEN: ${{ secrets.NPM_TOKEN }}
+  announce:
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "built ${{ needs.build.outputs.artifact }}"
+```
+
+The call is expanded **once, when the run is recorded**: the called workflow is
+read at that commit, planned, and its jobs become rows of the calling run named
+`build / compile`. A runner therefore never resolves a call — it is handed a
+leaf workflow and the leg to run. `needs: [build]` waits for the whole group,
+and reads the outputs `on.workflow_call.outputs` declares, not a merge of the
+called workflow's internals.
+
+A called workflow sees only what it was passed: the `inputs` (checked against
+what it declares, with defaults filled and types coerced) and the secrets named
+in `secrets:` — or the caller's own set with `secrets: inherit`, which composes
+down a chain rather than widening at each step. A secret is passed by name
+(`${{ secrets.NPM_TOKEN }}`), so no secret value is ever written to the queue.
+
+### Concurrency
+
+`concurrency:` is honoured at workflow and job level, with `cancel-in-progress`:
+
+```yaml
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+```
+
+One run of a group runs, one waits, and a third replaces the one that was
+waiting — the superseded run is cancelled with a reason that says so. Without
+`cancel-in-progress` the new run simply stays queued until the older one
+finishes: no job of it is handed out in the meantime. Cancelling a job that is
+already running is a message rather than a state change — the runner holding it
+is told to stop at its next heartbeat and reports back `cancelled`.
+
+### Run workflow
+
+`on: workflow_dispatch` puts a **Run workflow** button on the repo's Actions
+tab, built from the inputs the workflow declares (`choice` becomes a select,
+`boolean` a checkbox, with the declared defaults). The same thing over the API:
+
+```sh
+curl -X POST -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"ref":"main","inputs":{"target":"production","version":"1.4.0"}}' \
+  https://buhtig.example/api/v1/repos/acme/widgets/actions/workflows/release.yml/dispatches
+```
+
+The ref is resolved to the commit it points at and the workflow is read from
+*that* commit, so a dispatch records what will actually happen. Inputs are
+validated server-side whatever sent them.
+
 ### Secrets and variables
 
 Repo and org scoped, a repo secret shadowing the org's. Secrets are sealed with
@@ -511,10 +579,13 @@ the runtime files (`$GITHUB_OUTPUT`, `$GITHUB_ENV`, `$GITHUB_PATH`,
 `$GITHUB_STEP_SUMMARY`), the `::workflow command::` protocol, secret masking,
 `uses:` for JavaScript, composite and docker actions (local or fetched from
 github.com), `container:` and `services:`, `actions/upload-artifact` and
-`download-artifact` (v4), and `actions/cache` (v3 and v4).
+`download-artifact` (v4), `actions/cache` (v3 and v4), reusable workflows
+(`jobs.<id>.uses`), `concurrency:` groups at workflow and job level, and
+`workflow_dispatch` with its inputs.
 
-Not yet: reusable workflows (`jobs.<id>.uses`), `concurrency:` groups, and
-`pull_request_target` — the last is deliberate, not an oversight.
+Not yet: the `workflow_run` and `repository_dispatch` triggers, and deployment
+environments with their approvals. `pull_request_target` is not missing but
+refused — see below.
 
 | Setting | Meaning |
 | --- | --- |
@@ -583,7 +654,7 @@ Git is spawned with argument arrays and an env that ignores the host's global an
 
 - **v0.5** — sign in with GitHub: Better Auth's `github` provider behind a first-login policy (`off`, `invite`, `open`), a login allowlist, username derivation from the GitHub login, and link / unlink on the account page. `docs/github-oauth-spec.md` has the design.
 
-- **v0.7** — Actions, distributed: the run queue and tables, the runner protocol and the `buhtig runner` daemon (leases, so a dead runner costs one job), secrets and variables sealed with XChaCha20-Poly1305, the container backend with `services:` and docker actions, artifacts and caches, and the GitHub-shaped `/actions` API with the UI on top. `docs/actions-runtime-spec.md` has the design.
+- **v0.7** — Actions, distributed: the run queue and tables, the runner protocol and the `buhtig runner` daemon (leases, so a dead runner costs one job), secrets and variables sealed with XChaCha20-Poly1305, the container backend with `services:` and docker actions, artifacts and caches, the GitHub-shaped `/actions` API with the UI on top, and then the three that were left open — reusable workflows, `concurrency:` groups, and `workflow_dispatch` from the UI. `docs/actions-runtime-spec.md` has the design.
 
 ## Still missing
 
@@ -591,7 +662,7 @@ Git is spawned with argument arrays and an env that ignores the host's global an
 - Notifications and email
 - SSH transport
 - Forks (pull requests are within one repo)
-- Reusable workflows (`jobs.<id>.uses`) and `concurrency:` groups
+- Deployment environments and approvals; the `workflow_run` and `repository_dispatch` triggers
 - LFS
 - SSO beyond GitHub (GitLab, Google, OIDC — the same wiring with another provider id)
 - An audit log

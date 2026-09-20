@@ -57,8 +57,21 @@ interface Options {
 }
 
 interface Assignment {
-  job: { id: number; run_id: number; name: string; job_key: string; leg_id: string; matrix: Json; labels: string[]; attempt: number };
+  job: {
+    id: number;
+    run_id: number;
+    name: string;
+    job_key: string;
+    leg_id: string;
+    matrix: Json;
+    labels: string[];
+    attempt: number;
+    /** The job and leg as the workflow that carries them names them (a call is prefixed in the run). */
+    exec?: { job_key: string; leg_id: string };
+  };
   run: { id: number; number: number; attempt: number; event: string; ref: string; sha: string; workflow_path: string; workflow_name: string; actor: string };
+  /** The workflow whose source this job runs; a reusable workflow when the job came out of a call. */
+  workflow_path?: string;
   repository: { id: number; full_name: string; owner: string; name: string; clone_url: string; default_branch: string };
   workflow_content: string;
   contexts: Record<string, Json>;
@@ -170,13 +183,14 @@ async function runAssignment(opts: Options, assignment: Assignment): Promise<voi
     await rm(workspace, { recursive: true, force: true });
     await checkout(assignment, workspace);
 
-    const workflow = await parseWorkflowFile(assignment.run.workflow_path, assignment.workflow_content);
+    const workflow = await parseWorkflowFile(assignment.workflow_path ?? assignment.run.workflow_path, assignment.workflow_content);
     if (!workflow.model) throw new Error(workflow.errors.map((e) => e.message).join("; ") || "the workflow did not parse");
 
     const contexts = contextsFrom(assignment, workspace);
     const plan = planWorkflow(workflow.model, contexts);
-    const planned = plan.jobs.find((job) => job.id === assignment.job.leg_id) ?? plan.jobs.find((job) => job.key === assignment.job.job_key);
-    if (!planned) throw new Error(`the workflow no longer contains ${assignment.job.leg_id}`);
+    const exec = assignment.job.exec ?? { job_key: assignment.job.job_key, leg_id: assignment.job.leg_id };
+    const planned = plan.jobs.find((job) => job.id === exec.leg_id) ?? plan.jobs.find((job) => job.key === exec.job_key);
+    if (!planned) throw new Error(`${assignment.workflow_path ?? assignment.run.workflow_path} no longer contains ${exec.leg_id}`);
 
     const backend = await backendFor({
       choice: opts.backend,

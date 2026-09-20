@@ -283,6 +283,15 @@ The `/actions/*` routes above, then the screens: a run list on the repo, a run
 page with the job graph, a job page streaming logs, and re-run / cancel. The API
 comes first so the UI has nothing private to reach for.
 
+## Reusable workflows, concurrency and dispatch (v0.7)
+
+All three shipped after the six steps above; `docs/actions-runtime-spec.md` §7
+records how. The short version: a `uses:` job is expanded on the server when the
+run is recorded, so runners stay ignorant of calls; `concurrency:` is enforced
+at acquire time, with a cancel reaching a running job as a message on its next
+heartbeat; and `workflow_dispatch` validates its inputs against the workflow as
+it exists at the ref being dispatched.
+
 ## Deliberately not shipping
 
 - **`pull_request_target`.** It runs the base branch's workflow, with secrets

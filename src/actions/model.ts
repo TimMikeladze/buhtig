@@ -32,6 +32,13 @@ export interface JobModel {
   name?: TemplateToken;
   needs: string[];
   if?: string;
+  /** A reusable workflow this job calls instead of running steps of its own. */
+  uses?: string;
+  /** Inputs for the called workflow. */
+  with?: TemplateToken;
+  /** `secrets: inherit`, or a mapping of the called workflow's secret names to the caller's. */
+  secrets?: TemplateToken;
+  concurrency?: TemplateToken;
   env?: TemplateToken;
   strategy?: TemplateToken;
   runsOn?: TemplateToken;
@@ -44,6 +51,8 @@ export interface JobModel {
 }
 
 export interface WorkflowModel {
+  /** The raw `on:`, because the template drops an input's `default` under `workflow_call`. */
+  on?: TemplateToken;
   env?: TemplateToken;
   defaults?: TemplateToken;
   concurrency?: TemplateToken;
@@ -121,6 +130,10 @@ function jobFrom(id: string, token: TemplateToken): JobModel {
     name: get(token, "name"),
     needs: needsOf(get(token, "needs")),
     if: conditionOf(get(token, "if")),
+    uses: scalarString(get(token, "uses")),
+    with: get(token, "with"),
+    secrets: get(token, "secrets"),
+    concurrency: get(token, "concurrency"),
     env: get(token, "env"),
     strategy: get(token, "strategy"),
     runsOn: get(token, "runs-on"),
@@ -144,5 +157,117 @@ export function buildModel(root: TemplateToken): WorkflowModel {
       if (id) jobs.push(jobFrom(id, pair.value));
     }
   }
-  return { env: get(root, "env"), defaults: get(root, "defaults"), concurrency: get(root, "concurrency"), jobs };
+  return { on: get(root, "on"), env: get(root, "env"), defaults: get(root, "defaults"), concurrency: get(root, "concurrency"), jobs };
+}
+
+/** One declared input of `workflow_call` or `workflow_dispatch`. */
+export interface InputSpec {
+  type: "string" | "number" | "boolean" | "choice" | "environment";
+  required: boolean;
+  description?: string;
+  default?: string;
+  options?: string[];
+}
+
+export interface CallSpec {
+  inputs: Record<string, InputSpec>;
+  /** Declared secrets; `required` ones must be passed (or inherited). */
+  secrets: Record<string, { required: boolean; description?: string }>;
+  /** Output name → the expression that produces it, as written. */
+  outputs: Record<string, string>;
+}
+
+function literal(token: TemplateToken | undefined): string | undefined {
+  const value = (token as { value?: unknown } | undefined)?.value;
+  return value === undefined || value === null ? undefined : String(value);
+}
+
+/** The text of a token as written: an expression keeps its `${{ }}` so it can be evaluated later. */
+export function expressionText(token: TemplateToken | undefined): string | undefined {
+  if (!token) return undefined;
+  const expression = (token as { expression?: string }).expression;
+  if (typeof expression === "string") return `\${{ ${expression} }}`;
+  return literal(token);
+}
+
+function stringsOf(token: TemplateToken | undefined): string[] | undefined {
+  if (!token || !isSequence(token)) return undefined;
+  const out: string[] = [];
+  for (let i = 0; i < token.count; i++) {
+    const value = literal(token.get(i));
+    if (value !== undefined) out.push(value);
+  }
+  return out;
+}
+
+const INPUT_TYPES = ["string", "number", "boolean", "choice", "environment"] as const;
+
+function inputsOf(token: TemplateToken | undefined): Record<string, InputSpec> {
+  const out: Record<string, InputSpec> = {};
+  if (!token || !isMapping(token)) return out;
+  for (let i = 0; i < token.count; i++) {
+    const pair = token.get(i);
+    const name = literal(pair.key);
+    if (!name) continue;
+    const raw = literal(get(pair.value, "type")) ?? "string";
+    out[name] = {
+      type: (INPUT_TYPES as readonly string[]).includes(raw) ? (raw as InputSpec["type"]) : "string",
+      required: literal(get(pair.value, "required")) === "true",
+      description: literal(get(pair.value, "description")),
+      default: literal(get(pair.value, "default")),
+      options: stringsOf(get(pair.value, "options")),
+    };
+  }
+  return out;
+}
+
+function eventToken(model: WorkflowModel, name: string): TemplateToken | undefined {
+  const on = model.on;
+  if (!on) return undefined;
+  // `on: workflow_dispatch` and `on: [push, workflow_dispatch]` declare the event with no config.
+  if (isSequence(on) || !isMapping(on)) return undefined;
+  return get(on, name);
+}
+
+/** True when the workflow declares the event at all, however it is written. */
+export function declaresEvent(model: WorkflowModel, name: string): boolean {
+  const on = model.on;
+  if (!on) return false;
+  if (literal(on) === name) return true;
+  if (isSequence(on)) return (stringsOf(on) ?? []).includes(name);
+  if (!isMapping(on)) return false;
+  for (let i = 0; i < on.count; i++) if (literal(on.get(i).key) === name) return true;
+  return false;
+}
+
+/** What `on.workflow_call` declares: what a caller must pass and what it gets back. */
+export function callSpec(model: WorkflowModel): CallSpec | null {
+  if (!declaresEvent(model, "workflow_call")) return null;
+  const token = eventToken(model, "workflow_call");
+  const secrets: CallSpec["secrets"] = {};
+  const secretsToken = get(token, "secrets");
+  if (secretsToken && isMapping(secretsToken)) {
+    for (let i = 0; i < secretsToken.count; i++) {
+      const pair = secretsToken.get(i);
+      const name = literal(pair.key);
+      if (name) secrets[name] = { required: literal(get(pair.value, "required")) === "true", description: literal(get(pair.value, "description")) };
+    }
+  }
+  const outputs: Record<string, string> = {};
+  const outputsToken = get(token, "outputs");
+  if (outputsToken && isMapping(outputsToken)) {
+    for (let i = 0; i < outputsToken.count; i++) {
+      const pair = outputsToken.get(i);
+      const name = literal(pair.key);
+      const value = expressionText(get(pair.value, "value"));
+      if (name && value !== undefined) outputs[name] = value;
+    }
+  }
+  return { inputs: inputsOf(get(token, "inputs")), secrets, outputs };
+}
+
+/** What `on.workflow_dispatch` declares, for the form that starts one by hand. */
+export function dispatchInputs(model: WorkflowModel): Record<string, InputSpec> | null {
+  if (!declaresEvent(model, "workflow_dispatch")) return null;
+  return inputsOf(get(eventToken(model, "workflow_dispatch"), "inputs"));
 }

@@ -14,7 +14,8 @@ import { hashToken, safeEqual } from "../auth/compare.ts";
 import { evaluateCondition, type Contexts, type Json } from "../actions/expr.ts";
 import { ServiceError } from "./errors.ts";
 import { getRepoById, type Repo } from "./repos.ts";
-import { getRun, listJobs, refreshRunStatus, type ConclusionValue, type JobRow, type RunRow } from "./runs.ts";
+import { callOutputs } from "../actions/reusable.ts";
+import { blockedByConcurrency, getRun, listJobs, refreshRunStatus, type ConclusionValue, type JobRow, type RunRow } from "./runs.ts";
 import { secretsFor, listVariables } from "./secrets.ts";
 
 export const RUNNER_TOKEN_PREFIX = "bhr_";
@@ -149,16 +150,26 @@ export function labelsMatch(jobLabels: string[], runnerLabels: string[]): boolea
   return jobLabels.every((label) => have.has(label.toLowerCase()));
 }
 
+/**
+ * The keys a job can be waited on by: its own, and — when it came out of a reusable workflow — the
+ * calling job's, so `needs: [deploy]` waits for every job the call expanded into.
+ */
+function groupKeys(job: JobRow): string[] {
+  return job.parent_key && job.parent_key !== job.job_key ? [job.job_key, job.parent_key] : [job.job_key];
+}
+
 /** The `needs` context: what each completed job concluded and what it output. */
-function needsContext(jobs: JobRow[]): Record<string, Json> {
+export function needsContext(jobs: JobRow[]): Record<string, Json> {
   const out: Record<string, Json> = {};
   for (const job of jobs) {
     if (job.status !== "completed") continue;
-    const existing = out[job.job_key] as { result: string; outputs: Record<string, Json> } | undefined;
-    const outputs = { ...(existing?.outputs ?? {}), ...(JSON.parse(job.outputs_json) as Record<string, Json>) };
-    // A matrix job's `needs` entry is the worst of its legs, as on GitHub.
-    const result = existing && existing.result !== "success" ? existing.result : (job.conclusion ?? "skipped");
-    out[job.job_key] = { result, outputs };
+    for (const key of groupKeys(job)) {
+      const existing = out[key] as { result: string; outputs: Record<string, Json> } | undefined;
+      const outputs = { ...(existing?.outputs ?? {}), ...(JSON.parse(job.outputs_json) as Record<string, Json>) };
+      // A matrix job's `needs` entry is the worst of its legs, as on GitHub.
+      const result = existing && existing.result !== "success" ? existing.result : (job.conclusion ?? "skipped");
+      out[key] = { result, outputs };
+    }
   }
   return out;
 }
@@ -179,7 +190,9 @@ interface Eligibility {
 export function eligibility(job: JobRow, siblings: JobRow[], run: RunRow, contexts: Contexts): Eligibility {
   const needs = JSON.parse(job.needs_json) as string[];
   const byKey = new Map<string, JobRow[]>();
-  for (const sibling of siblings) byKey.set(sibling.job_key, [...(byKey.get(sibling.job_key) ?? []), sibling]);
+  for (const sibling of siblings) {
+    for (const key of groupKeys(sibling)) byKey.set(key, [...(byKey.get(key) ?? []), sibling]);
+  }
 
   for (const need of needs) {
     const legs = byKey.get(need) ?? [];
@@ -212,6 +225,25 @@ export interface JobAssignment {
   lease_expires_at: string;
 }
 
+/**
+ * The secrets this job is allowed to see. An ordinary job sees the repo's; one that came out of a
+ * reusable workflow sees only what the caller passed — `inherit` hands on the caller's own set, and
+ * a mapping hands on exactly the named ones, renamed.
+ */
+export function secretsForJob(db: Database, repo: Repo, run: RunRow, job: JobRow): Record<string, string> {
+  if (run.secrets_allowed !== 1) return {};
+  const available = secretsFor(db, repo);
+  if (job.secrets_json === null) return available;
+  const spec = JSON.parse(job.secrets_json) as "inherit" | Record<string, string>;
+  if (spec === "inherit") return available;
+  const out: Record<string, string> = {};
+  for (const [name, source] of Object.entries(spec)) {
+    const value = available[source];
+    if (value !== undefined) out[name] = value;
+  }
+  return out;
+}
+
 /** The contexts a job needs before it starts, minus `needs`, which is computed from its siblings. */
 function baseContexts(db: Database, repo: Repo, run: RunRow, job: JobRow): Contexts {
   return {
@@ -234,9 +266,9 @@ function baseContexts(db: Database, repo: Repo, run: RunRow, job: JobRow): Conte
       actor: "",
     },
     vars: listVariables(db, repo),
-    secrets: run.secrets_allowed ? secretsFor(db, repo) : {},
+    secrets: secretsForJob(db, repo, run, job),
     needs: {},
-    inputs: {},
+    inputs: JSON.parse(job.inputs_json) as Json,
     env: {},
     matrix: null,
     job: {},
@@ -265,6 +297,8 @@ export function acquireJob(db: Database, runner: RunnerRow, leaseMs = LEASE_SECO
     if (!run || !repo) continue;
     if (runner.scope_type === "repo" && runner.scope_id !== String(repo.id)) continue;
     if (runner.scope_type === "org" && runner.scope_id !== repo.owner_org_id) continue;
+    // A run waiting on its concurrency group hands out nothing until the older run finishes.
+    if (blockedByConcurrency(db, run)) continue;
 
     const siblings = listJobs(db, run.id);
     const contexts = baseContexts(db, repo, run, job);
@@ -275,6 +309,7 @@ export function acquireJob(db: Database, runner: RunnerRow, leaseMs = LEASE_SECO
       continue;
     }
     if (!labelsMatch(JSON.parse(job.labels_json) as string[], runnerLabels)) continue;
+    if (!claimJobConcurrency(db, job)) continue;
 
     const token = randomToken(JOB_TOKEN_PREFIX);
     const lease = iso(leaseMs);
@@ -291,6 +326,27 @@ export function acquireJob(db: Database, runner: RunnerRow, leaseMs = LEASE_SECO
     return { job: claimed, run, repo, token, lease_expires_at: lease };
   }
   return null;
+}
+
+/**
+ * Job-level `concurrency:`. Only one job of a group runs at a time; with `cancel-in-progress` the
+ * one already running is told to stop and this one goes ahead, and without it this one waits.
+ */
+function claimJobConcurrency(db: Database, job: JobRow): boolean {
+  if (!job.concurrency_group) return true;
+  const running = db
+    .query<JobRow, [string, number]>("SELECT * FROM workflow_jobs WHERE concurrency_group = ? AND status = 'in_progress' AND id <> ?")
+    .all(job.concurrency_group, job.id);
+  if (running.length === 0) return true;
+  if (job.cancel_in_progress !== 1) return false;
+  for (const other of running) {
+    // A zeroed lease is how a cancel reaches a runner: it stops at its next heartbeat.
+    db.query("UPDATE workflow_jobs SET lease_expires_at = '1970-01-01T00:00:00.000Z', error = COALESCE(error, ?) WHERE id = ?").run(
+      `superseded by another job in concurrency group ${job.concurrency_group}`,
+      other.id,
+    );
+  }
+  return true;
 }
 
 /** The job the caller's token belongs to, still leased. Used by the log, step and artifact routes. */
@@ -359,8 +415,37 @@ export function finishJob(db: Database, jobId: number, result: Completion): JobR
       result.error ?? null,
       jobId,
     );
-  if (row) refreshRunStatus(db, row.run_id);
+  if (row) {
+    recordCallOutputs(db, row);
+    refreshRunStatus(db, row.run_id);
+  }
   return row ?? null;
+}
+
+/**
+ * When the last job of a reusable-workflow call finishes, the call's own `outputs:` are evaluated
+ * against that group's job outputs and stored, so a job that `needs:` the *calling* job reads what
+ * the called workflow declared rather than a merge of its internals.
+ */
+function recordCallOutputs(db: Database, job: JobRow): void {
+  if (!job.parent_key || !job.call_outputs_json) return;
+  const group = db.query<JobRow, [number, string]>("SELECT * FROM workflow_jobs WHERE run_id = ? AND parent_key = ?").all(job.run_id, job.parent_key);
+  if (group.some((row) => row.status !== "completed")) return;
+  const jobs: Record<string, { result: string; outputs: Record<string, Json> }> = {};
+  for (const row of group) {
+    const key = row.exec_job_key ?? row.job_key;
+    const existing = jobs[key];
+    jobs[key] = {
+      result: existing && existing.result !== "success" ? existing.result : (row.conclusion ?? "skipped"),
+      outputs: { ...(existing?.outputs ?? {}), ...(JSON.parse(row.outputs_json) as Record<string, Json>) },
+    };
+  }
+  const outputs = callOutputs(JSON.parse(job.call_outputs_json) as Record<string, string>, jobs);
+  if (Object.keys(outputs).length === 0) return;
+  db.query("UPDATE workflow_jobs SET outputs_json = ? WHERE id = ?").run(
+    JSON.stringify({ ...(JSON.parse(job.outputs_json) as Record<string, string>), ...outputs }),
+    job.id,
+  );
 }
 
 /**

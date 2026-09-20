@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AppLink } from "@/components/app-link";
 import { RunStatus } from "@/components/actions/run-status";
+import { DispatchForm } from "@/components/actions/dispatch-form";
 import { useRuns, useWorkflows } from "@/components/actions/use-actions";
+import { useRepo } from "@/components/repo/use-repo";
 import { RelativeTime } from "@/components/relative-time";
 import { Box, BoxHeader, Pill, Sha } from "@/components/repo/bits";
 import { RepoBar, RepoBody } from "@/components/repo/repo-bar";
@@ -14,6 +16,7 @@ export const Route = createFileRoute("/_authenticated/$owner_/$repo/actions/")({
 function RunsPage() {
   const { owner, repo } = Route.useParams();
   const { workflow } = Route.useSearch();
+  const { data: repoInfo } = useRepo(owner, repo);
   const workflows = useWorkflows(owner, repo);
   const runs = useRuns(owner, repo, { workflow });
   const list = runs.data?.workflow_runs ?? [];
@@ -34,7 +37,12 @@ function RunsPage() {
             {w.name}
           </AppLink>
         ))}
-        {runs.data && <span className="ml-auto text-[var(--mu)]">{runs.data.total_count} runs</span>}
+        <span className="ml-auto flex items-center gap-2">
+          {runs.data && <span className="text-[var(--mu)]">{runs.data.total_count} runs</span>}
+          {(repoInfo?.permission === "write" || repoInfo?.permission === "admin") && (
+            <DispatchForm owner={owner} repo={repo} workflows={workflows.data?.workflows ?? []} defaultBranch={repoInfo.default_branch} />
+          )}
+        </span>
       </RepoBar>
 
       <RepoBody>

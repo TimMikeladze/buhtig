@@ -14,6 +14,8 @@ import { getUserById } from "../services/users.ts";
 import {
   ACQUIRE_TIMEOUT_MS,
   acquireJob,
+  needsContext,
+  secretsForJob,
   heartbeat,
   finishJob,
   registerRunner,
@@ -23,7 +25,7 @@ import {
   type RunnerRow,
 } from "../services/runners.ts";
 import { appendLogs, getJob, listJobs, type JobRow } from "../services/runs.ts";
-import { listVariables, secretsFor } from "../services/secrets.ts";
+import { listVariables } from "../services/secrets.ts";
 import { ApiError, parseBody, unauthorized } from "./errors.ts";
 import { ctxOf } from "./access.ts";
 
@@ -149,6 +151,10 @@ function assignmentJson(c: RunnerContext, assignment: JobAssignment) {
       matrix: JSON.parse(job.matrix_json) as Json,
       labels: JSON.parse(job.labels_json) as string[],
       attempt: job.attempts,
+      // What to run inside `workflow_content`: for a job that came out of a reusable workflow this
+      // is the job as *that* workflow names it, not the prefixed key the run knows it by.
+      exec: { job_key: job.exec_job_key ?? job.job_key, leg_id: job.exec_leg_id ?? job.leg_id },
+      parent_key: job.parent_key,
     },
     run: {
       id: run.id,
@@ -172,7 +178,9 @@ function assignmentJson(c: RunnerContext, assignment: JobAssignment) {
       clone_url: `${ctx.url}/${repo.owner}/${repo.name}.git`,
       default_branch: repo.default_branch,
     },
-    workflow_content: run.workflow_content,
+    // A called job carries its own source; everything else runs the run's workflow.
+    workflow_content: job.workflow_content ?? run.workflow_content,
+    workflow_path: job.workflow_path ?? run.workflow_path,
     contexts: jobContexts(c, assignment, actor?.username ?? ""),
     token,
     server_url: ctx.url,
@@ -186,8 +194,8 @@ function assignmentJson(c: RunnerContext, assignment: JobAssignment) {
 function jobContexts(c: RunnerContext, assignment: JobAssignment, actor: string): Record<string, Json> {
   const ctx = ctxOf(c);
   const { run, repo, job, token } = assignment;
-  // A fork pull request gets no secrets at all; the job token it does get is read-only.
-  const secrets = run.secrets_allowed === 1 ? secretsFor(ctx.db, repo) : {};
+  // A fork pull request gets no secrets at all, and a called workflow only what it was passed.
+  const secrets = secretsForJob(ctx.db, repo, run, job);
   return {
     github: {
       event_name: run.event,
@@ -221,19 +229,10 @@ function jobContexts(c: RunnerContext, assignment: JobAssignment, actor: string)
     vars: listVariables(ctx.db, repo),
     secrets: { ...secrets, GITHUB_TOKEN: token },
     needs: needsFor(ctx.db, run.id, job.id),
-    inputs: {},
+    inputs: JSON.parse(job.inputs_json) as Json,
   };
 }
 
 function needsFor(db: Database, runId: number, selfId: number): Json {
-  const out: Record<string, Json> = {};
-  for (const sibling of listJobs(db, runId)) {
-    if (sibling.status !== "completed" || sibling.id === selfId) continue;
-    const existing = out[sibling.job_key] as { result: string; outputs: Record<string, Json> } | undefined;
-    out[sibling.job_key] = {
-      result: existing && existing.result !== "success" ? existing.result : (sibling.conclusion ?? "skipped"),
-      outputs: { ...(existing?.outputs ?? {}), ...(JSON.parse(sibling.outputs_json) as Record<string, Json>) },
-    };
-  }
-  return out;
+  return needsContext(listJobs(db, runId).filter((sibling) => sibling.id !== selfId)) as Json;
 }

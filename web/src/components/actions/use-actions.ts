@@ -47,12 +47,23 @@ export interface WorkflowJob {
   completed_at: string | null;
 }
 
+/** One `workflow_dispatch` input, as the workflow declares it. */
+export interface InputSpec {
+  type: "string" | "number" | "boolean" | "choice" | "environment";
+  required: boolean;
+  description?: string;
+  default?: string;
+  options?: string[];
+}
+
 export interface WorkflowSummary {
   id: string;
   name: string;
   path: string;
   state: "active" | "invalid";
   errors: { message: string; line?: number; col?: number }[];
+  /** The "Run workflow" form: null when the workflow has no `workflow_dispatch`. */
+  dispatch: Record<string, InputSpec> | null;
   last_run: WorkflowRun | null;
 }
 
@@ -142,6 +153,19 @@ export function useJobLog(owner: string, repo: string, jobId: number | null, liv
   }, [owner, repo, jobId, live]);
 
   return lines;
+}
+
+/** Starts a run by hand. The server validates the inputs again and is the one that decides. */
+export function useDispatch(owner: string, repo: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { workflow: string; ref: string; inputs: Record<string, string | number | boolean> }) =>
+      api.post<WorkflowRun>(repoPath(owner, repo, `/actions/workflows/${encodeURIComponent(input.workflow)}/dispatches`), {
+        ref: input.ref,
+        inputs: input.inputs,
+      }),
+    onSuccess: () => client.invalidateQueries({ queryKey: actionsKey(owner, repo) }),
+  });
 }
 
 export function useRunActions(owner: string, repo: string, runId: number) {

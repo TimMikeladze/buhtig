@@ -198,3 +198,68 @@ silently drops work.
 - **Blob URLs are signed, not stored.** The HMAC covers direction, kind and id,
   so a leaked URL cannot be edited into one for another blob and nothing extra
   has to be persisted to check it.
+
+## 7. The three that were left open
+
+Shipped after the six, in one pass, because each turned out to need the same
+seam: expansion at record time.
+
+### Reusable workflows (`jobs.<id>.uses`)
+
+`src/actions/reusable.ts` expands a call **on the server, once, when the run is
+recorded**. The called workflow is resolved (a local path out of the run's own
+commit; `owner/repo/path@ref` through the same SHA-keyed cache actions use),
+parsed, planned, and its jobs become rows of the calling run.
+
+Decisions:
+
+- **Expansion, not delegation.** A runner never resolves a call: each row
+  carries the source it runs (`workflow_jobs.workflow_content`) and the job and
+  leg as *that* file names them (`exec_job_key`, `exec_leg_id`). The runner's
+  code did not change — it was already "parse the workflow you were handed and
+  run this leg".
+- **Two keys per row.** A row keeps its own `job_key` (`build / compile`) and
+  the calling job's `parent_key` (`build`). `needs` are matched against either,
+  so a call's internal `needs` work *and* `needs: [build]` on the caller waits
+  for the whole group.
+- **A group's outputs are the ones it declared.** When the last row of a group
+  finishes, `on.workflow_call.outputs` is evaluated against that group's job
+  outputs and written back, so `needs.build.outputs.artifact` is what the called
+  workflow promised rather than a merge of its internals.
+- **Secrets are passed by name, never by value.** `secrets: NAME: ${{
+  secrets.OTHER }}` is read *without* evaluating it, and the row stores
+  `{NAME: OTHER}`. Anything more complex than a plain `${{ secrets.X }}` is a
+  plan-time error, because the alternative is a secret value in a queue row.
+  `inherit` composes with what the caller itself was given, so a chain of calls
+  narrows and never widens.
+- Nesting is flattened breadth-first with GitHub's four-level limit; the fifth
+  is an error rather than a silent stop.
+
+### `concurrency:` groups
+
+Workflow level on `workflow_runs`, job level on `workflow_jobs`, both with
+`cancel-in-progress`. The rule is GitHub's: one runs, one waits, a third
+replaces the waiter.
+
+- The *waiting* run stays `queued` — `acquireJob` skips any job whose run has an
+  older, unfinished run in its group. There is no separate "pending" state to
+  get out of step with reality.
+- Cancelling something already running is a **message**: the lease is zeroed,
+  the runner hears `cancelled: true` on its next heartbeat and reports back.
+  That is why a cancelled run stays `in_progress` for a moment — the queue never
+  pretends a step stopped before it did.
+- This is the part the v0.6 spec said it would not ship without cancel-in-progress
+  semantics, and that is exactly what took the work.
+
+### `workflow_dispatch` from the UI
+
+`POST /actions/workflows/:workflow/dispatches` resolves the ref to a commit,
+reads the workflow **at that commit**, validates the inputs against what it
+declares (required, defaults, `number`/`boolean` coercion, `choice` options) and
+records the run. The Actions tab builds the form from the same declaration the
+server validates against, so the form is a convenience and not the check.
+
+One asymmetry worth recording: `convertWorkflowTemplate` keeps a
+`workflow_dispatch` input's `default` but drops a `workflow_call` input's, so
+both are read off the raw token tree in `model.ts` — the same reason the
+execution model lives there.

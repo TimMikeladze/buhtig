@@ -101,7 +101,10 @@ speaking the protocols the official actions hard-code, and the GitHub-shaped
 `/actions` API with the Actions tab on top of it.
 `docs/actions-runtime-spec.md` has the build plan and the decisions.
 
-Still open there: reusable workflows (`jobs.<id>.uses`), `concurrency:` groups,
-`workflow_dispatch` from the UI, and a runner pool view for operators. Forks
-remain unimplemented product-wide, so the fork-PR secret gate exists and has
-nothing to gate yet.
+Those three — reusable workflows, `concurrency:` groups and `workflow_dispatch`
+from the UI — shipped in the same version, right after the six steps.
+
+Still open there: the `workflow_run` and `repository_dispatch` triggers,
+deployment environments and their approvals, and a runner pool view for
+operators. Forks remain unimplemented product-wide, so the fork-PR secret gate
+exists and has nothing to gate yet.

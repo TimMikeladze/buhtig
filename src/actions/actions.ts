@@ -94,8 +94,9 @@ async function readActionYaml(dir: string): Promise<ActionDefinition> {
 /**
  * Fetches `owner/repo@ref` into the cache and returns its directory. The ref is resolved to a SHA
  * first so the cache entry is immutable — a moved tag gives a new entry rather than mutating one.
+ * Reusable workflows are fetched the same way, which is why this is exported.
  */
-async function fetchAction(owner: string, repo: string, ref: string, opts: ResolveOptions): Promise<string> {
+export async function fetchRepoAtRef(owner: string, repo: string, ref: string, opts: ResolveOptions): Promise<string> {
   if (!allowed(owner, repo, opts.allow)) throw new ActionError(`action ${owner}/${repo} is not in BUHTIG_ACTIONS_ALLOW`);
   const url = `${(opts.registry ?? DEFAULT_REGISTRY).replace(/\/$/, "")}/${owner}/${repo}`;
   const sha = /^[0-9a-f]{40}$/.test(ref) ? ref : await resolveRemoteRef(url, ref, `${owner}/${repo}`);
@@ -133,7 +134,7 @@ export async function resolveAction(uses: string, opts: ResolveOptions): Promise
   }
   const parsed = parseUses(uses);
   if (!parsed) throw new ActionError(`unsupported \`uses\`: ${uses}`);
-  const root = await fetchAction(parsed.owner, parsed.repo, parsed.ref, opts);
+  const root = await fetchRepoAtRef(parsed.owner, parsed.repo, parsed.ref, opts);
   return readActionYaml(parsed.subdir ? join(root, parsed.subdir) : root);
 }
 

@@ -370,6 +370,27 @@ CREATE UNIQUE INDEX actions_caches_entry ON actions_caches(repo_id, scope, key, 
 CREATE INDEX actions_caches_lookup ON actions_caches(repo_id, key);
 `;
 
+
+const M014_REUSABLE_AND_CONCURRENCY = `
+ALTER TABLE workflow_jobs ADD COLUMN parent_key TEXT;
+ALTER TABLE workflow_jobs ADD COLUMN workflow_content TEXT;
+ALTER TABLE workflow_jobs ADD COLUMN workflow_path TEXT;
+ALTER TABLE workflow_jobs ADD COLUMN exec_job_key TEXT;
+ALTER TABLE workflow_jobs ADD COLUMN exec_leg_id TEXT;
+ALTER TABLE workflow_jobs ADD COLUMN inputs_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE workflow_jobs ADD COLUMN secrets_json TEXT;
+ALTER TABLE workflow_jobs ADD COLUMN call_outputs_json TEXT;
+ALTER TABLE workflow_jobs ADD COLUMN concurrency_group TEXT;
+ALTER TABLE workflow_jobs ADD COLUMN cancel_in_progress INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX workflow_jobs_parent ON workflow_jobs(run_id, parent_key);
+CREATE INDEX workflow_jobs_concurrency ON workflow_jobs(concurrency_group) WHERE concurrency_group IS NOT NULL;
+
+ALTER TABLE workflow_runs ADD COLUMN concurrency_group TEXT;
+ALTER TABLE workflow_runs ADD COLUMN cancel_in_progress INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE workflow_runs ADD COLUMN inputs_json TEXT NOT NULL DEFAULT '{}';
+CREATE INDEX workflow_runs_concurrency ON workflow_runs(repo_id, concurrency_group) WHERE concurrency_group IS NOT NULL;
+`;
+
 export const migrations: Migration[] = [
   { id: 1, name: "settings", sql: M001_SETTINGS },
   { id: 2, name: "tokens", sql: M002_TOKENS },
@@ -384,4 +405,5 @@ export const migrations: Migration[] = [
   { id: 11, name: "mirror_hydration", sql: M011_MIRROR_HYDRATION },
   { id: 12, name: "actions", sql: M012_ACTIONS },
   { id: 13, name: "actions_storage", sql: M013_ACTIONS_STORAGE },
+  { id: 14, name: "reusable_and_concurrency", sql: M014_REUSABLE_AND_CONCURRENCY },
 ];
