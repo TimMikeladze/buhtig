@@ -4,8 +4,9 @@
  * The host backend spawns processes on this machine and has **no boundary** — it is right for
  * `buhtig actions run` and for a single-tenant runner, and wrong for anything that accepts
  * workflows from people you would not give a shell to. The docker backend puts one container
- * around the whole job: no docker socket, dropped capabilities, no new privileges, a read-only root
- * with tmpfs where a job needs to write, and three bind mounts.
+ * around the whole job: no docker socket, every capability dropped but `DAC_OVERRIDE` (without it
+ * a container root cannot read the step script on a bind mount it does not own), no new
+ * privileges, a read-only root with tmpfs where a job needs to write, and three bind mounts.
  *
  * | host | container |
  * | --- | --- |
@@ -138,6 +139,11 @@ export class DockerBackend implements Backend {
       this.network,
       "--cap-drop",
       "ALL",
+      // The one capability added back: the bind-mounted workspace, temp and cache are owned by the
+      // user running the runner, and a container root with no DAC_OVERRIDE cannot read the step
+      // script or write `$GITHUB_OUTPUT`. It grants nothing outside this job's own filesystem.
+      "--cap-add",
+      "DAC_OVERRIDE",
       "--security-opt",
       "no-new-privileges",
       "-v",
@@ -220,6 +226,8 @@ export async function spawnDockerAction(
     "--rm",
     "--cap-drop",
     "ALL",
+    "--cap-add",
+    "DAC_OVERRIDE",
     "--security-opt",
     "no-new-privileges",
     "-v",

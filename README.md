@@ -477,9 +477,11 @@ and the credential for the artifact and cache services.
 machine, which is correct for a single-tenant box and wrong for anything where
 someone who can push a branch is not someone you would give a shell to. The
 default backend is `docker` — one container per job, no docker socket mounted,
-`--cap-drop ALL`, `--security-opt no-new-privileges`, a read-only root with
-tmpfs for `/tmp` and `/home`, and bind mounts for the workspace, the job temp
-directory and the actions cache. `--backend host` refuses to start without
+`--cap-drop ALL --cap-add DAC_OVERRIDE` (without that one capability a container
+root cannot read the step script on a mount it does not own),
+`--security-opt no-new-privileges`, a read-only root with tmpfs for `/tmp` and
+`/home`, and bind mounts for the workspace, the job temp directory and the
+actions cache. `--backend host` refuses to start without
 `--unsafe-host`.
 
 `runs-on: ubuntu-latest` means whatever the operator's `--image` map says it

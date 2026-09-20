@@ -114,7 +114,8 @@ interface Backend {
 The host backend is the identity mapping over `Bun.spawn`. The docker backend
 starts one container per job — image from `container:` or from the runner's
 label map (`--image ubuntu-latest=catthehacker/ubuntu:act-22.04`), no docker
-socket mounted, `--cap-drop ALL`, `--security-opt no-new-privileges`, a
+socket mounted, `--cap-drop ALL --cap-add DAC_OVERRIDE`,
+`--security-opt no-new-privileges`, a
 read-only root with tmpfs for `/tmp` and `/home`, and three bind mounts:
 
 | host | container |
@@ -188,6 +189,12 @@ silently drops work.
 - **`--read-only` needs an escape hatch.** Actions that install into `/usr/local`
   (`setup-node` does) cannot run on a read-only root, so `--writable-root` opts
   out of that one control while keeping the rest.
+- **`--cap-drop ALL` alone breaks every job on Linux.** The bind mounts are owned
+  by the user running the runner; a container root without `CAP_DAC_OVERRIDE`
+  cannot read the step script or write `$GITHUB_OUTPUT`. macOS hides this,
+  because Docker Desktop's file sharing remaps ownership — CI on Linux did not.
+  That one capability is added back; it reaches nothing outside the job's own
+  filesystem.
 - **Blob URLs are signed, not stored.** The HMAC covers direction, kind and id,
   so a leaked URL cannot be edited into one for another blob and nothing extra
   has to be persisted to check it.
