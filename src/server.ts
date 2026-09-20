@@ -17,6 +17,7 @@ import { teamsRouter } from "./api/teams.ts";
 import { usersRouter } from "./api/users.ts";
 import { invitationsRouter } from "./api/invitations.ts";
 import { rateLimit } from "./api/ratelimit.ts";
+import { actionsRouter } from "./api/actions.ts";
 import { runnersRouter } from "./api/runners.ts";
 import { actionsCacheRouter, actionsResultsRouter } from "./api/actions-results.ts";
 import { authConfigFromEnv, type Auth } from "./auth/better-auth.ts";
@@ -139,6 +140,7 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   api.route("/", issuesRouter);
   api.route("/", pullsRouter);
   api.route("/", protectionsRouter);
+  if (ctx.features.actions) api.route("/", actionsRouter);
   api.route("/", webhooksRouter);
   app.route("/api/v1", api);
 
