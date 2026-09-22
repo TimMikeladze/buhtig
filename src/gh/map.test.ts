@@ -68,20 +68,31 @@ describe("mapIssue / mapPull", () => {
     expect(m.mapIssue({ ...ghIssue, pull_request: {} }).kind).toBe("pull");
   });
 
-  test("a pull maps head, base and mergeability", () => {
+  test("a pull maps head, base, draft, reviewers and mergeability", () => {
     const pull = m.mapPull({
       ...ghIssue,
       pull_request: {},
       head: { ref: "feature", sha: "abc" },
       base: { ref: "main", sha: "def" },
+      draft: true,
+      requested_reviewers: [{ id: 9, login: "reviewer" }],
       merged: false,
       mergeable: true,
       merge_commit_sha: null,
     });
-    expect(pull.head).toEqual({ ref: "feature", sha: "abc" });
+    expect(pull.head).toMatchObject({ ref: "feature", sha: "abc", repo: null, label: "feature" });
+    expect(pull.draft).toBe(true);
+    expect(pull.requested_reviewers).toEqual(["reviewer"]);
     expect(pull.mergeable_state).toBe("clean");
     expect(m.mapPull({ ...ghIssue, pull_request: {}, mergeable: false }).mergeable_state).toBe("conflict");
     expect(m.mapPull({ ...ghIssue, pull_request: {}, mergeable: null }).mergeable_state).toBe("unknown");
+    // A fork head carries its repo and the owner:branch label.
+    const forked = m.mapPull({
+      ...ghIssue,
+      pull_request: {},
+      head: { ref: "feature", sha: "abc", repo: { full_name: "someone/repo", owner: { login: "someone" } } },
+    });
+    expect(forked.head).toMatchObject({ repo: "someone/repo", label: "someone:feature" });
   });
 });
 

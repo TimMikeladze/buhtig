@@ -20,6 +20,12 @@ interface GhRepo {
   created_at?: string;
   owner: { login: string; type?: string };
   permissions?: { admin?: boolean; maintain?: boolean; push?: boolean; triage?: boolean; pull?: boolean };
+  archived?: boolean;
+  topics?: string[];
+  fork?: boolean;
+  parent?: { full_name: string } | null;
+  forks_count?: number;
+  stargazers_count?: number;
 }
 
 interface GhPerson {
@@ -76,6 +82,16 @@ interface GhIssue {
   created_at?: string;
   updated_at?: string;
   pull_request?: unknown;
+  milestone?: {
+    number: number;
+    title: string;
+    description?: string | null;
+    due_on?: string | null;
+    state?: string;
+    open_issues?: number;
+    closed_issues?: number;
+    created_at?: string;
+  } | null;
 }
 
 interface GhComment {
@@ -87,8 +103,10 @@ interface GhComment {
 }
 
 export interface GhPull extends GhIssue {
-  head?: { ref?: string; sha?: string };
-  base?: { ref?: string; sha?: string };
+  head?: { ref?: string; sha?: string; repo?: { full_name?: string; owner?: { login?: string } | null } | null };
+  base?: { ref?: string; sha?: string; repo?: { full_name?: string } | null };
+  draft?: boolean;
+  requested_reviewers?: GhUser[] | null;
   merged?: boolean;
   merged_at?: string | null;
   merged_by?: GhUser | null;
@@ -166,8 +184,17 @@ export function mapRepo(r: GhRepo) {
     description: r.description ?? "",
     visibility: (r.visibility === "internal" || r.visibility === "private" ? r.visibility : "public") as "internal" | "private" | "public",
     default_branch: r.default_branch ?? "",
+    archived: r.archived === true,
+    fork: r.fork === true,
+    parent: r.parent?.full_name ?? null,
+    forks_count: r.forks_count ?? 0,
+    topics: r.topics ?? [],
+    stargazers_count: r.stargazers_count ?? 0,
+    // gh mode never learns whether the token's user starred the repo without another API round-trip; the star button still works.
+    starred: false,
     created_at: r.created_at ?? "",
     permission,
+    raw_permission: permission,
   };
 }
 
@@ -244,6 +271,20 @@ export function mapIssue(i: GhIssue) {
     user: mapUserRef(i.user),
     labels: (i.labels ?? []).map(mapLabel),
     assignees: (i.assignees ?? []).map(mapUserRef),
+    milestone: i.milestone
+      ? {
+          number: i.milestone.number ?? 0,
+          title: i.milestone.title ?? "",
+          description: i.milestone.description ?? "",
+          due_on: i.milestone.due_on ?? null,
+          state: (i.milestone.state === "closed" ? "closed" : "open") as "open" | "closed",
+          open_issues: i.milestone.open_issues ?? 0,
+          closed_issues: i.milestone.closed_issues ?? 0,
+          created_at: i.milestone.created_at ?? "",
+          closed_at: null,
+          creator: null,
+        }
+      : null,
     comments: i.comments ?? 0,
     closed_at: i.closed_at ?? null,
     created_at: i.created_at ?? "",
@@ -269,10 +310,20 @@ export function mapReview(r: GhReview, pullNumber: number) {
 
 export function mapPull(p: GhPull, counts?: { approvals: number; changes_requested: number }) {
   const mergeable = p.mergeable;
+  const headRepo = p.head?.repo?.full_name ?? null;
+  const headOwner = p.head?.repo?.owner?.login ?? null;
   return {
     ...mapIssue(p),
-    head: { ref: p.head?.ref ?? "", sha: p.head?.sha ?? "" },
+    head: {
+      ref: p.head?.ref ?? "",
+      sha: p.head?.sha ?? "",
+      repo: headRepo,
+      // GitHub's label for a cross-repo head is `owner:branch`; locally it is just the branch.
+      label: headOwner ? `${headOwner}:${p.head?.ref ?? ""}` : (p.head?.ref ?? ""),
+    },
     base: { ref: p.base?.ref ?? "", sha: p.base?.sha ?? "" },
+    requested_reviewers: (p.requested_reviewers ?? []).map((u) => u.login).filter(Boolean),
+    draft: p.draft === true,
     merged: p.merged ?? false,
     merged_at: p.merged_at ?? null,
     merged_by: p.merged_by ? mapUserRef(p.merged_by) : null,
