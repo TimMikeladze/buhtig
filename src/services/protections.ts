@@ -14,6 +14,7 @@ export interface BranchProtection {
   block_deletion: boolean;
   require_pr: boolean;
   required_approvals: number;
+  require_codeowners: boolean;
   created_at: string;
 }
 
@@ -23,6 +24,8 @@ export interface NewProtection {
   block_deletion?: boolean;
   require_pr?: boolean;
   required_approvals?: number;
+  /** Changed files need an approving review from one of their CODEOWNERS owners. */
+  require_codeowners?: boolean;
 }
 
 export type ProtectionPatch = Partial<Omit<NewProtection, "pattern">>;
@@ -34,6 +37,7 @@ interface Row {
   block_deletion: number;
   require_pr: number;
   required_approvals: number;
+  require_codeowners: number;
   created_at: string;
 }
 
@@ -46,6 +50,7 @@ const toProtection = (r: Row): BranchProtection => ({
   block_deletion: r.block_deletion === 1,
   require_pr: r.require_pr === 1,
   required_approvals: r.required_approvals,
+  require_codeowners: r.require_codeowners === 1,
   created_at: r.created_at,
 });
 
@@ -101,10 +106,10 @@ export function createProtection(db: Database, repoId: number, input: NewProtect
     throw new ServiceError("conflict", `a rule for ${pattern} already exists`);
   }
   const row = db
-    .query<Row, [number, string, number, number, number, number]>(
-      "INSERT INTO branch_protections (repo_id, pattern, block_force_push, block_deletion, require_pr, required_approvals) VALUES (?, ?, ?, ?, ?, ?) RETURNING *",
+    .query<Row, [number, string, number, number, number, number, number]>(
+      "INSERT INTO branch_protections (repo_id, pattern, block_force_push, block_deletion, require_pr, required_approvals, require_codeowners) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *",
     )
-    .get(repoId, pattern, (input.block_force_push ?? true) ? 1 : 0, (input.block_deletion ?? true) ? 1 : 0, input.require_pr ? 1 : 0, approvals) as Row;
+    .get(repoId, pattern, (input.block_force_push ?? true) ? 1 : 0, (input.block_deletion ?? true) ? 1 : 0, input.require_pr ? 1 : 0, approvals, input.require_codeowners ? 1 : 0) as Row;
   return toProtection(row);
 }
 
@@ -112,11 +117,12 @@ export function updateProtection(db: Database, repoId: number, id: number, patch
   const cur = getProtection(db, repoId, id);
   const next = { ...cur, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) } as BranchProtection;
   checkApprovals(next.required_approvals);
-  db.query("UPDATE branch_protections SET block_force_push = ?, block_deletion = ?, require_pr = ?, required_approvals = ? WHERE id = ?").run(
+  db.query("UPDATE branch_protections SET block_force_push = ?, block_deletion = ?, require_pr = ?, required_approvals = ?, require_codeowners = ? WHERE id = ?").run(
     next.block_force_push ? 1 : 0,
     next.block_deletion ? 1 : 0,
     next.require_pr ? 1 : 0,
     next.required_approvals,
+    next.require_codeowners ? 1 : 0,
     id,
   );
   return getProtection(db, repoId, id);
@@ -135,6 +141,11 @@ export function rulesFor(db: Database, repoId: number, branch: string): BranchPr
 /** Approving reviews a pull request into `branch` needs before it may merge (the strictest matching rule). */
 export function requiredApprovals(db: Database, repoId: number, branch: string): number {
   return Math.max(0, ...rulesFor(db, repoId, branch).map((p) => p.required_approvals));
+}
+
+/** True when any rule covering `branch` requires code-owner approval. */
+export function requiresCodeowners(db: Database, repoId: number, branch: string): boolean {
+  return rulesFor(db, repoId, branch).some((p) => p.require_codeowners);
 }
 
 export interface Rejection {

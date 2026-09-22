@@ -1,5 +1,6 @@
 import { git, repoPath } from "../git/exec.ts";
-import { createRepo, permissionFor, type Repo } from "./repos.ts";
+import { createRepo, getRepo, permissionFor, type Repo } from "./repos.ts";
+import { indexRepoCode } from "./search-index.ts";
 import { createOrg, setMember, type Org } from "./orgs.ts";
 import { createTeam, addTeamMember, grantTeamRepo } from "./teams.ts";
 import { createUser, type User } from "./users.ts";
@@ -202,6 +203,8 @@ export async function seedDemo(ctx: AppContext): Promise<DemoData> {
   );
 
   await seedActions(ctx, hello, demo);
+  // The demo writes refs directly, so the push listener never fires: index the code here.
+  for (const repo of [hello, getRepo(db, "demo", "notes")]) if (repo) await indexRepoCode(db, dataDir, repo);
   return { demo, acme, hello };
 }
 

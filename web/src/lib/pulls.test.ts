@@ -17,7 +17,7 @@ const pr = (over: Partial<PullRequest> = {}): PullRequest =>
     ...over,
   }) as PullRequest;
 
-const rule = (over: Partial<BranchProtection> = {}): BranchProtection => ({ id: 1, pattern: "main", block_force_push: true, block_deletion: true, require_pr: true, required_approvals: 1, created_at: "", ...over });
+const rule = (over: Partial<BranchProtection> = {}): BranchProtection => ({ id: 1, pattern: "main", block_force_push: true, block_deletion: true, require_pr: true, required_approvals: 1, require_codeowners: false, created_at: "", ...over });
 
 describe("compare range", () => {
   test("splits on the first ...", () => {

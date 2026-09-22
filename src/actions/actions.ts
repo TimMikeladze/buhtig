@@ -59,7 +59,12 @@ export interface ResolveOptions {
 
 export class ActionError extends Error {}
 
-/** `owner/repo/sub/path@ref` → its parts. Returns null for a local or docker reference. */
+/** One `owner`, `repo` or subdirectory segment: visible characters git and paths agree on, and never a relative-path escape or a leading option dash. */
+const SEGMENT = /^(?!\-)[A-Za-z0-9._-]+$/;
+/** A ref: the segment charset plus `/`, and never a leading dash (git option injection) or a `..` (reflog/query syntax). */
+const REF = /^(?!\-)(?![/])[A-Za-z0-9._/-]+$/;
+
+/** `owner/repo/sub/path@ref` → its parts. Returns null for a local or docker reference, or anything that could escape the cache or inject git options. */
 export function parseUses(uses: string): { owner: string; repo: string; subdir: string; ref: string } | null {
   if (uses.startsWith("./") || uses.startsWith("../") || uses.startsWith("docker://")) return null;
   const at = uses.lastIndexOf("@");
@@ -67,8 +72,9 @@ export function parseUses(uses: string): { owner: string; repo: string; subdir: 
   const path = uses.slice(0, at);
   const ref = uses.slice(at + 1);
   const parts = path.split("/");
-  if (parts.length < 2 || !parts[0] || !parts[1] || !ref) return null;
-  return { owner: parts[0], repo: parts[1], subdir: parts.slice(2).join("/"), ref };
+  if (parts.length < 2 || parts.some((p) => p === "." || p === ".." || !SEGMENT.test(p))) return null;
+  if (!ref || ref.includes("..") || !REF.test(ref)) return null;
+  return { owner: parts[0]!, repo: parts[1]!, subdir: parts.slice(2).join("/"), ref };
 }
 
 function allowed(owner: string, repo: string, allow: string[] | undefined): boolean {

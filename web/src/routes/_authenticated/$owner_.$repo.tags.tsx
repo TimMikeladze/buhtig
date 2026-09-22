@@ -30,6 +30,9 @@ function TagsPage() {
     <>
       <RepoBar>
         <RefTabs owner={owner} repo={name} active="tags" />
+        <AppLink href={`/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/releases`} className="text-[var(--mu)] hover:text-[var(--tx)]">
+          Releases →
+        </AppLink>
         {tags.data && <span className="text-[var(--mu)]">{list.length} {list.length === 1 ? "tag" : "tags"}</span>}
       </RepoBar>
       <RepoBody>

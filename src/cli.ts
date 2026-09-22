@@ -7,7 +7,10 @@ import { loadConfig } from "./config.ts";
 import { runPreReceive } from "./hook.ts";
 import { runActionsCli } from "./actions/cli.ts";
 import { runMirror } from "./mirror-cli.ts";
+import { runSearch } from "./search-cli.ts";
 import { runRunner } from "./runner-cli.ts";
+import { resolveGhToken } from "./gh/client.ts";
+import { startGhServer } from "./gh/server.ts";
 import { startServer, type RunningServer } from "./server.ts";
 import { seedDemo } from "./services/demo.ts";
 import { VERSION } from "./version.ts";
@@ -16,10 +19,14 @@ const USAGE = `buhtig — self-hostable git hosting in one binary
 
 Usage:
   buhtig serve [--port 7070] [--host 0.0.0.0] [--data ./buhtig-data]
+  buhtig gh [--port 7070] [--token <gh-token>]          (GitHub client: the UI served live
+                                                          from api.github.com; token also from
+                                                          $GH_TOKEN/$GITHUB_TOKEN or gh auth)
   buhtig admin <command>                         (create-user, create-token, set-password,
                                                   set-admin, set-banned, list-users,
                                                   delete-user, backup; run "buhtig admin")
   buhtig mirror <command>                        (add, list, sync, remove; run "buhtig mirror")
+  buhtig search <command>                        (reindex, stats; run "buhtig search")
   buhtig actions <command>                       (list, validate, run; run "buhtig actions")
   buhtig runner --url … --token …                (run queued Actions jobs; run "buhtig runner --help")
   buhtig demo [--port 7070]                      (seeded sample data on 127.0.0.1, signed in as "demo")
@@ -83,15 +90,34 @@ async function demo(argv: string[]): Promise<void> {
   console.log("This is a demo: the data is deleted when it stops. Ctrl-C to stop.");
 }
 
+async function ghMode(argv: string[]): Promise<void> {
+  const { values } = parseArgs({ args: argv, options: { port: { type: "string" }, host: { type: "string" }, token: { type: "string" } } });
+  const port = values.port ? Number(values.port) : undefined;
+  if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65535)) throw new Error(`invalid port: ${values.port}`);
+  const token = await resolveGhToken(values.token);
+  const server = await startGhServer({ port, host: values.host, token });
+  console.log(`buhtig gh on ${server.url}: your GitHub repos, issues and pull requests as ${server.login}, no sign-in.`);
+  console.log("Ctrl-C to stop.");
+  const shutdown = () => {
+    void server.stop().finally(() => process.exit(0));
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}
+
 async function main(argv: string[]): Promise<void> {
   const [cmd, ...rest] = argv;
   switch (cmd) {
     case "serve":
       return serve(rest);
+    case "gh":
+      return ghMode(rest);
     case "admin":
       return runAdmin(rest);
     case "mirror":
       return runMirror(rest);
+    case "search":
+      return runSearch(rest);
     case "actions":
       return runActionsCli(rest);
     case "runner":

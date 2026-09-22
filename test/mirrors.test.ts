@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createToken } from "../src/services/tokens.ts";
+import { createRemote, getRemote, updateRemote } from "../src/services/mirrors.ts";
 import { createUser } from "../src/services/users.ts";
 import { runGit, startTestServer, type TestServer } from "./helpers.ts";
 
@@ -65,6 +66,25 @@ afterAll(async () => {
 });
 
 describe("federation discovery", () => {
+  test("remote tokens are sealed at rest and still readable in memory", () => {
+    const db = down.ctx.db;
+    createRemote(db, { name: "upstream", kind: "github", token: "ghp_supersecret" });
+    const stored = db.query<{ token: string }, []>("SELECT token FROM remotes WHERE name = 'upstream'").get()!;
+    expect(stored.token).toStartWith("v1:");
+    expect(stored.token).not.toContain("ghp_supersecret");
+    expect(getRemote(db, "upstream")!.token).toBe("ghp_supersecret");
+
+    // A legacy plaintext row passes through, and is sealed by the next update.
+    db.query("UPDATE remotes SET token = 'legacy-plaintext' WHERE name = 'upstream'").run();
+    const remote = getRemote(db, "upstream")!;
+    expect(remote.token).toBe("legacy-plaintext");
+    updateRemote(db, remote, { base_url: "https://github.example" });
+    const resealed = db.query<{ token: string }, []>("SELECT token FROM remotes WHERE name = 'upstream'").get()!;
+    expect(resealed.token).toStartWith("v1:");
+    expect(resealed.token).not.toContain("legacy-plaintext");
+    expect(getRemote(db, "upstream")!.token).toBe("legacy-plaintext");
+  });
+
   test("an instance publishes its identity and its public repos", async () => {
     const node = (await (await up.fetch("/.well-known/buhtig")).json()) as { node: string; git: string; federation: { repos: string } };
     expect(node.node).toMatch(/^[0-9a-f-]{36}$/);

@@ -2,23 +2,34 @@ import type { Issue, Label, UserRef } from "./types.ts";
 
 export type IssueState = "open" | "closed";
 
-/** The list screen's URL state: `?state=closed&labels=bug,ui&assignee=ana`. */
+/** The list screen's URL state: `?state=closed&labels=bug,ui&assignee=ana&milestone=2`. */
 export interface IssueSearch {
-  state?: IssueState;
+  state?: IssueState | "all";
   labels?: string;
   assignee?: string;
+  milestone?: string;
 }
 
 export function parseIssueSearch(search: Record<string, unknown>): IssueSearch {
   const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
-  return { state: search.state === "closed" ? "closed" : undefined, labels: str(search.labels), assignee: str(search.assignee) };
+  return {
+    state: search.state === "closed" ? "closed" : search.state === "all" ? "all" : undefined,
+    labels: str(search.labels),
+    assignee: str(search.assignee),
+    milestone: str(search.milestone),
+  };
 }
 
 export const labelNames = (labels: string | undefined): string[] => (labels ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 
 /** `state` is omitted for "open" (the default) so the plain list URL stays clean. */
-export function issueSearch(state: IssueState, labels: string[], assignee: string | undefined): IssueSearch {
-  return { state: state === "closed" ? "closed" : undefined, labels: labels.length ? labels.join(",") : undefined, assignee: assignee || undefined };
+export function issueSearch(state: IssueState | "all", labels: string[], assignee: string | undefined, milestone?: string): IssueSearch {
+  return {
+    state: state === "open" ? undefined : state,
+    labels: labels.length ? labels.join(",") : undefined,
+    assignee: assignee || undefined,
+    milestone: milestone || undefined,
+  };
 }
 
 export function toggle<T>(list: T[], item: T): T[] {

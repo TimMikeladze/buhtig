@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import type { OrgRole } from "@/lib/types";
 import { useOrgRole } from "./use-org";
 
-export type OrgTab = "repos" | "people" | "teams" | "settings";
+export type OrgTab = "repos" | "people" | "teams" | "projects" | "settings";
 
 export const orgHref = (org: string, rest = "") => `/orgs/${encodeURIComponent(org)}${rest}`;
 
@@ -33,6 +33,9 @@ export function OrgHeader({ org, description, active, me }: OrgHeaderProps) {
           </Tab>
           <Tab href={orgHref(org, "/teams")} on={active === "teams"}>
             Teams
+          </Tab>
+          <Tab href={orgHref(org, "/projects")} on={active === "projects"}>
+            Projects
           </Tab>
         </>
       )}

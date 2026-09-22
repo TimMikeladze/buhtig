@@ -104,9 +104,42 @@ export interface Repo {
   description: string;
   visibility: Visibility;
   default_branch: string;
+  archived: boolean;
+  fork: boolean;
+  parent: string | null;
+  forks_count: number;
+  topics: string[];
+  stargazers_count: number;
+  starred: boolean;
   created_at: string;
   /** The caller's own level on this repo. */
   permission: Permission;
+  /** The same grant ignoring an archive's read-only collapse (settings uses this). */
+  raw_permission: Permission;
+}
+
+export interface ReleaseAsset {
+  id: number;
+  release_id: number;
+  name: string;
+  size: number;
+  content_type: string;
+  created_at: string;
+  download_url: string;
+}
+
+export interface Release {
+  id: number;
+  tag_name: string;
+  target_commitish: string;
+  name: string;
+  body: string;
+  draft: boolean;
+  prerelease: boolean;
+  created_at: string;
+  published_at: string | null;
+  creator: string | null;
+  assets: ReleaseAsset[];
 }
 
 export interface Collaborator {
@@ -212,6 +245,88 @@ export interface Label {
   created_at: string;
 }
 
+export interface Milestone {
+  number: number;
+  title: string;
+  description: string;
+  due_on: string | null;
+  state: "open" | "closed";
+  open_issues: number;
+  closed_issues: number;
+  created_at: string;
+  closed_at: string | null;
+  creator: string | null;
+}
+
+export type ProjectFieldType = "status" | "text" | "number" | "date" | "single_select" | "iteration";
+
+export interface ProjectFieldOption {
+  id: number;
+  name: string;
+  color: string;
+  position: number;
+  start_date: string | null;
+  duration_days: number | null;
+}
+
+export interface ProjectField {
+  id: number;
+  name: string;
+  type: ProjectFieldType;
+  options: ProjectFieldOption[];
+}
+
+export interface ProjectView {
+  id: number;
+  name: string;
+  layout: "board" | "table";
+  group_by: number | null;
+  visible_fields: number[];
+  position: number;
+}
+
+export interface ProjectItemIssue {
+  repo: string;
+  number: number;
+  kind: "issue" | "pull";
+  title: string;
+  state: "open" | "closed";
+}
+
+export type ProjectItemValue = { option_id?: number; text?: string; number?: number; date?: string } | null;
+
+export interface ProjectItem {
+  id: number;
+  archived: boolean;
+  issue: ProjectItemIssue | null;
+  title: string;
+  body: string;
+  values: Record<number, ProjectItemValue>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Project {
+  id: number;
+  owner: string;
+  owner_type: "user" | "org" | "repo";
+  repo: string | null;
+  title: string;
+  short_description: string;
+  readme: string;
+  state: "open" | "closed";
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+  creator: string | null;
+}
+
+export interface ProjectDetail extends Project {
+  fields: ProjectField[];
+  views: ProjectView[];
+  items: ProjectItem[];
+}
+
 export interface Issue {
   number: number;
   kind: "issue" | "pull";
@@ -220,8 +335,9 @@ export interface Issue {
   state: "open" | "closed";
   user: UserRef;
   labels: Label[];
-  assignees: UserRef[];
-  comments: number;
+    assignees: UserRef[];
+    milestone: Milestone | null;
+    comments: number;
   closed_at: string | null;
   created_at: string;
   updated_at: string;
@@ -242,13 +358,16 @@ export type ReviewEvent = "APPROVE" | "REQUEST_CHANGES" | "COMMENT";
 export type ReviewState = "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED";
 
 export interface PullRequest extends Omit<Issue, "kind"> {
-  head: { ref: string; sha: string };
+  head: { ref: string; sha: string; repo: string | null; label: string };
   base: { ref: string; sha: string };
+  draft: boolean;
   merged: boolean;
   merged_at: string | null;
   merged_by: UserRef | null;
   merge_method: MergeMethod | null;
   merge_commit_sha: string | null;
+  /** Usernames whose review is requested. */
+  requested_reviewers: string[];
   approvals: number;
   changes_requested: number;
   /** Only on single-PR reads of open PRs. */
@@ -281,6 +400,7 @@ export interface BranchProtection {
   block_deletion: boolean;
   require_pr: boolean;
   required_approvals: number;
+  require_codeowners: boolean;
   created_at: string;
 }
 

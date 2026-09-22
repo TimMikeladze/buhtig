@@ -6,6 +6,7 @@ import type { OrgRole } from "../perm.ts";
 import { ServiceError } from "./errors.ts";
 import { newId } from "./ids.ts";
 import { isReservedName } from "./names.ts";
+import { indexText } from "./search-index.ts";
 import { getUserByUsername, type User } from "./users.ts";
 
 /**
@@ -100,15 +101,18 @@ export function createOrg(db: Database, creator: User, input: { name: string; de
       input.description ?? "",
       now,
     );
-    db.query("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, 'owner', ?)").run(
-      newId(),
-      id,
-      creator.id,
-      now,
-    );
-    return getOrgById(db, id) as Org;
-  })();
-}
+      db.query("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, 'owner', ?)").run(
+        newId(),
+        id,
+        creator.id,
+        now,
+      );
+      const org = getOrgById(db, id) as Org;
+      // Org.name is kept equal to the slug; indexed under the slug so search matches URLs.
+      indexText(db, { kind: "org", item_id: id, repo_id: null, title: org.name, body: org.description, updated_at: now });
+      return org;
+    })();
+  }
 
 export function updateOrg(db: Database, org: Org, patch: { description?: string }): Org {
   db.query("UPDATE organization SET description = ? WHERE id = ?").run(patch.description ?? org.description, org.id);

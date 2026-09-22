@@ -17,10 +17,13 @@ export function useLabels(owner: string, repo: string) {
   });
 }
 
-export function useIssueList(owner: string, repo: string, state: IssueState, labels: string[], assignee: string | undefined) {
+export function useIssueList(owner: string, repo: string, state: IssueState | "all", labels: string[], assignee: string | undefined, milestone?: string) {
   return useQuery({
-    queryKey: [...issuesKey(owner, repo), "list", { state, labels, assignee }],
-    queryFn: () => api.get<Issue[]>(repoPath(owner, repo, "/issues"), { query: { state, labels: labels.join(",") || undefined, assignee, ...ALL } }),
+    queryKey: [...issuesKey(owner, repo), "list", { state, labels, assignee, milestone }],
+    queryFn: () =>
+      api.get<Issue[]>(repoPath(owner, repo, "/issues"), {
+        query: { state, labels: labels.join(",") || undefined, assignee, milestone, per_page: 100 },
+      }),
   });
 }
 

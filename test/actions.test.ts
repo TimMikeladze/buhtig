@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { matchesFilters, matchesTrigger } from "../src/actions/events.ts";
+import { parseUses } from "../src/actions/actions.ts";
 import { parseEnvFile, parseWorkflowCommand, runJob, shellSpec, Masker } from "../src/actions/exec.ts";
 import { type Contexts, type Json, evaluateCondition, evaluateExpression } from "../src/actions/expr.ts";
 import { expandMatrix, planWorkflow } from "../src/actions/plan.ts";
@@ -335,5 +336,38 @@ describe("running a job", () => {
     await rm(workspace, { recursive: true, force: true });
     expect(result.conclusion).toBe("success");
     expect(lines.join("\n")).toContain("/sub");
+  });
+});
+
+describe("parseUses", () => {
+  test("a well-formed reference splits into owner, repo, subdir and ref", () => {
+    expect(parseUses("actions/checkout@v4")).toEqual({ owner: "actions", repo: "checkout", subdir: "", ref: "v4" });
+    expect(parseUses("actions/cache/save@v3.3.2")).toEqual({ owner: "actions", repo: "cache", subdir: "save", ref: "v3.3.2" });
+    expect(parseUses("o/r/sub/dir/deep@0123abcd")).toEqual({ owner: "o", repo: "r", subdir: "sub/dir/deep", ref: "0123abcd" });
+  });
+
+  test.each([
+    "../escape@v1", // local-looking, rejected by the existing rule
+    "../../etc/passwd@v1", // traversal before the @
+    "ok/../../etc@v1", // traversal in the path
+    "ok/repo/..@v1", // dot-dot segment
+    "ok/repo/.@v1", // bare dot segment
+    "ok/repo/@v1", // empty segment
+    "ok/repo/sub\x1b[31m@v1", // control characters
+    "docker://alpine@v1", // docker reference, not a repo
+    "no-at-sign",
+    "@v1",
+    "onlyref@",
+  ])("%s is rejected", (uses) => {
+    expect(parseUses(uses)).toBeNull();
+  });
+
+  test.each(["ok/repo@-upload-pack=evil", "ok/repo@refs/..heads", "ok/repo@/abs", "ok/repo@v1;rm -rf /", "ok/repo@v1 x"])("%s is rejected", (uses) => {
+    expect(parseUses(uses)).toBeNull();
+  });
+
+  test("refs that name real branches and tags pass", () => {
+    expect(parseUses("ok/repo@refs/tags/v1.2.3")!.ref).toBe("refs/tags/v1.2.3");
+    expect(parseUses("ok/repo@releases/2026-09")!.ref).toBe("releases/2026-09");
   });
 });

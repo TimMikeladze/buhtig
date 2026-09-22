@@ -7,6 +7,12 @@ import { handleError } from "./api/errors.ts";
 import { gitRouter } from "./api/git.ts";
 import { internalRouter } from "./api/internal.ts";
 import { issuesRouter } from "./api/issues.ts";
+import { milestonesRouter } from "./api/milestones.ts";
+import { projectsRouter } from "./api/projects.ts";
+import { codeownersRouter } from "./api/codeowners.ts";
+import { releasesRouter } from "./api/releases.ts";
+import { searchRouter } from "./api/search.ts";
+import { statusesRouter } from "./api/statuses.ts";
 import { orgsRouter } from "./api/orgs.ts";
 import { webhooksRouter } from "./api/webhooks.ts";
 import { protectionsRouter } from "./api/protections.ts";
@@ -34,6 +40,8 @@ import { RunRecorder } from "./services/runs.ts";
 import { LeaseSweeper } from "./services/runners.ts";
 import { StorageSweeper } from "./services/artifacts.ts";
 import { WebhookDispatcher, type DispatcherOptions } from "./services/webhooks.ts";
+import { ensureSearch, queueCodeIndex, reindexAll } from "./services/search-index.ts";
+import { onPush } from "./services/pushes.ts";
 import { resolveWebAssets, webMiddleware, type WebAssets } from "./web/index.ts";
 
 /** Shared, HTTP-free state handed to routers and services. */
@@ -138,6 +146,12 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
 
   api.route("/", browseRouter);
   api.route("/", issuesRouter);
+  api.route("/", milestonesRouter);
+  api.route("/", projectsRouter);
+  api.route("/", releasesRouter);
+  api.route("/", searchRouter);
+  api.route("/", statusesRouter);
+  api.route("/", codeownersRouter);
   api.route("/", pullsRouter);
   api.route("/", protectionsRouter);
   if (ctx.features.actions) api.route("/", actionsRouter);
@@ -258,6 +272,14 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     throw err;
   }
   ctx.webhooks.start();
+  // Universal search: build the FTS index if the schema is new, and follow default-branch pushes.
+  if (ensureSearch(db)) {
+    void reindexAll(db, opts.dataDir).catch((err) => console.error("search reindex failed:", err));
+  }
+  onPush((c, event) => {
+    const defaultRef = `refs/heads/${event.repo.default_branch}`;
+    if (event.updates.some((u) => u.ref === defaultRef && u.new)) queueCodeIndex(c.db, c.dataDir, event.repo);
+  });
   if (ctx.features.actions) {
     ctx.runs.start();
     ctx.leases.start();

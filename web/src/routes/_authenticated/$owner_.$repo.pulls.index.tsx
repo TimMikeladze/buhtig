@@ -77,8 +77,8 @@ function PullsPage() {
                   </div>
                   <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-[var(--mu)]">
                     <span className="truncate">
-                      #{p.number} · {p.user.username} · {p.merged ? "merged" : p.state === "closed" ? "closed" : "opened"}{" "}
-                      <RelativeTime date={p.merged && p.merged_at ? p.merged_at : p.state === "closed" && p.closed_at ? p.closed_at : p.created_at} /> · {p.head.ref} → {p.base.ref}
+                      #{p.number} · {p.user.username} · {p.merged ? "merged" : p.state === "closed" ? "closed" : p.draft ? "draft" : "opened"}{" "}
+                      <RelativeTime date={p.merged && p.merged_at ? p.merged_at : p.state === "closed" && p.closed_at ? p.closed_at : p.created_at} /> · {p.head.label ?? p.head.ref} → {p.base.ref}
                     </span>
                   </div>
                 </div>

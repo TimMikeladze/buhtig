@@ -228,7 +228,16 @@ function JumpBox({ className, autoFocus }: { className?: string; autoFocus?: boo
 
   const go = (e: React.FormEvent) => {
     e.preventDefault();
-    const parts = value.trim().replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+    const raw = value.trim();
+    if (!raw) return;
+    // A word with spaces is a search, not a jump target.
+    if (raw.includes(" ")) {
+      setValue("");
+      ref.current?.blur();
+      void navigate({ to: "/search" as "/", search: { q: raw } as never });
+      return;
+    }
+    const parts = raw.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
     if (parts.length === 0) return;
     const to = "/" + parts.slice(0, 2).map(encodeURIComponent).join("/");
     setValue("");

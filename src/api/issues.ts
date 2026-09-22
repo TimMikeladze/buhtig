@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AppEnv } from "../server.ts";
 import * as issues from "../services/issues.ts";
 import { ctxOf, parseId, requireRepo } from "./access.ts";
-import { parseBody, unauthorized } from "./errors.ts";
+import { forbidden, parseBody, unauthorized } from "./errors.ts";
 import { paginate } from "./paginate.ts";
 
 const names = z.array(z.string().min(1).max(100)).max(100);
@@ -12,6 +12,7 @@ const createIssueBody = z.object({
   body: z.string().optional(),
   labels: names.optional(),
   assignees: names.optional(),
+  milestone: z.number().int().positive().optional(),
 });
 const updateIssueBody = z.object({
   title: z.string().max(1000).optional(),
@@ -19,6 +20,7 @@ const updateIssueBody = z.object({
   state: z.enum(["open", "closed"]).optional(),
   labels: names.optional(),
   assignees: names.optional(),
+  milestone: z.number().int().positive().nullable().optional(),
 });
 const labelBody = z.object({ name: z.string().min(1), color: z.string().optional(), description: z.string().max(500).optional() });
 const labelPatchBody = labelBody.partial();
@@ -38,6 +40,7 @@ function load(c: C, need: "read" | "write" | "admin", signedIn: boolean) {
 /** Like `load` for routes that act as a signed-in user. Actual permission checks live in the service. */
 function loadActor(c: C) {
   const { db, repo, actor } = load(c, "read", true);
+  if (repo.archived === 1) throw forbidden("This repository is archived and read-only");
   return { db, repo, actor: actor as issues.Actor };
 }
 
@@ -88,6 +91,7 @@ issuesRouter.get("/repos/:owner/:repo/issues", (c) => {
     labels: q("labels")?.split(",").map((s) => s.trim()).filter(Boolean),
     assignee: q("assignee"),
     creator: q("creator"),
+    milestone: q("milestone"),
     sort: sort === "updated" || sort === "comments" ? sort : "created",
     direction: direction === "asc" ? "asc" : "desc",
   };

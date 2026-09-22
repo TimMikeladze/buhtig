@@ -11,6 +11,7 @@ const flags = {
   block_deletion: z.boolean().optional(),
   require_pr: z.boolean().optional(),
   required_approvals: z.number().int().min(0).max(protections.MAX_REQUIRED_APPROVALS).optional(),
+  require_codeowners: z.boolean().optional(),
 };
 const createBody = z.object({ pattern: z.string().min(1).max(200), ...flags });
 const updateBody = z.object(flags);

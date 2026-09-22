@@ -17,9 +17,10 @@ interface Rules {
   block_deletion: boolean;
   require_pr: boolean;
   required_approvals: number;
+  require_codeowners: boolean;
 }
 
-const DEFAULTS: Rules = { block_force_push: true, block_deletion: true, require_pr: false, required_approvals: 0 };
+const DEFAULTS: Rules = { block_force_push: true, block_deletion: true, require_pr: false, required_approvals: 0, require_codeowners: false };
 
 function BranchesPage() {
   const { owner, repo: name } = Route.useParams();
@@ -94,6 +95,7 @@ function BranchesPage() {
                   {p.block_deletion && <Pill>no deletion</Pill>}
                   {p.require_pr && <Pill>PR required</Pill>}
                   {p.required_approvals > 0 && <Pill>{p.required_approvals} {p.required_approvals === 1 ? "approval" : "approvals"}</Pill>}
+                  {p.require_codeowners && <Pill>code owners</Pill>}
                 </span>
                 {confirming === p.id ? (
                   <span className="flex items-center gap-1.5">
@@ -147,7 +149,7 @@ interface RuleFormProps {
 function RuleForm({ pattern, rules, submitLabel, busy, error, onSubmit, onCancel }: RuleFormProps) {
   const isNew = pattern === "";
   const [p, setP] = useState(pattern);
-  const [r, setR] = useState<Rules>({ block_force_push: rules.block_force_push, block_deletion: rules.block_deletion, require_pr: rules.require_pr, required_approvals: rules.required_approvals });
+  const [r, setR] = useState<Rules>({ block_force_push: rules.block_force_push, block_deletion: rules.block_deletion, require_pr: rules.require_pr, required_approvals: rules.required_approvals, require_codeowners: rules.require_codeowners });
   const valid = p.trim() !== "" && Number.isInteger(r.required_approvals) && r.required_approvals >= 0 && r.required_approvals <= 20;
   return (
     <form
@@ -169,6 +171,9 @@ function RuleForm({ pattern, rules, submitLabel, busy, error, onSubmit, onCancel
         </Check>
         <Check id="prot-pr" checked={r.require_pr} onChange={(v) => setR({ ...r, require_pr: v })}>
           Require a pull request
+        </Check>
+        <Check id="prot-codeowners" checked={r.require_codeowners} onChange={(v) => setR({ ...r, require_codeowners: v })}>
+          Require code owners
         </Check>
       </div>
       <Field id="prot-approvals" label="Required approvals" className="w-[110px]">

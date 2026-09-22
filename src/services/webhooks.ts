@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { AppContext } from "../server.ts";
 import { ServiceError } from "./errors.ts";
-import { checkWebhookUrl } from "./webhook-url.ts";
+import { checkWebhookUrl, deliverPinned, resolveWebhookTarget } from "./webhook-url.ts";
 import { events, type DomainEvent, type EventType } from "./events.ts";
 import { getRepoById, type Repo } from "./repos.ts";
 
@@ -334,15 +334,9 @@ export class WebhookDispatcher {
     let snippet = "";
     let error: string | null = null;
     try {
-      // Checked again at delivery time: DNS can change under a hook that was fine when it was saved.
-      await checkWebhookUrl(hook.url);
-      const res = await fetch(hook.url, {
-        method: "POST",
-        headers,
-        body: delivery.payload,
-        redirect: "manual",
-        signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.options.timeoutMs)]),
-      });
+      // Checked again at delivery time, and delivered to the resolved address, so a DNS rebind between check and fetch changes nothing.
+      const target = await resolveWebhookTarget(hook.url);
+      const res = await deliverPinned(target, headers, delivery.payload, { timeoutMs: this.options.timeoutMs, signal: this.abort.signal });
       statusCode = res.status;
       snippet = await readSnippet(res, this.options.snippetBytes);
     } catch (err) {

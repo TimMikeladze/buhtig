@@ -1,8 +1,10 @@
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { git } from "../git/exec.ts";
+import { open, seal } from "./crypto.ts";
 import { ServiceError } from "./errors.ts";
 import { getRepoById, repoDir, type Repo } from "./repos.ts";
+import { secretKey } from "./secrets.ts";
 import { checkOutboundUrl } from "./webhook-url.ts";
 
 export const MIRROR_MODES = ["full", "minimal", "proxy"] as const;
@@ -49,11 +51,12 @@ export const SYNC_TIMEOUT_MS = 120_000;
 export const HYDRATE_TIMEOUT_MS = 600_000;
 
 export function listRemotes(db: Database): Remote[] {
-  return db.query<Remote, []>("SELECT * FROM remotes ORDER BY name").all();
+  return db.query<Remote, []>("SELECT * FROM remotes ORDER BY name").all().map((r) => withPlainToken(db, r));
 }
 
 export function getRemote(db: Database, name: string): Remote | null {
-  return db.query<Remote, [string]>("SELECT * FROM remotes WHERE name = ? COLLATE NOCASE").get(name);
+  const row = db.query<Remote, [string]>("SELECT * FROM remotes WHERE name = ? COLLATE NOCASE").get(name);
+  return row ? withPlainToken(db, row) : null;
 }
 
 export interface NewRemote {
@@ -63,13 +66,31 @@ export interface NewRemote {
   token?: string | null;
 }
 
+/** Tokens are sealed like actions secrets: XChaCha20-Poly1305 under `secretKey`, the remote name as AAD so a ciphertext moved between rows will not open. */
+function sealToken(db: Database, name: string, token: string): string {
+  const { nonce, box } = seal(secretKey(db), new TextEncoder().encode(token), new TextEncoder().encode(`remote-token:${name}`));
+  return `v1:${Buffer.from(nonce).toString("base64")}:${Buffer.from(box).toString("base64")}`;
+}
+
+/** Decrypts on read; a value without the `v1:` prefix is a plaintext row from before encryption, passed through and sealed on its next update. */
+function withPlainToken(db: Database, remote: Remote): Remote {
+  if (!remote.token?.startsWith("v1:")) return remote;
+  const [, nonce, box] = remote.token.split(":");
+  const plain = nonce && box
+    ? open(secretKey(db), new Uint8Array(Buffer.from(nonce, "base64")), new Uint8Array(Buffer.from(box, "base64")), new TextEncoder().encode(`remote-token:${remote.name}`))
+    : null;
+  if (!plain) throw new Error(`remote ${remote.name}: token could not be decrypted (was BUHTIG_SECRET_KEY changed?)`);
+  return { ...remote, token: new TextDecoder().decode(plain) };
+}
+
 export function createRemote(db: Database, input: NewRemote): Remote {
   if (!NAME_RE.test(input.name)) throw new ServiceError("invalid", "remote name must be 1-39 characters: letters, digits, '.', '-' and '_'");
   const base = (input.base_url ?? DEFAULT_BASE[input.kind]).replace(/\/+$/, "");
   if (!base) throw new ServiceError("invalid", `base_url is required for a ${input.kind} remote`);
   if (!/^https?:\/\//.test(base)) throw new ServiceError("invalid", "base_url must be http or https");
   if (getRemote(db, input.name)) throw new ServiceError("conflict", `a remote named ${input.name} already exists`);
-  db.query("INSERT INTO remotes (name, kind, base_url, token) VALUES (?, ?, ?, ?)").run(input.name, input.kind, base, input.token ?? null);
+  const token = input.token ? sealToken(db, input.name, input.token) : null;
+  db.query("INSERT INTO remotes (name, kind, base_url, token) VALUES (?, ?, ?, ?)").run(input.name, input.kind, base, token);
   return getRemote(db, input.name) as Remote;
 }
 
@@ -77,7 +98,8 @@ export function updateRemote(db: Database, remote: Remote, patch: { base_url?: s
   const base = patch.base_url === undefined ? remote.base_url : patch.base_url.replace(/\/+$/, "");
   if (!/^https?:\/\//.test(base)) throw new ServiceError("invalid", "base_url must be http or https");
   const token = patch.token === undefined ? remote.token : patch.token || null;
-  db.query("UPDATE remotes SET base_url = ?, token = ? WHERE id = ?").run(base, token, remote.id);
+  const stored = token ? sealToken(db, remote.name, token) : null;
+  db.query("UPDATE remotes SET base_url = ?, token = ? WHERE id = ?").run(base, stored, remote.id);
   return getRemote(db, remote.name) as Remote;
 }
 

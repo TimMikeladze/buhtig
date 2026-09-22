@@ -24,7 +24,7 @@ const SECTIONS: { id: SettingsSection; label: string; path: string }[] = [
 /** Settings frame: a section list beside (md) or above (mobile) the page. Only repo admins see it; everyone else gets the not-found page. */
 export function SettingsLayout({ owner, repo, pathname, children }: { owner: string; repo: string; pathname: string; children: ReactNode }) {
   const { data } = useRepo(owner, repo);
-  if (data && data.permission !== "admin") return <NotFound />;
+  if (data && data.permission !== "admin" && data.raw_permission !== "admin") return <NotFound />;
   const active = sectionOf(pathname);
   const base = `${repoHref(owner, repo)}/settings`;
   return (

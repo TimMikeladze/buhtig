@@ -81,17 +81,17 @@ orgsRouter.get("/orgs/:org/repos", (c) => {
   const readable = listReposByOwner(db, { kind: "org", id: org.id, name: org.name })
     .map((repo) => ({ repo, permission: permissionFor(db, user, repo) }))
     .filter((r) => atLeast(r.permission, "read"));
-  return c.json(paginate(c, readable).map((r) => repoJson(r.repo, r.permission)));
+  return c.json(paginate(c, readable).map((r) => repoJson(db, r.repo, r.permission, user)));
 });
 
 orgsRouter.post("/orgs/:org/repos", async (c) => {
   const org = loadOrg(c, c.req.param("org"));
-  requireOrgOwner(c, org);
+  const owner = requireOrgOwner(c, org);
   const body = await parseBody(c, createRepoBody);
   if (body.mirror) requireMirrors(c);
   const { db, dataDir } = ctxOf(c);
   const repo = await createRepo(db, dataDir, { kind: "org", id: org.id, name: org.name }, body);
   const mirror = body.mirror ? await attachMirror(c, repo, body.mirror) : null;
-  return c.json({ ...repoJson(getRepoById(db, repo.id) ?? repo, "admin"), mirror }, 201);
+  return c.json({ ...repoJson(db, getRepoById(db, repo.id) ?? repo, "admin", owner), mirror }, 201);
 });
 

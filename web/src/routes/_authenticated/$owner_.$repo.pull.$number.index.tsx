@@ -4,7 +4,7 @@ import { AppLink } from "@/components/app-link";
 import { Avatar } from "@/components/avatar";
 import { btn } from "@/components/controls";
 import { AssigneesSection, LabelsSection } from "@/components/issues/sidebar";
-import { SideSection } from "@/components/issues/picker";
+import { GearIcon, Picker, SideSection, gearButton } from "@/components/issues/picker";
 import { CommentCard, Composer, Timeline, TimelineEvent } from "@/components/issues/timeline";
 import { useAssignable, useLabels } from "@/components/issues/use-issues";
 import { MergeBox } from "@/components/pulls/merge-box";
@@ -129,9 +129,18 @@ function ConversationPage() {
             actions={
               canEdit &&
               pr.state === "open" && (
-                <button type="button" className={btn} onClick={() => void write(() => api.post(repoPath(owner, name, `/pulls/${number}/close`))).catch(() => undefined)}>
-                  Close pull request
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className={btn}
+                    onClick={() => void write(() => api.patch(repoPath(owner, name, `/pulls/${number}`), { draft: !pr.draft })).catch(() => undefined)}
+                  >
+                    {pr.draft ? "Ready for review" : "Convert to draft"}
+                  </button>
+                  <button type="button" className={btn} onClick={() => void write(() => api.post(repoPath(owner, name, `/pulls/${number}/close`))).catch(() => undefined)}>
+                    Close pull request
+                  </button>
+                </>
               )
             }
           />
@@ -139,20 +148,50 @@ function ConversationPage() {
       </div>
       <aside className="mt-1.5 min-w-0">
         <Box>
-          <SideSection title="Reviewers">
-            {standings.length === 0 ? (
-              <p className="text-[var(--mu)]">No reviews yet</p>
-            ) : (
-              standings.map((s) => (
-                <div key={s.username} className="flex items-center gap-1.5 py-[2px]">
-                  <Avatar username={s.username} className="size-[14px] text-[9px]" />
-                  <span className="min-w-0 flex-1 truncate text-[var(--tx)]">{s.username}</span>
-                  <span className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--mu)]">
-                    <Dot tone={s.state === "approved" ? "ok" : s.state === "changes_requested" ? "error" : "warn"} />
-                    {s.state === "approved" ? "approved" : s.state === "changes_requested" ? "changes requested" : "commented"}
-                  </span>
-                </div>
-              ))
+          <SideSection
+            title="Reviewers"
+            action={
+              triage && (
+                <Picker
+                  triggerLabel="Request reviewers"
+                  filterLabel="Filter people"
+                  triggerClassName={gearButton}
+                  align="end"
+                  options={candidates.filter((u) => u.username !== pr.user.username).map((u) => ({ key: u.username, label: u.username }))}
+                  selected={pr.requested_reviewers}
+                  onSelect={(name) => {
+                    const path = repoPath(owner, name, `/pulls/${number}/requested_reviewers`);
+                    const has = pr.requested_reviewers.includes(name);
+                    void write(() => (has ? api.delete(path, { body: { reviewers: [name] } }) : api.post(path, { reviewers: [name] }))).catch(() => undefined);
+                  }}
+                >
+                  <GearIcon />
+                </Picker>
+              )
+            }
+          >
+            {pr.requested_reviewers.length > 0
+              ? pr.requested_reviewers.map((name) => (
+                  <div key={name} className="flex items-center gap-1.5 py-[2px]">
+                    <Avatar username={name} className="size-[14px] text-[9px]" />
+                    <span className="min-w-0 flex-1 truncate text-[var(--tx)]">{name}</span>
+                    <span className="shrink-0 text-[11px] text-[var(--mu)]">awaiting review</span>
+                  </div>
+                ))
+              : standings.length === 0 && <p className="text-[var(--mu)]">No reviews yet</p>}
+            {standings.length > 0 && (
+              <div className="mt-1.5 border-t border-[var(--bd)] pt-1.5">
+                {standings.map((s) => (
+                  <div key={s.username} className="flex items-center gap-1.5 py-[2px]">
+                    <Avatar username={s.username} className="size-[14px] text-[9px]" />
+                    <span className="min-w-0 flex-1 truncate text-[var(--tx)]">{s.username}</span>
+                    <span className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--mu)]">
+                      <Dot tone={s.state === "approved" ? "ok" : s.state === "changes_requested" ? "error" : "warn"} />
+                      {s.state === "approved" ? "approved" : s.state === "changes_requested" ? "changes requested" : "commented"}
+                    </span>
+                  </div>
+                ))}
+              </div>
             )}
           </SideSection>
           <AssigneesSection
@@ -180,10 +219,21 @@ function ConversationPage() {
           </SideSection>
           <SideSection title="Branches">
             <p className="truncate text-[var(--mu)]">
-              <AppLink href={`${base}/tree/${pr.head.ref.split("/").map(encodeURIComponent).join("/")}`} className="text-[var(--lk)]">
-                {pr.head.ref}
-              </AppLink>{" "}
-              → {pr.base.ref}
+              {pr.head.repo && pr.head.repo !== `${owner}/${name}` ? (
+                <>
+                  <AppLink href={`/${pr.head.repo}`} className="font-semibold text-[var(--lk)]">
+                    {pr.head.label}
+                  </AppLink>{" "}
+                  → {pr.base.ref}
+                </>
+              ) : (
+                <>
+                  <AppLink href={`${base}/tree/${pr.head.ref.split("/").map(encodeURIComponent).join("/")}`} className="text-[var(--lk)]">
+                    {pr.head.ref}
+                  </AppLink>{" "}
+                  → {pr.base.ref}
+                </>
+              )}
             </p>
           </SideSection>
         </Box>

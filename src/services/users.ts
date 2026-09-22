@@ -5,6 +5,7 @@ import { MIN_PASSWORD_LENGTH } from "../auth/better-auth.ts";
 import { isValidOwner, repoPath } from "../git/exec.ts";
 import { ServiceError } from "./errors.ts";
 import { isReservedName } from "./names.ts";
+import { indexText } from "./search-index.ts";
 
 export { MIN_PASSWORD_LENGTH };
 
@@ -99,14 +100,16 @@ export async function createUser(auth: Auth, db: Database, input: NewUser): Prom
     role: input.isAdmin ? "admin" : "user",
     emailVerified: false,
   });
-  await ctx.internalAdapter.linkAccount({
-    userId: created.id,
-    providerId: "credential",
-    accountId: created.id,
-    password: hash,
-  });
-  return getUserById(db, created.id) as User;
-}
+    await ctx.internalAdapter.linkAccount({
+      userId: created.id,
+      providerId: "credential",
+      accountId: created.id,
+      password: hash,
+    });
+    const user = getUserById(db, created.id) as User;
+    indexText(db, { kind: "user", item_id: user.id, repo_id: null, title: user.username, body: "", updated_at: new Date().toISOString() });
+    return user;
+  }
 
 /** Sets a password and signs the user out everywhere (a reset is only useful if the old sessions die). */
 export async function setPassword(auth: Auth, user: User, password: string): Promise<void> {

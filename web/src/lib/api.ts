@@ -89,6 +89,8 @@ export function onUnauthorized(fn: UnauthorizedListener): () => void {
 export interface RequestOptions {
   query?: Query;
   body?: unknown;
+  /** Content type for raw-byte bodies; JSON bodies always send application/json. */
+  contentType?: string;
   signal?: AbortSignal;
   /** Don't treat a 401 as "session expired" (the sign-in call itself). */
   noRedirect?: boolean;
@@ -101,10 +103,17 @@ export interface Page<T> {
 
 async function send(method: string, path: string, opts: RequestOptions): Promise<Response> {
   const headers: Record<string, string> = { Accept: "application/json" };
-  let body: string | undefined;
+  let body: BodyInit | undefined;
   if (opts.body !== undefined) {
-    headers["Content-Type"] = "application/json";
-    body = JSON.stringify(opts.body);
+    if (opts.body instanceof Uint8Array) {
+      // Raw bytes (release asset uploads): sent as-is, no JSON content type.
+      body = new Blob([opts.body as BlobPart]);
+      const type = opts.contentType;
+      if (type) headers["Content-Type"] = type;
+    } else {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(opts.body);
+    }
   }
   const res = await fetch(BASE + withQuery(path, opts.query), { method, headers, body, credentials: "same-origin", signal: opts.signal });
   if (res.ok) return res;

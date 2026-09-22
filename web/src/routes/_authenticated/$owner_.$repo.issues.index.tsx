@@ -6,6 +6,7 @@ import { LabelChip } from "@/components/issues/label-chip";
 import { Picker } from "@/components/issues/picker";
 import { StateDot } from "@/components/issues/state-badge";
 import { useAssignable, useIssueList, useLabels } from "@/components/issues/use-issues";
+import { useMilestones } from "@/components/milestones/use-milestones";
 import { RelativeTime } from "@/components/relative-time";
 import { Box, BoxHeader } from "@/components/repo/bits";
 import { RepoBar, RepoBody } from "@/components/repo/repo-bar";
@@ -27,25 +28,32 @@ function IssuesPage() {
   const { user } = Route.useRouteContext();
   const navigate = useNavigate();
   const { data: repo } = useRepo(owner, name);
-  const state: IssueState = search.state ?? "open";
+  const state: IssueState | "all" = search.state ?? "open";
   const labels = labelNames(search.labels);
   const assignee = search.assignee;
+  const milestone = search.milestone;
 
-  const list = useIssueList(owner, name, state, labels, assignee);
-  const other = useIssueList(owner, name, state === "open" ? "closed" : "open", labels, assignee);
+  const list = useIssueList(owner, name, state, labels, assignee, milestone);
+  const other = useIssueList(owner, name, state === "open" ? "closed" : "open", labels, assignee, milestone);
   const allLabels = useLabels(owner, name);
+  const allMilestones = useMilestones(owner, name, "all");
   const people = useAssignable(repo!, user, []);
 
   const base = `/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
-  const go = (next: { state?: IssueState; labels?: string[]; assignee?: string | undefined }) => {
-    const s = issueSearch(next.state ?? state, next.labels ?? labels, "assignee" in next ? next.assignee : assignee);
+  const go = (next: { state?: IssueState | "all"; labels?: string[]; assignee?: string | undefined; milestone?: string | undefined }) => {
+    const s = issueSearch(
+      "state" in next ? next.state ?? state : state,
+      next.labels ?? labels,
+      "assignee" in next ? next.assignee : assignee,
+      "milestone" in next ? next.milestone : milestone,
+    );
     void navigate({ to: `${base}/issues` as "/", search: s as never });
   };
 
   const count = (q: typeof list) => (q.data ? issueCountLabel(q.data.length) : "…");
   const openQ = state === "open" ? list : other;
   const closedQ = state === "closed" ? list : other;
-  const filtered = labels.length > 0 || !!assignee;
+  const filtered = labels.length > 0 || !!assignee || !!milestone;
   const issues = list.data ?? [];
 
   return (
@@ -54,6 +62,12 @@ function IssuesPage() {
         <span className="ml-auto" />
         <AppLink href={`${base}/labels`} className="inline-flex h-[22px] items-center px-1 text-[var(--mu)] hover:text-[var(--tx)]">
           Labels
+        </AppLink>
+        <AppLink href={`${base}/milestones`} className="inline-flex h-[22px] items-center px-1 text-[var(--mu)] hover:text-[var(--tx)]">
+          Milestones
+        </AppLink>
+        <AppLink href={`${base}/projects`} className="inline-flex h-[22px] items-center px-1 text-[var(--mu)] hover:text-[var(--tx)]">
+          Projects
         </AppLink>
         <AppLink href={`${base}/issues/new`} className={btnPrimary}>
           New issue
@@ -65,6 +79,17 @@ function IssuesPage() {
             <StateTab on={state === "open"} onClick={() => go({ state: "open" })} state="open" text={`${count(openQ)} Open`} />
             <StateTab on={state === "closed"} onClick={() => go({ state: "closed" })} state="closed" text={`${count(closedQ)} Closed`} />
             <span className="ml-auto flex items-center gap-3.5">
+              <Picker
+                triggerLabel="Filter by milestone"
+                filterLabel="Filter milestones"
+                triggerClassName={cn(filterButton, milestone && "font-semibold text-[var(--tx)]")}
+                align="end"
+                options={(allMilestones.data ?? []).map((m) => ({ key: String(m.number), label: m.title, meta: m.state === "closed" ? "closed" : undefined }))}
+                selected={milestone ? [milestone] : []}
+                onSelect={(k) => go({ milestone: k === milestone ? undefined : k })}
+              >
+                Milestone{milestone && `: ${(allMilestones.data ?? []).find((m) => String(m.number) === milestone)?.title ?? milestone}`} ▾
+              </Picker>
               <Picker
                 triggerLabel="Filter by label"
                 filterLabel="Filter labels"
@@ -88,7 +113,7 @@ function IssuesPage() {
                 Assignee{assignee && `: ${assignee === "none" ? "nobody" : assignee}`} ▾
               </Picker>
               {filtered && (
-                <button type="button" className={filterButton} onClick={() => go({ labels: [], assignee: undefined })}>
+                <button type="button" className={filterButton} onClick={() => go({ labels: [], assignee: undefined, milestone: undefined })}>
                   clear
                 </button>
               )}
@@ -121,6 +146,7 @@ function IssuesPage() {
                     <span className="truncate">
                       #{i.number} · {i.user.username} · {i.state === "closed" && i.closed_at ? "closed" : "opened"} <RelativeTime date={i.state === "closed" && i.closed_at ? i.closed_at : i.created_at} />
                       {i.assignees.length > 0 && ` · → ${i.assignees.map((a) => a.username).join(", ")}`}
+                      {i.milestone && ` · ◈ ${i.milestone.title}`}
                     </span>
                     <span className="flex shrink-0 gap-1 sm:hidden">
                       {i.labels.map((l) => (

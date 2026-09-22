@@ -2,7 +2,9 @@ import type { Database } from "bun:sqlite";
 import { atLeast, type Permission } from "../perm.ts";
 import { ServiceError } from "./errors.ts";
 import { events } from "./events.ts";
+import { getMilestone, milestoneInternalId, milestoneRef, type Milestone } from "./milestones.ts";
 import { permissionFor, type Repo } from "./repos.ts";
+import { indexIssueRow, indexText, unindexText } from "./search-index.ts";
 import { getUserByUsername, type User } from "./users.ts";
 
 export const MAX_TITLE = 256;
@@ -32,6 +34,7 @@ export interface Issue {
   user: UserRef;
   labels: Label[];
   assignees: UserRef[];
+  milestone: Milestone | null;
   comments: number;
   closed_at: string | null;
   created_at: string;
@@ -57,6 +60,7 @@ interface IssueRow {
   state: "open" | "closed";
   author_id: string | null;
   closed_at: string | null;
+  milestone_id: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -130,11 +134,13 @@ export function createLabel(db: Database, repo: Repo, actor: Actor, input: { nam
   need(actor, "write", "manage labels");
   const name = checkLabelName(input.name);
   if (getLabel(db, repo, name)) throw new ServiceError("conflict", `label ${name} already exists`);
-  return db
+  const created = db
     .query<Label, [number, string, string, string]>(
       "INSERT INTO labels (repo_id, name, color, description) VALUES (?, ?, ?, ?) RETURNING id, name, color, description, created_at",
     )
     .get(repo.id, name, normalizeColor(input.color ?? "ededed"), input.description ?? "") as Label;
+  indexText(db, { kind: "label", item_id: String(created.id), repo_id: repo.id, title: created.name, body: created.description });
+  return created;
 }
 
 export function updateLabel(
@@ -150,16 +156,26 @@ export function updateLabel(
   const clash = getLabel(db, repo, newName);
   if (clash && clash.id !== label.id) throw new ServiceError("conflict", `label ${newName} already exists`);
   const color = input.color === undefined ? label.color : normalizeColor(input.color);
-  return db
+  const updated = db
     .query<Label, [string, string, string, number]>(
       "UPDATE labels SET name = ?, color = ?, description = ? WHERE id = ? RETURNING id, name, color, description, created_at",
     )
     .get(newName, color, input.description ?? label.description, label.id) as Label;
+  indexText(db, { kind: "label", item_id: String(updated.id), repo_id: repo.id, title: updated.name, body: updated.description });
+  // Issues carrying the old name carry it in their indexed labels column.
+  if (newName !== label.name) {
+    for (const r of db.query<{ issue_id: number }, [number]>("SELECT issue_id FROM issue_labels WHERE label_id = ?").all(label.id)) indexIssueRow(db, r.issue_id);
+  }
+  return updated;
 }
 
 export function deleteLabel(db: Database, repo: Repo, actor: Actor, name: string): void {
   need(actor, "write", "manage labels");
-  db.query("DELETE FROM labels WHERE id = ?").run(labelOrThrow(db, repo, name).id);
+  const label = labelOrThrow(db, repo, name);
+  const affected = db.query<{ issue_id: number }, [number]>("SELECT issue_id FROM issue_labels WHERE label_id = ?").all(label.id);
+  db.query("DELETE FROM labels WHERE id = ?").run(label.id); // the issue_labels links cascade
+  unindexText(db, "label", String(label.id));
+  for (const r of affected) indexIssueRow(db, r.issue_id);
 }
 
 // ---- issues ----
@@ -198,6 +214,7 @@ function toIssue(db: Database, row: IssueRow): Issue {
       )
       .all(row.id)
       .map((u) => ({ id: u.id, username: u.displayUsername || u.username })),
+    milestone: milestoneRef(db, row.milestone_id),
     comments: (db.query<{ n: number }, [number]>("SELECT COUNT(*) AS n FROM comments WHERE issue_id = ?").get(row.id) as { n: number }).n,
     closed_at: row.closed_at,
     created_at: row.created_at,
@@ -264,28 +281,32 @@ export interface NewIssue {
   body?: string;
   labels?: string[];
   assignees?: string[];
+  milestone?: number;
 }
 
-/** Readers may open issues; setting labels or assignees at creation is triage and needs write. */
+/** Readers may open issues; setting labels, assignees or a milestone at creation is triage and needs write. */
 export function createIssue(db: Database, repo: Repo, actor: Actor, input: NewIssue): Issue {
   need(actor, "read", "open an issue");
   const title = checkTitle(input.title);
   const body = checkBody(input.body ?? "");
   const labels = input.labels ?? [];
   const assignees = input.assignees ?? [];
-  if ((labels.length || assignees.length) && !canTriage(actor)) throw new ServiceError("forbidden", "write access required to set labels or assignees");
+  if ((labels.length || assignees.length || input.milestone !== undefined) && !canTriage(actor)) throw new ServiceError("forbidden", "write access required to set labels, assignees or milestone");
   const users = assigneesFor(db, repo, assignees);
+  const milestone = input.milestone === undefined ? null : getMilestone(db, repo, input.milestone);
+  if (input.milestone !== undefined && !milestone) throw new ServiceError("not_found", "Milestone not found");
   const row = db.transaction(() => {
     const created = db
-      .query<IssueRow, [number, number, string, string, string]>(
-        "INSERT INTO issues (repo_id, number, kind, title, body, author_id) VALUES (?, ?, 'issue', ?, ?, ?) RETURNING *",
+      .query<IssueRow, [number, number, string, string, string, number | null]>(
+        "INSERT INTO issues (repo_id, number, kind, title, body, author_id, milestone_id) VALUES (?, ?, 'issue', ?, ?, ?, ?) RETURNING *",
       )
-      .get(repo.id, nextNumber(db, repo.id), title, body, actor.user.id) as IssueRow;
+      .get(repo.id, nextNumber(db, repo.id), title, body, actor.user.id, milestone ? milestoneInternalId(db, repo, input.milestone as number) : null) as IssueRow;
     attachLabels(db, repo, created, labels);
     attachAssignees(db, created, users);
     return created;
   })();
   emitIssue(db, repo, actor, row, "opened");
+  indexIssueRow(db, row.id);
   return toIssue(db, row);
 }
 
@@ -296,6 +317,8 @@ export interface IssueFilter {
   /** A username, "none" for unassigned, or "*" for any assignee. */
   assignee?: string;
   creator?: string;
+  /** Milestone number, "none" for issues without one, "*" for any. */
+  milestone?: string;
   sort?: "created" | "updated" | "comments";
   direction?: "asc" | "desc";
 }
@@ -323,6 +346,12 @@ export function listIssues(db: Database, repo: Repo, filter: IssueFilter = {}): 
     where.push("i.author_id IN (SELECT id FROM user WHERE username = ?)");
     args.push(filter.creator);
   }
+  if (filter.milestone === "none") where.push("i.milestone_id IS NULL");
+  else if (filter.milestone === "*") where.push("i.milestone_id IS NOT NULL");
+  else if (filter.milestone) {
+    where.push("i.milestone_id IN (SELECT id FROM milestones WHERE repo_id = ? AND number = ?)");
+    args.push(repo.id, Number(filter.milestone));
+  }
   const order = { created: "i.created_at", updated: "i.updated_at", comments: "(SELECT COUNT(*) FROM comments c WHERE c.issue_id = i.id)" }[filter.sort ?? "created"];
   const dir = filter.direction === "asc" ? "ASC" : "DESC";
   const rows = db.query<IssueRow, (string | number)[]>(`SELECT i.* FROM issues i WHERE ${where.join(" AND ")} ORDER BY ${order} ${dir}, i.number ${dir}`).all(...args);
@@ -337,6 +366,8 @@ export interface IssueUpdate {
   labels?: string[];
   /** Replaces the assignee set. */
   assignees?: string[];
+  /** Milestone number, or null to clear. Triage: needs write. */
+  milestone?: number | null;
 }
 
 /** The author (or a writer) edits title, body and state; labels and assignees are triage and need write. */
@@ -345,8 +376,8 @@ export function updateIssue(db: Database, repo: Repo, actor: Actor, number: numb
   const isAuthor = row.author_id === actor.user.id;
   need(actor, "read", "edit an issue");
   if (!isAuthor && !canTriage(actor)) throw new ServiceError("forbidden", "write access required to edit someone else's issue");
-  if ((input.labels !== undefined || input.assignees !== undefined) && !canTriage(actor)) {
-    throw new ServiceError("forbidden", "write access required to set labels or assignees");
+  if ((input.labels !== undefined || input.assignees !== undefined || input.milestone !== undefined) && !canTriage(actor)) {
+    throw new ServiceError("forbidden", "write access required to set labels, assignees or milestone");
   }
   if (
     row.kind === "pull" &&
@@ -360,6 +391,9 @@ export function updateIssue(db: Database, repo: Repo, actor: Actor, number: numb
   const body = input.body === undefined ? row.body : checkBody(input.body);
   const newUsers = input.assignees === undefined ? null : assigneesFor(db, repo, input.assignees);
   const labelNames = input.labels === undefined ? null : input.labels.map((n) => labelOrThrow(db, repo, n));
+  const milestone =
+    input.milestone === undefined || input.milestone === null ? null : getMilestone(db, repo, input.milestone);
+  if (input.milestone !== undefined && input.milestone !== null && !milestone) throw new ServiceError("not_found", "Milestone not found");
 
   const changes: { action: string; extra?: Record<string, unknown> }[] = [];
   db.transaction(() => {
@@ -390,9 +424,17 @@ export function updateIssue(db: Database, repo: Repo, actor: Actor, number: numb
       }
       for (const user of attachAssignees(db, row, newUsers)) changes.push({ action: "assigned", extra: { assignee: { id: user.id, username: user.username } } });
     }
+    if (input.milestone !== undefined) {
+      const target = milestone === null ? null : milestoneInternalId(db, repo, input.milestone as number);
+      if (target !== row.milestone_id) {
+        db.query("UPDATE issues SET milestone_id = ? WHERE id = ?").run(target, row.id);
+        changes.push({ action: milestone ? "milestoned" : "demilestoned", extra: { milestone } });
+      }
+    }
     if (changes.length) touch(db, row);
   })();
   for (const change of changes) emitIssue(db, repo, actor, row, change.action, change.extra);
+  if (changes.length) indexIssueRow(db, row.id);
   return getIssue(db, repo, number);
 }
 
@@ -511,6 +553,7 @@ export function createComment(db: Database, repo: Repo, actor: Actor, number: nu
   touch(db, issue);
   const comment = toComment(db, row, number);
   emitComment(db, repo, actor, issue, "created", comment);
+  indexIssueRow(db, issue.id);
   return comment;
 }
 
@@ -525,6 +568,7 @@ export function updateComment(db: Database, repo: Repo, actor: Actor, number: nu
     .get(text, id) as CommentRow;
   const comment = toComment(db, updated, number);
   emitComment(db, repo, actor, issue, "edited", comment);
+  indexIssueRow(db, issue.id);
   return comment;
 }
 
@@ -535,4 +579,5 @@ export function deleteComment(db: Database, repo: Repo, actor: Actor, number: nu
   const comment = toComment(db, row, number);
   db.query("DELETE FROM comments WHERE id = ?").run(id);
   emitComment(db, repo, actor, issue, "deleted", comment);
+  indexIssueRow(db, issue.id);
 }

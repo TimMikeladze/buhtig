@@ -84,13 +84,17 @@ function authorizeGit(c: Parameters<typeof callerOf>[0], owner: string, repoPara
   }
   const permission = repo ? permissionFor(db, user, repo) : "none";
   const need = service === "git-receive-pack" ? "write" : "read";
-  if (repo && atLeast(permission, need)) {
-    // A mirror's refs belong to its upstream: delete the mirror to make the repo writable.
-    if (service === "git-receive-pack" && isMirror(db, repo.id)) {
-      throw forbidden("This repository is a mirror and is read-only; remove the mirror to push to it");
+    if (repo && atLeast(permission, need)) {
+      // A mirror's refs belong to its upstream: delete the mirror to make the repo writable.
+      if (service === "git-receive-pack" && isMirror(db, repo.id)) {
+        throw forbidden("This repository is a mirror and is read-only; remove the mirror to push to it");
+      }
+      // An archived repo is read-only too.
+      if (service === "git-receive-pack" && repo.archived === 1) {
+        throw forbidden("This repository is archived and read-only");
+      }
+      return repo;
     }
-    return repo;
-  }
   if (!user) throw unauthorized(undefined, CHALLENGE);
   if (!repo || permission === "none") throw notFound("Repository not found");
   throw forbidden(`${need} access required`);

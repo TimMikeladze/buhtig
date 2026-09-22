@@ -23,10 +23,11 @@ export function OpenPullForm({ owner, repo, base, head, suggestedTitle }: OpenPu
   const qc = useQueryClient();
   const [title, setTitle] = useState<string | null>(null);
   const [body, setBody] = useState("");
+  const [draft, setDraft] = useState(false);
   const shown = title ?? suggestedTitle;
 
   const open = useMutation({
-    mutationFn: () => api.post<PullRequest>(repoPath(owner, repo, "/pulls"), { title: shown.trim(), body, head, base }),
+    mutationFn: () => api.post<PullRequest>(repoPath(owner, repo, "/pulls"), { title: shown.trim(), body, head, base, draft }),
     onSuccess: async (pr) => {
       await qc.invalidateQueries({ queryKey: pullsKey(owner, repo) });
       await navigate({ to: `/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pull/${pr.number}` as "/" });
@@ -51,9 +52,12 @@ export function OpenPullForm({ owner, repo, base, head, suggestedTitle }: OpenPu
         <input aria-label="Title" value={shown} onChange={(e) => setTitle(e.target.value)} placeholder="Title" className={input} maxLength={1000} />
         <MarkdownEditor label="Description" value={body} onChange={setBody} placeholder="Describe the change (markdown)" disabled={open.isPending} minRows={4} />
         {open.error && <p className="text-[var(--er)]">{open.error.message}</p>}
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center gap-3 justify-end">
+          <label className="flex items-center gap-1.5 text-[12px] text-[var(--mu)]">
+            <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} /> Create as draft
+          </label>
           <button type="submit" className={btnPrimary} disabled={open.isPending || !shown.trim()}>
-            {open.isPending ? "Opening…" : "Create pull request"}
+            {open.isPending ? "Opening…" : draft ? "Create draft pull request" : "Create pull request"}
           </button>
         </div>
       </form>

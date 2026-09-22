@@ -1,8 +1,75 @@
 import { Avatar } from "@/components/avatar";
 import { AppLink } from "@/components/app-link";
-import type { Label, UserRef } from "@/lib/types";
+import type { Label, Milestone, UserRef } from "@/lib/types";
 import { LabelChip } from "./label-chip";
 import { GearIcon, Picker, SideSection, gearButton } from "./picker";
+
+interface MilestoneSectionProps {
+  milestone: Milestone | null;
+  all: Milestone[];
+  canEdit: boolean;
+  /** Set by number, or clear with null. */
+  onSet: (number: number | null) => void;
+  /** Where the milestone's name links to (its filtered issue list). */
+  href?: string;
+  manageHref?: string;
+}
+
+/** Milestone picker, GitHub style: the current one with due date and progress, or "No milestone". */
+export function MilestoneSection({ milestone, all, canEdit, onSet, href, manageHref }: MilestoneSectionProps) {
+  const options = [
+    { key: "none", label: "No milestone" },
+    ...all.map((m) => ({ key: String(m.number), label: m.title, meta: m.state === "closed" ? "closed" : m.due_on ? `due ${m.due_on}` : undefined })),
+  ];
+  return (
+    <SideSection
+      title="Milestone"
+      action={
+        canEdit && (
+          <Picker
+            triggerLabel="Edit milestone"
+            filterLabel="Filter milestones"
+            triggerClassName={gearButton}
+            align="end"
+            options={options}
+            selected={milestone ? [String(milestone.number)] : []}
+            onSelect={(k) => onSet(k === "none" ? null : Number(k))}
+          >
+            <GearIcon />
+          </Picker>
+        )
+      }
+    >
+      {milestone ? (
+        <div className="text-[var(--tx)]">
+          {href ? (
+            <AppLink href={href} className="font-semibold text-[var(--tx)] hover:text-[var(--lk)]">
+              {milestone.title}
+            </AppLink>
+          ) : (
+            <b className="font-semibold">{milestone.title}</b>
+          )}
+          <p className="mt-0.5 font-mono text-[11px] text-[var(--mu)]">
+            {milestone.state === "closed" ? "closed" : "open"} · {milestone.open_issues} open · {milestone.closed_issues} closed
+            {milestone.due_on && ` · due ${milestone.due_on}`}
+          </p>
+        </div>
+      ) : (
+        <p className="font-mono text-[var(--mu)]">
+          None yet
+          {canEdit && manageHref && (
+            <>
+              {" · "}
+              <AppLink href={manageHref} className="text-[var(--lk)]">
+                manage milestones
+              </AppLink>
+            </>
+          )}
+        </p>
+      )}
+    </SideSection>
+  );
+}
 
 interface LabelsSectionProps {
   labels: Label[];

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, repoPath } from "@/lib/api";
-import type { Branch, Commit, Issue, PullRequest, Repo, Tag } from "@/lib/types";
+import type { Branch, Commit, Issue, PullRequest, Release, Repo, Tag } from "@/lib/types";
 
 const ALL = { per_page: 100 };
 
@@ -8,6 +8,16 @@ export const repoKey = (owner: string, repo: string) => ["repos", owner, repo] a
 
 export function useRepo(owner: string, repo: string) {
   return useQuery({ queryKey: repoKey(owner, repo), queryFn: () => api.get<Repo>(repoPath(owner, repo)) });
+}
+
+/** The query object behind `useRepo`, for components that already hold a `Repo` and want to write to it. */
+export const useRepoQuery = useRepo;
+
+export function useReleases(owner: string, repo: string) {
+  return useQuery({
+    queryKey: [...repoKey(owner, repo), "releases"],
+    queryFn: () => api.get<Release[]>(repoPath(owner, repo, "/releases"), { query: ALL }),
+  });
 }
 
 export function useBranches(owner: string, repo: string) {

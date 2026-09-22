@@ -33,16 +33,32 @@ function General({ repo }: { repo: Repo }) {
   const [description, setDescription] = useState(repo.description);
   const [visibility, setVisibility] = useState<Visibility>(repo.visibility);
   const [defaultBranch, setDefaultBranch] = useState(repo.default_branch);
+  const [topics, setTopics] = useState(repo.topics.join(", "));
   const names = (branches.data ?? []).map((b) => b.name);
   if (!names.includes(defaultBranch)) names.push(defaultBranch);
-  const dirty = description !== repo.description || visibility !== repo.visibility || defaultBranch !== repo.default_branch;
+  const topicList = topics.split(",").map((t) => t.trim()).filter(Boolean);
+  const dirty =
+    description !== repo.description ||
+    visibility !== repo.visibility ||
+    defaultBranch !== repo.default_branch ||
+    topicList.join(",") !== repo.topics.join(",");
 
   const save = useMutation({
-    mutationFn: () => api.patch<Repo>(repoPath(repo.owner, repo.name), { description, visibility, default_branch: defaultBranch }),
+    mutationFn: () =>
+      api.patch<Repo>(repoPath(repo.owner, repo.name), {
+        description,
+        visibility,
+        default_branch: defaultBranch,
+        topics: topicList,
+      }),
     onSuccess: (updated) => {
       qc.setQueryData(repoKey(repo.owner, repo.name), updated);
       return qc.invalidateQueries({ queryKey: repoKey(repo.owner, repo.name) });
     },
+  });
+  const archive = useMutation({
+    mutationFn: (archived: boolean) => api.patch<Repo>(repoPath(repo.owner, repo.name), { archived }),
+    onSuccess: (updated) => qc.setQueryData(repoKey(repo.owner, repo.name), updated),
   });
 
   return (
@@ -83,6 +99,9 @@ function General({ repo }: { repo: Repo }) {
             </select>
           </Field>
         </div>
+        <Field id="repo-topics" label="Topics" hint="Comma-separated: cli, go, homelab">
+          <input id="repo-topics" className={input} maxLength={600} value={topics} onChange={(e) => setTopics(e.target.value)} />
+        </Field>
         <div className="flex items-center gap-2">
           <button type="submit" className={btnPrimary} disabled={!dirty || save.isPending}>
             Save changes
@@ -91,6 +110,15 @@ function General({ repo }: { repo: Repo }) {
         </div>
         <ErrorLine error={save.error} className="px-0" />
       </form>
+      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--bd)] p-2.5">
+        <span className="min-w-0 flex-1 text-[12px] text-[var(--mu)]">
+          {repo.archived ? "This repository is archived: read-only for everyone, including pushes." : "Archiving makes the repository read-only for everyone."}
+        </span>
+        <button type="button" className={btn} disabled={archive.isPending} onClick={() => archive.mutate(!repo.archived)}>
+          {repo.archived ? "Un-archive" : "Archive"}
+        </button>
+        <ErrorLine error={archive.error} className="px-0" />
+      </div>
     </Box>
   );
 }

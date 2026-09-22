@@ -18,6 +18,15 @@ describe("isPrivateAddress", () => {
   test.each(["8.8.8.8", "1.1.1.1", "172.32.0.1", "192.169.0.1", "2606:4700::1111"])("%s is public", (address) => {
     expect(isPrivateAddress(address)).toBe(false);
   });
+
+  // Translation ranges carry an IPv4 address inside an IPv6 one; the embedded address decides.
+  test.each(["2001:0:1234:5678::1", "2002:0a00:0001::1", "2002:a9fe:0001::1"])("%s is private", (address) => {
+    expect(isPrivateAddress(address)).toBe(true);
+  });
+
+  test.each(["2002:0808:0808::1", "2001:db8::1"])("%s is public", (address) => {
+    expect(isPrivateAddress(address)).toBe(false);
+  });
 });
 
 describe("checkWebhookUrl", () => {

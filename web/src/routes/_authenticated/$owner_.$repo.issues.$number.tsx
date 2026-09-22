@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import { btn, btnPrimary, input } from "@/components/controls";
 import { CommentCard, Composer, Timeline, TimelineEvent } from "@/components/issues/timeline";
 import { StateBadge } from "@/components/issues/state-badge";
-import { AssigneesSection, LabelsSection } from "@/components/issues/sidebar";
+import { AssigneesSection, LabelsSection, MilestoneSection } from "@/components/issues/sidebar";
 import { issuesKey, useAssignable, useComments, useIssue, useLabels } from "@/components/issues/use-issues";
+import { useMilestones, useSetMilestone } from "@/components/milestones/use-milestones";
 import { NotFound } from "@/components/not-found";
 import { RelativeTime } from "@/components/relative-time";
 import { Box } from "@/components/repo/bits";
@@ -30,6 +31,8 @@ function IssuePage() {
   const issue = useIssue(owner, name, valid ? number : 0);
   const comments = useComments(owner, name, valid ? number : 0);
   const labels = useLabels(owner, name);
+  const milestones = useMilestones(owner, name, "all");
+  const setMilestone = useSetMilestone(owner, name);
   const candidates = useAssignable(repo!, user, issue.data?.assignees ?? []);
   const [editingTitle, setEditingTitle] = useState(false);
   const [title, setTitle] = useState("");
@@ -168,6 +171,14 @@ function IssuePage() {
           <aside className="min-w-0">
             <Box>
               <AssigneesSection assignees={i.assignees} candidates={candidates} canEdit={triage} onToggle={(u) => void toggleAssignee(u).catch(() => undefined)} />
+              <MilestoneSection
+                milestone={i.milestone}
+                all={milestones.data ?? []}
+                canEdit={triage}
+                onSet={(n) => void run(() => setMilestone.mutateAsync({ number, milestone: n })).catch(() => undefined)}
+                href={i.milestone ? `${base}/issues?milestone=${i.milestone.number}&state=all` : undefined}
+                manageHref={`${base}/milestones`}
+              />
               <LabelsSection
                 labels={i.labels}
                 all={labels.data ?? []}

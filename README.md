@@ -70,8 +70,10 @@ Screens:
 | Account | `/login`, `/` (your repos, orgs, open PRs and issues), `/new`, `/orgs/new`, `/settings/account` (password, sessions), `/settings/tokens`, `/invitations`, `/admin/users` |
 | Users and orgs | `/:owner`, `/orgs/:org/people` (owners invite from here), `/orgs/:org/teams`, `/orgs/:org/teams/:id`, `/orgs/:org/settings` |
 | Code | `/:o/:r`, `/:o/:r/tree/:ref/*`, `/:o/:r/blob/:ref/*` (highlighted, line numbers, selectable lines, file tree, raw link), `/:o/:r/commits/:ref`, `/:o/:r/commit/:sha`, `/:o/:r/branches`, `/:o/:r/tags` |
-| Issues | `/:o/:r/issues`, `/issues/new`, `/issues/:n`, `/:o/:r/labels` |
-| Pull requests | `/:o/:r/compare/:base...:head`, `/pulls`, `/pull/:n`, `/pull/:n/commits`, `/pull/:n/files` (reviews, mergeability, merge or squash) |
+| Issues | `/:o/:r/issues` (label, assignee and milestone filters), `/issues/new`, `/issues/:n`, `/:o/:r/labels`, `/:o/:r/milestones` (progress, due dates, edit, close) |
+| Projects | `/orgs/:org/projects`, `/:o/:r/projects` (list, create), `/projects/:id` — kanban board with drag-and-drop between status columns, table view with inline custom-field editing, draft and issue items, field/option management |
+| Pull requests | `/:o/:r/compare/:base...:head` (draft checkbox), `/pulls`, `/pull/:n` (reviews, ready-for-review / convert-to-draft, mergeability, merge or squash), `/pull/:n/commits`, `/pull/:n/files` |
+| Releases, search | `/:o/:r/releases` (publish, draft, pre-release, asset upload and download), `/search?q=` — universal FTS search across code, issues, repos and people, with GitHub's qualifiers and GitHub.com results when a remote is configured |
 | Actions | `/:o/:r/actions` (runs, filtered by workflow, **Run workflow** for `workflow_dispatch`), `/:o/:r/actions/:runId` (jobs, steps and a log that follows a running job; re-run and cancel) |
 | Repo settings | `/:o/:r/settings`, `/settings/access`, `/settings/branches`, `/settings/hooks`, `/settings/hooks/:id` (deliveries, redeliver) |
 
@@ -159,6 +161,7 @@ buhtig runner --url <u> --registration-token <t> [--name ci-1] [--labels linux,u
 buhtig runner --url <u> --token <t> [--backend docker|host] [--image label=image]
               [--writable-root] [--unsafe-host] [--jobs 1] [--once] [--data ./buhtig-runner]
 buhtig demo [--port 7070]      (seeded sample data on 127.0.0.1, signed in as "demo")
+buhtig gh [--port 7070] [--token <gh-token>]   (the UI served live from api.github.com; 127.0.0.1 only)
 buhtig hook pre-receive        (internal: run by git)
 buhtig --version
 ```
@@ -172,6 +175,7 @@ buhtig --version
 - Every `actions` subcommand reads `.github/workflows` from a working tree and needs no server and no data dir (see Actions).
 - `runner` drains the queue of a running server. With `--registration-token` it registers and prints the runner token; with `--token` it runs. It holds no state: killing it costs the one job it held, which is queued again when its lease expires (see Actions).
 - `demo` seeds a temp data dir and serves it on `127.0.0.1` (see Web UI).
+- `gh` serves the UI with every `/api/v1` call answered live from `api.github.com` using your token (`--token`, `$GH_TOKEN`, `$GITHUB_TOKEN` or `gh auth token`) — no database, no sign-in. It has no authentication of its own, so it binds loopback only and refuses `--host` unless `BUHTIG_UNSAFE_GH_REMOTE=1` (see docs/gh-mode-spec.md).
 - `hook pre-receive` is run by git inside each repo on push. It calls back into the running server to enforce branch protection. It works from source (`bun src/cli.ts hook pre-receive`) and from the compiled binary.
 
 ## Configuration
@@ -186,12 +190,14 @@ buhtig --version
 | Mirroring | `$BUHTIG_MIRRORS=off` | on |
 | Actions | `$BUHTIG_ACTIONS=off` | on |
 | Actions secret key | `$BUHTIG_SECRET_KEY` | generated once, kept in the database (with a warning) |
+| Remote token key | `$BUHTIG_SECRET_KEY` (shared with Actions secrets) | remote credentials are sealed the same way |
 | Federation | `$BUHTIG_FEDERATION=off` | on |
 | GitHub sign-in | `$BUHTIG_GITHUB_CLIENT_ID` + `$BUHTIG_GITHUB_CLIENT_SECRET` | off; both or neither |
 | GitHub first-login policy | `$BUHTIG_GITHUB_SIGNUP` = `off`, `invite` or `open` | `off` |
 | GitHub allowlist / admins | `$BUHTIG_GITHUB_LOGINS`, `$BUHTIG_GITHUB_ADMIN_LOGINS` | empty |
 | Dev mode (any origin) | `$BUHTIG_DEV=1` | off; `bun run dev` and `demo` set it |
 | Webhooks to private addresses | `$BUHTIG_ALLOW_PRIVATE_WEBHOOKS=1` | off |
+| gh mode on a non-loopback host | `$BUHTIG_UNSAFE_GH_REMOTE=1` | refused without it: gh mode is an unauthenticated proxy to your GitHub token |
 | Access log | `$BUHTIG_LOG=none` silences it | one line per request |
 
 `off`, `0`, `false` and `no` all switch a feature off. With `BUHTIG_MIRRORS=off` the `/remotes`, `/repos/:o/:r/mirror` and `/federation` routes answer 404, `buhtig mirror` refuses, the sync scheduler never starts, and a repo cannot be created as a mirror; existing mirrors are served as ordinary repos and never contact their upstream again. `BUHTIG_FEDERATION=off` hides `/.well-known/buhtig` alone, so the instance still mirrors from others but publishes nothing about itself. Neither switch touches hosting, git, the API or the UI.
@@ -291,6 +297,32 @@ Issues and pull requests share one number sequence per repo.
 | POST, DELETE | `/repos/:owner/:repo/issues/:n/assignees` | |
 | GET, POST | `/repos/:owner/:repo/issues/:n/comments` | |
 | GET, PATCH, DELETE | `/repos/:owner/:repo/issues/:n/comments/:id` | |
+| GET, POST | `/repos/:owner/:repo/milestones` | GitHub parity; `state` query filters |
+| GET, PATCH, DELETE | `/repos/:owner/:repo/milestones/:number` | PATCH takes `state`; DELETE drops it and frees its issues |
+| PATCH | `/repos/:owner/:repo/issues/:n` with `milestone` | `milestone`: number or `null` to clear; emits `milestoned` / `demilestoned` |
+| GET | `/repos/:owner/:repo/issues?milestone=` | A milestone number, `none` or `*` |
+
+### Projects
+
+Projects v2 the GitHub way: custom fields (status, text, number, date, single select, iteration), items that are drafts or any issue you can read, and board (kanban) and table views. A new project gets a `Status` field with `Todo / In Progress / Done` and one view of each layout — GitHub's defaults. GitHub exposes this only through GraphQL; buhtig ports the domain model to REST (the design is `docs/projects-spec.md`).
+
+Permissions: a user project is its owner's; an org project is writable by members (admin for owners); a repo project follows the repo's permission. Anything you can't read is a 404. Adding an issue needs read on its repo.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET, POST | `/user/projects` | Your own |
+| GET, POST | `/orgs/:org/projects` | Members |
+| GET, POST | `/repos/:owner/:repo/projects` | POST needs write |
+| GET, PATCH, DELETE | `/projects/:id` | PATCH takes `title`, `short_description`, `readme`, `state` |
+| POST | `/projects/:id/close`, `/reopen` | |
+| GET, POST | `/projects/:id/fields` | `{name, type}`; `type` in `status, text, number, date, single_select, iteration` |
+| PATCH, DELETE | `/projects/:id/fields/:fid` | |
+| POST, PATCH, DELETE | `/projects/:id/fields/:fid/options[/:oid]` | Select-like fields only; iterations also take `start_date`, `duration_days` |
+| GET, POST | `/projects/:id/views` | `{name, layout: board\|table, group_by, visible_fields}` |
+| PATCH, DELETE | `/projects/:id/views/:vid` | |
+| GET, POST | `/projects/:id/items` | `{type: "draft", title, body}` or `{type: "issue", owner, repo, number}` |
+| PATCH, DELETE | `/projects/:id/items/:iid` | PATCH takes `title`, `body`, `archived` |
+| PUT | `/projects/:id/items/:iid/fields/:fid` | `{option_id}` / `{text}` / `{number}` / `{date}` / `null` to clear — the kanban move |
 
 ### Pull requests
 
@@ -308,6 +340,30 @@ Head and base are branches of the same repo (no forks yet). Mergeability comes f
 | GET, POST | `/repos/:owner/:repo/pulls/:n/comments` | |
 | GET | `/repos/:owner/:repo/pulls/:n/merge` | Mergeability check |
 | PUT, POST | `/repos/:owner/:repo/pulls/:n/merge` | `merge_method`: `merge` or `squash` |
+
+| GET, POST | `/repos/:owner/:repo/releases` | `latest` and `tags/:tag` too; a missing tag is created at `target_commitish` |
+| GET, PATCH, DELETE | `/repos/:owner/:repo/releases/:id` | PATCH publishes a draft with `{draft: false}` |
+| POST | `/repos/:owner/:repo/releases/:id/assets?name=` | Raw body; GET/DELETE `/releases/assets/:id` |
+| GET, PUT | `/repos/:owner/:repo/topics` | PUT `{names: [...]}` replaces; GitHub's topic rules |
+| GET | `/repos/:owner/:repo/stargazers` | |
+| GET, PUT, DELETE | `/user/starred/:owner/:repo` | 204 / 404 answers "have I starred it" |
+| GET | `/user/starred` | Your stars |
+| GET | `/search/repositories`, `/search/issues`, `/search/code`, `/search/users` | `?q=` with GitHub's qualifiers: `repo: type: state: is: label: author: assignee: milestone: path: language: number:` |
+| GET | `/search?q=` | Universal: local groups (`repositories`, `code`, `issues`, `users`) plus GitHub.com results when a `github` remote with a token exists (`src:github` / `src:here` to pick; remote items carry `source` and `html_url`) |
+| GET | `/search/remote?q=` | The GitHub.com pass-through alone |
+| GET | `/admin/search/stats` | Admin: index row counts, code queue, remote rate status |
+
+Search is SQLite FTS5 inside the same database (`docs/search-spec.md`): a trigram index over default-branch code (indexed on push, delta) and a stemmed index over issues, PRs, comments, repos, users, orgs, projects, milestones and labels (indexed in the same transaction as each write). Code search needs 3+ characters and matches identifier substrings; prose matches are prefix matches (`nin` finds `nina`). Results are filtered to the repos the caller can read. When the instance has a GitHub remote, search also queries GitHub itself with that token — results are grouped, never blended, cached 60 s, and skipped when the rate limit is low. `buhtig search reindex [--data dir]` rebuilds both indexes; a schema bump rebuilds automatically on start.
+
+`PATCH /repos/:owner/:repo` also takes `archived` (read-only for everyone; PATCH and DELETE still work for admins) and `topics`. Pull requests take `draft` on create and update (`ready_for_review` / `converted_to_draft` events); a draft cannot merge.
+
+| GET, POST | `/repos/:owner/:repo/forks` | Anyone who can read forks; `POST` into your namespace (or `{organization}`); a bare clone with `forked_from_id` |
+| GET, POST, DELETE | `/repos/:owner/:repo/pulls/:n/requested_reviewers` | `{reviewers: [names]}`; a submitted review clears the reviewer's request |
+| GET, POST | `/repos/:owner/:repo/statuses/:sha` | `POST`: `{state: error\|failure\|pending\|success, context?, description?, target_url?}` (write) |
+| GET | `/repos/:owner/:repo/commits/:sha/status(es)` | `status` is the combined worst of the latest per context |
+| GET | `/repos/:owner/:repo/codeowners?ref=` | The parsed rules: `{file, rules: [{pattern, owners}]}` |
+
+Pull requests accept `head: "owner:branch"` — a fork's branch (GitHub's cross-repo format); the fork's objects are fetched into the base repo and re-synced when the fork moves. Branch protection takes `require_codeowners`: changed files then need an approving review from one of their CODEOWNERS owners (`.github/CODEOWNERS`, last match wins, `@user` and `@org/team` owners).
 
 ### Branch protection
 
@@ -412,7 +468,7 @@ $ buhtig mirror add ada/kernel --from https://github.com/acme/private.git --toke
 
 **Federation.** An instance publishes `/.well-known/buhtig` and `GET /api/v1/federation/repos` (public repos with clone URLs). Another instance mirrors from those URLs with the commands above; nothing on the first instance has to know the second exists. Private repos federate the same way with a token on a remote.
 
-Upstream URLs go through the same SSRF guard as webhooks on every sync, not only when the mirror is created: loopback and private addresses are refused unless `BUHTIG_ALLOW_PRIVATE_WEBHOOKS=1`. One fetch runs per repo at a time, and a fetch is killed after 120s. Mirroring replicates git data only — issues and pull requests are not copied — and pushing back to an upstream is not supported.
+Upstream URLs go through the same SSRF guard as webhooks on every sync, not only when the mirror is created: loopback and private addresses are refused unless `BUHTIG_ALLOW_PRIVATE_WEBHOOKS=1`. One fetch runs per repo at a time, and a fetch is killed after 120s. A remote's token is sealed at rest like an Actions secret (same `BUHTIG_SECRET_KEY`); the API only ever reports `has_token`. Mirroring replicates git data only — issues and pull requests are not copied — and pushing back to an upstream is not supported.
 
 ## Actions
 
@@ -656,15 +712,21 @@ Git is spawned with argument arrays and an env that ignores the host's global an
 
 - **v0.7** — Actions, distributed: the run queue and tables, the runner protocol and the `buhtig runner` daemon (leases, so a dead runner costs one job), secrets and variables sealed with XChaCha20-Poly1305, the container backend with `services:` and docker actions, artifacts and caches, the GitHub-shaped `/actions` API with the UI on top, and then the three that were left open — reusable workflows, `concurrency:` groups, and `workflow_dispatch` from the UI. `docs/actions-runtime-spec.md` has the design.
 
+- **v0.8** — milestones and projects: milestones with GitHub's REST shape (per-repo numbering, due dates, open/closed counts, `milestoned`/`demilestoned` issue events) and Projects v2 ported to REST — custom fields of six types, draft and issue items, board and table views, with a kanban UI (drag-and-drop) in the web app. `docs/projects-spec.md` has the design.
+
+- **v0.9** — parity pass: releases (with assets), stars, topics, archived repositories (read-only through API and git, by permission collapse in one place), draft pull requests, and a search API (`/search/repositories|issues|users`) with a search page in the UI. `docs/parity-pass2.md` has the audit and the design.
+
+- **v0.10** — universal search on SQLite FTS5 (`docs/search-spec.md`): trigram code search over default branches (delta-indexed on push), stemmed prose search over everything else (indexed transactionally on every write), GitHub's qualifier syntax, permission filtering, and a GitHub.com pass-through when a mirror remote exists — buhtig as a GitHub client. `/search` page shows local and GitHub results side by side; `buhtig search reindex` rebuilds.
+
+- **v0.11** — the rest of `docs/parity-pass3.md`: forks (with cross-repo pull requests `owner:branch` into the base repo), review requests (cleared by a submitted review), commit statuses (combined per context), and CODEOWNERS (parsed rules, `require_codeowners` protection, merge gate per owner group). Fork button, requested-reviewers sidebar and the code-owners checkbox in the UI.
+
 ## Still missing
 
-- Search
 - Notifications and email
 - SSH transport
-- Forks (pull requests are within one repo)
-- Deployment environments and approvals; the `workflow_run` and `repository_dispatch` triggers
 - LFS
 - SSO beyond GitHub (GitLab, Google, OIDC — the same wiring with another provider id)
 - An audit log
 - Push mirroring (buhtig to an upstream) and replication of issues and PRs
 - A UI for mirrors (the API and CLI are the surface)
+- Forks of forks' compare-page head selector (cross-repo PRs open fine through the API), reactions, discussions, wikis, deploy keys

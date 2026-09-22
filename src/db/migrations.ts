@@ -391,6 +391,182 @@ ALTER TABLE workflow_runs ADD COLUMN inputs_json TEXT NOT NULL DEFAULT '{}';
 CREATE INDEX workflow_runs_concurrency ON workflow_runs(repo_id, concurrency_group) WHERE concurrency_group IS NOT NULL;
 `;
 
+const M015_MILESTONES = `
+CREATE TABLE milestones (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  number INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  due_on TEXT,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'closed')),
+  creator_id TEXT REFERENCES user(id) ON DELETE SET NULL,
+  closed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (repo_id, number)
+);
+CREATE INDEX milestones_repo ON milestones(repo_id, state);
+ALTER TABLE issues ADD COLUMN milestone_id INTEGER REFERENCES milestones(id) ON DELETE SET NULL;
+CREATE INDEX issues_milestone ON issues(milestone_id) WHERE milestone_id IS NOT NULL;
+`;
+
+/** Projects v2 as tables: one owner per project (user, org or repo), custom fields with options, items, views. */
+const M016_PROJECTS = `
+CREATE TABLE projects (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_user_id TEXT REFERENCES user(id) ON DELETE CASCADE,
+  owner_org_id TEXT REFERENCES organization(id) ON DELETE CASCADE,
+  repo_id INTEGER REFERENCES repos(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  short_description TEXT NOT NULL DEFAULT '',
+  readme TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'closed')),
+  creator_id TEXT REFERENCES user(id) ON DELETE SET NULL,
+  closed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  CHECK ((owner_user_id IS NOT NULL) + (owner_org_id IS NOT NULL) + (repo_id IS NOT NULL) = 1)
+);
+CREATE INDEX projects_owner_user ON projects(owner_user_id);
+CREATE INDEX projects_owner_org ON projects(owner_org_id);
+CREATE INDEX projects_repo ON projects(repo_id);
+
+CREATE TABLE project_fields (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('status', 'text', 'number', 'date', 'single_select', 'iteration')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (project_id, name)
+);
+CREATE INDEX project_fields_project ON project_fields(project_id);
+
+CREATE TABLE project_field_options (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  field_id INTEGER NOT NULL REFERENCES project_fields(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  color TEXT NOT NULL DEFAULT 'ededed',
+  position INTEGER NOT NULL DEFAULT 0,
+  start_date TEXT,
+  duration_days INTEGER,
+  UNIQUE (field_id, name)
+);
+CREATE INDEX project_field_options_field ON project_field_options(field_id, position);
+
+CREATE TABLE project_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  issue_id INTEGER REFERENCES issues(id) ON DELETE CASCADE,
+  draft_title TEXT NOT NULL DEFAULT '',
+  draft_body TEXT NOT NULL DEFAULT '',
+  archived INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT REFERENCES user(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX project_items_project ON project_items(project_id, archived);
+CREATE UNIQUE INDEX project_items_issue ON project_items(project_id, issue_id) WHERE issue_id IS NOT NULL;
+
+CREATE TABLE project_field_values (
+  item_id INTEGER NOT NULL REFERENCES project_items(id) ON DELETE CASCADE,
+  field_id INTEGER NOT NULL REFERENCES project_fields(id) ON DELETE CASCADE,
+  option_id INTEGER REFERENCES project_field_options(id) ON DELETE SET NULL,
+  value_text TEXT,
+  value_number REAL,
+  value_date TEXT,
+  PRIMARY KEY (item_id, field_id)
+);
+CREATE INDEX project_field_values_field ON project_field_values(field_id);
+
+CREATE TABLE project_views (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  layout TEXT NOT NULL DEFAULT 'board' CHECK (layout IN ('board', 'table')),
+  group_by INTEGER REFERENCES project_fields(id) ON DELETE SET NULL,
+  visible_fields TEXT NOT NULL DEFAULT '[]',
+  position INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (project_id, name)
+);
+CREATE INDEX project_views_project ON project_views(project_id, position);
+`;
+
+const M017_RELEASES_STARS_TOPICS = `
+ALTER TABLE repos ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pulls ADD COLUMN draft INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE releases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  tag_name TEXT NOT NULL,
+  target_commitish TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL DEFAULT '',
+  draft INTEGER NOT NULL DEFAULT 0,
+  prerelease INTEGER NOT NULL DEFAULT 0,
+  creator_id TEXT REFERENCES user(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  published_at TEXT,
+  UNIQUE (repo_id, tag_name)
+);
+CREATE INDEX releases_repo ON releases(repo_id);
+
+CREATE TABLE release_assets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  release_id INTEGER NOT NULL REFERENCES releases(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+  data BLOB NOT NULL,
+  creator_id TEXT REFERENCES user(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (release_id, name)
+);
+CREATE INDEX release_assets_release ON release_assets(release_id);
+
+CREATE TABLE stars (
+  user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+  repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (user_id, repo_id)
+);
+CREATE INDEX stars_repo ON stars(repo_id);
+
+CREATE TABLE repo_topics (
+  repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  topic TEXT NOT NULL COLLATE NOCASE,
+  PRIMARY KEY (repo_id, topic)
+);
+CREATE INDEX repo_topics_topic ON repo_topics(topic);
+`;
+
+const M018_PARITY3 = `
+ALTER TABLE repos ADD COLUMN forked_from_id INTEGER REFERENCES repos(id) ON DELETE SET NULL;
+ALTER TABLE branch_protections ADD COLUMN require_codeowners INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pulls ADD COLUMN head_repo_id INTEGER REFERENCES repos(id) ON DELETE CASCADE;
+
+CREATE TABLE commit_statuses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  sha TEXT NOT NULL,
+  context TEXT NOT NULL DEFAULT 'default',
+  state TEXT NOT NULL CHECK (state IN ('error', 'failure', 'pending', 'success')),
+  description TEXT NOT NULL DEFAULT '',
+  target_url TEXT NOT NULL DEFAULT '',
+  creator_id TEXT REFERENCES user(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX commit_statuses_sha ON commit_statuses(repo_id, sha, id);
+
+CREATE TABLE pull_review_requests (
+  issue_id INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (issue_id, user_id)
+);
+`;
+
 export const migrations: Migration[] = [
   { id: 1, name: "settings", sql: M001_SETTINGS },
   { id: 2, name: "tokens", sql: M002_TOKENS },
@@ -406,4 +582,8 @@ export const migrations: Migration[] = [
   { id: 12, name: "actions", sql: M012_ACTIONS },
   { id: 13, name: "actions_storage", sql: M013_ACTIONS_STORAGE },
   { id: 14, name: "reusable_and_concurrency", sql: M014_REUSABLE_AND_CONCURRENCY },
+  { id: 15, name: "milestones", sql: M015_MILESTONES },
+  { id: 16, name: "projects", sql: M016_PROJECTS },
+  { id: 17, name: "releases_stars_topics", sql: M017_RELEASES_STARS_TOPICS },
+  { id: 18, name: "parity3", sql: M018_PARITY3 },
 ];

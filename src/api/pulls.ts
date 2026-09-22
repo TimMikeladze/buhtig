@@ -4,7 +4,7 @@ import type { AppEnv } from "../server.ts";
 import * as issues from "../services/issues.ts";
 import * as pulls from "../services/pulls.ts";
 import { ctxOf, parseId, requireRepo } from "./access.ts";
-import { parseBody, unauthorized } from "./errors.ts";
+import { forbidden, parseBody, unauthorized } from "./errors.ts";
 import { paginate } from "./paginate.ts";
 
 const createBody = z.object({
@@ -12,13 +12,16 @@ const createBody = z.object({
   body: z.string().optional(),
   head: z.string().min(1).max(250),
   base: z.string().min(1).max(250).optional(),
+  draft: z.boolean().optional(),
 });
 const updateBody = z.object({
   title: z.string().max(1000).optional(),
   body: z.string().optional(),
   state: z.enum(["open", "closed"]).optional(),
+  draft: z.boolean().optional(),
 });
 const reviewBody = z.object({ event: z.enum(["APPROVE", "REQUEST_CHANGES", "COMMENT"]), body: z.string().optional() });
+const reviewersBody = z.object({ reviewers: z.array(z.string().min(1).max(100)).max(20) });
 const mergeBody = z.object({
   merge_method: z.enum(["merge", "squash"]).optional(),
   commit_title: z.string().max(1000).optional(),
@@ -38,6 +41,7 @@ function load(c: C, signedIn: boolean) {
 
 function loadActor(c: C) {
   const l = load(c, true);
+  if (l.repo.archived === 1) throw forbidden("This repository is archived and read-only");
   return { ...l, actor: l.actor as issues.Actor };
 }
 
@@ -104,6 +108,18 @@ pullsRouter.get("/repos/:owner/:repo/pulls/:n/reviews", (c) => {
 pullsRouter.post("/repos/:owner/:repo/pulls/:n/reviews", async (c) => {
   const { db, dataDir, repo, actor } = loadActor(c);
   return c.json(await pulls.createReview(db, dataDir, repo, actor, number(c), await parseBody(c, reviewBody)), 201);
+});
+
+// ---- review requests ----
+
+pullsRouter.post("/repos/:owner/:repo/pulls/:n/requested_reviewers", async (c) => {
+  const { db, repo, actor } = loadActor(c);
+  return c.json({ reviewers: pulls.requestReviewers(db, repo, actor, number(c), (await parseBody(c, reviewersBody)).reviewers) }, 201);
+});
+
+pullsRouter.delete("/repos/:owner/:repo/pulls/:n/requested_reviewers", async (c) => {
+  const { db, repo, actor } = loadActor(c);
+  return c.json({ reviewers: pulls.requestReviewers(db, repo, actor, number(c), (await parseBody(c, reviewersBody)).reviewers, true) });
 });
 
 // ---- comments (the conversation on a pull request is its issue comments) ----
