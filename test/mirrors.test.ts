@@ -285,4 +285,18 @@ describe("remotes", () => {
     expect(body.mirror.url).toBe(cloneUrl(up, "ada/kernel"));
     expect(body.mirror.last_error).toBeNull();
   });
+
+  test("a private upstream syncs with the remote's sealed token", async () => {
+    // The token is sealed at rest; the git child must get the plaintext, not the ciphertext.
+    expect((await api(up, "ada", "POST", "/user/repos", { name: "secret-kernel", visibility: "private" })).status).toBe(201);
+    const url = new URL(cloneUrl(up, "ada/secret-kernel"));
+    url.username = "ada";
+    url.password = tokens.ada!;
+    await commitAndPush(work, "s.txt", "private", url.toString());
+
+    await api(down, "bo", "POST", "/remotes", { name: "peer-auth", kind: "buhtig", base_url: up.url, token: tokens.ada });
+    const res = await api(down, "bo", "POST", "/user/repos", { name: "secret-mirror", mirror: { remote: "peer-auth", source: "ada/secret-kernel", mode: "minimal" } });
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as { mirror: { last_error: string | null } }).mirror.last_error).toBeNull();
+  });
 });

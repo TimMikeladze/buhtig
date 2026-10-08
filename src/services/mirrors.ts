@@ -73,6 +73,13 @@ function sealToken(db: Database, name: string, token: string): string {
 }
 
 /** Decrypts on read; a value without the `v1:` prefix is a plaintext row from before encryption, passed through and sealed on its next update. */
+/** A mirror's remote by id, token decrypted: what a git child needs. */
+function remoteById(db: Database, id: number | null): Remote | null {
+  if (id === null) return null;
+  const row = db.query<Remote, [number]>("SELECT * FROM remotes WHERE id = ?").get(id);
+  return row ? withPlainToken(db, row) : null;
+}
+
 function withPlainToken(db: Database, remote: Remote): Remote {
   if (!remote.token?.startsWith("v1:")) return remote;
   const [, nonce, box] = remote.token.split(":");
@@ -220,7 +227,7 @@ const inflightSyncs = new Map<number, Promise<SyncResult>>();
 async function runSync(db: Database, dataDir: string, repo: Repo, mirror?: Mirror): Promise<SyncResult> {
   const m = mirror ?? getMirror(db, repo.id);
   if (!m) throw new ServiceError("not_found", `${repo.owner}/${repo.name} is not a mirror`);
-  const remote = m.remote_id === null ? null : db.query<Remote, [number]>("SELECT * FROM remotes WHERE id = ?").get(m.remote_id);
+  const remote = remoteById(db, m.remote_id);
   const dir = repoDir(dataDir, repo);
   if (!existsSync(dir)) throw new ServiceError("not_found", `the bare repo for ${repo.owner}/${repo.name} is missing from disk`);
   // A hydrated mirror has all its blobs and must keep them: filtering again would strip new commits bare.
@@ -304,7 +311,7 @@ export async function hydrateMirror(db: Database, dataDir: string, repo: Repo, m
   if (m.hydrated_at || m.mode === "full") return { ok: true, duration_ms: 0 };
   const dir = repoDir(dataDir, repo);
   if (!existsSync(dir)) throw new ServiceError("not_found", `the bare repo for ${repo.owner}/${repo.name} is missing from disk`);
-  const remote = m.remote_id === null ? null : db.query<Remote, [number]>("SELECT * FROM remotes WHERE id = ?").get(m.remote_id);
+  const remote = remoteById(db, m.remote_id);
   const started = Date.now();
 
   // The filter has to come off the remote first, or --refetch just reapplies it.

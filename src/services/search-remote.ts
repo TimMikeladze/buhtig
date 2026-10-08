@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { getRemote } from "./mirrors.ts";
 import type { ParsedQuery } from "./search.ts";
 
 /**
@@ -13,9 +14,10 @@ interface RemoteRow {
   token: string | null;
 }
 
+/** The first GitHub remote with a token. Tokens are sealed at rest, so it goes through `getRemote`, which opens them. */
 export function githubRemote(db: Database): RemoteRow | null {
-  const row = db.query<RemoteRow, []>("SELECT name, base_url, token FROM remotes WHERE kind = 'github' AND token IS NOT NULL ORDER BY id LIMIT 1").get();
-  return row ?? null;
+  const row = db.query<{ name: string }, []>("SELECT name FROM remotes WHERE kind = 'github' AND token IS NOT NULL ORDER BY id LIMIT 1").get();
+  return row ? getRemote(db, row.name) : null;
 }
 
 export interface RemoteResults {
