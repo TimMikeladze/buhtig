@@ -1,13 +1,30 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Building2, Globe, Lock, Users } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { Repo, Org } from "@/lib/types";
+import { Avatar } from "@/components/avatar";
+import { btn, btnPrimary, input, textarea } from "@/components/controls";
+import { selectClass } from "@/components/org/org-header";
 import { PageHeader } from "@/components/page-header";
+import { container } from "@/components/repo/repo-bar";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/new")({
   component: NewRepoPage,
 });
+
+type Visibility = "private" | "internal" | "public";
+
+const VISIBILITY: { id: Visibility; label: string; icon: LucideIcon; hint: string }[] = [
+  { id: "private", label: "Private", icon: Lock, hint: "Only you and people you grant access." },
+  { id: "internal", label: "Internal", icon: Users, hint: "Anyone signed in to this instance can read it." },
+  { id: "public", label: "Public", icon: Globe, hint: "Anyone, signed in or not, can read and clone it." },
+];
+
+const label = "mb-1.5 block text-[13px] font-semibold text-[var(--tx)]";
 
 function NewRepoPage() {
   const navigate = useNavigate();
@@ -15,9 +32,9 @@ function NewRepoPage() {
   const { user } = Route.useRouteContext();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [visibility, setVisibility] = useState<"private" | "internal" | "public">("private");
-  const [owner, setOwner] = useState<"user" | "org">("user");
-  const [orgId, setOrgId] = useState<number>();
+  const [visibility, setVisibility] = useState<Visibility>("private");
+  /** Empty for yourself, otherwise the org's name. */
+  const [orgName, setOrgName] = useState("");
 
   const { data: orgs } = useQuery({
     queryKey: ["orgs"],
@@ -26,16 +43,9 @@ function NewRepoPage() {
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      if (owner === "org" && !orgId) {
-        throw new ApiError(400, "validation_error", "Please select an organization");
-      }
       const body = { name, description: description || undefined, visibility };
-      if (owner === "org" && orgId) {
-        const orgName = orgs?.find((o) => String(o.id) === String(orgId))?.name;
-        return api.post<Repo>(`/orgs/${orgName}/repos`, body);
-      } else {
-        return api.post<Repo>("/user/repos", body);
-      }
+      if (orgName) return api.post<Repo>(`/orgs/${encodeURIComponent(orgName)}/repos`, body);
+      return api.post<Repo>("/user/repos", body);
     },
     onSuccess: (repo) => {
       queryClient.invalidateQueries({ queryKey: ["repos"] });
@@ -48,137 +58,116 @@ function NewRepoPage() {
     createMutation.mutate();
   };
 
-  const getErrorMessage = () => {
-    if (createMutation.error instanceof ApiError) {
-      return createMutation.error.message;
-    }
-    return "Failed to create repository";
-  };
+  const errorMessage = createMutation.error instanceof ApiError ? createMutation.error.message : "Failed to create repository";
+  const ownerName = orgName || user.username;
 
   return (
     <>
-      <PageHeader title="New repository" />
-      <div className="max-w-2xl mx-auto p-3.5">
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <fieldset>
-              <legend className="block text-xs font-semibold text-[var(--tx)] mb-2">Owner</legend>
-              <div className="flex gap-3">
-                <label className="flex items-center gap-2 text-xs">
-                  <input
-                    type="radio"
-                    name="owner"
-                    value="user"
-                    checked={owner === "user"}
-                    onChange={(e) => {
-                      setOwner(e.target.value as "user" | "org");
-                      setOrgId(undefined);
-                    }}
-                    disabled={createMutation.isPending}
-                  />
-                  <span className="text-[var(--tx)]">{user.username}</span>
+      <PageHeader title="Create a new repository" description="A repository holds a project's files and its history. Push to it over HTTP." />
+      <div className={cn(container, "py-8")}>
+        <form onSubmit={handleSubmit} className="mx-auto max-w-2xl overflow-hidden rounded-lg border border-[var(--bd)] bg-[var(--pn)]">
+          <div className="space-y-6 p-6">
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label htmlFor="owner" className={label}>
+                  Owner
                 </label>
-                {orgs && orgs.length > 0 && (
-                  <label className="flex items-center gap-2 text-xs">
-                    <input
-                      type="radio"
-                      name="owner"
-                      value="org"
-                      checked={owner === "org"}
-                      onChange={() => setOwner("org")}
-                      disabled={createMutation.isPending}
-                    />
-                    <span className="text-[var(--tx)]">Organization</span>
-                  </label>
-                )}
+                <div className="relative">
+                  <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2">
+                    <Avatar username={ownerName} size={18} square={!!orgName} />
+                  </span>
+                  <select id="owner" value={orgName} onChange={(e) => setOrgName(e.target.value)} disabled={createMutation.isPending} className={cn(selectClass, "min-w-[180px] pl-8")}>
+                    <option value="">{user.username}</option>
+                    {(orgs ?? []).map((org) => (
+                      <option key={org.id} value={org.name}>
+                        {org.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <span className="hidden pb-1 text-xl text-[var(--bd2)] sm:inline">/</span>
+              <div className="min-w-0 flex-1 basis-[200px]">
+                <label htmlFor="name" className={label}>
+                  Repository name <span className="text-[var(--er)]">*</span>
+                </label>
+                <input
+                  id="name"
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="hello"
+                  disabled={createMutation.isPending}
+                  className={input}
+                  autoFocus
+                  required
+                />
+              </div>
+            </div>
+            {name && (
+              <p className="-mt-3 text-xs text-[var(--mu)]">
+                Clone URL: <code className="text-[var(--tx)]">{`${window.location.origin}/${ownerName}/${name}.git`}</code>
+              </p>
+            )}
+
+            <div>
+              <label htmlFor="description" className={label}>
+                Description <span className="font-normal text-[var(--mu)]">(optional)</span>
+              </label>
+              <textarea
+                id="description"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="A brief description of the repository"
+                disabled={createMutation.isPending}
+                rows={2}
+                className={cn(textarea, "min-h-[72px]")}
+              />
+            </div>
+
+            <fieldset>
+              <legend className={label}>Visibility</legend>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {VISIBILITY.map((v) => {
+                  const on = visibility === v.id;
+                  return (
+                    <label
+                      key={v.id}
+                      className={cn(
+                        "flex cursor-pointer flex-col gap-1 rounded-lg border p-3 transition-colors",
+                        on ? "border-[var(--ac)] bg-[var(--acb)] ring-1 ring-[var(--ac)]" : "border-[var(--bd2)] hover:bg-[var(--hd)]",
+                      )}
+                    >
+                      <span className="flex items-center gap-2">
+                        <input type="radio" name="visibility" value={v.id} checked={on} onChange={() => setVisibility(v.id)} disabled={createMutation.isPending} className="sr-only" />
+                        <v.icon size={15} className={on ? "text-[var(--ac)]" : "text-[var(--mu)]"} />
+                        <span className="font-semibold text-[var(--tx)]">{v.label}</span>
+                      </span>
+                      <span className="text-xs text-[var(--mu)]">{v.hint}</span>
+                    </label>
+                  );
+                })}
               </div>
             </fieldset>
-            {owner === "org" && orgs && orgs.length > 0 && (
-              <select
-                value={orgId || ""}
-                onChange={(e) => setOrgId(Number(e.target.value))}
-                disabled={createMutation.isPending}
-                className="mt-2 w-full px-3 py-2 text-xs border border-[var(--bd)] rounded bg-[var(--bg)] text-[var(--tx)] focus:outline-none focus:ring-1 focus:ring-[var(--ac)]"
-              >
-                <option value="">Select an organization</option>
-                {orgs.map((org) => (
-                  <option key={org.id} value={org.id}>
-                    {org.name}
-                  </option>
-                ))}
-              </select>
+
+            {createMutation.isError && (
+              <div className="rounded-md border border-[color-mix(in_srgb,var(--er)_40%,var(--bd))] bg-[color-mix(in_srgb,var(--er)_8%,transparent)] px-3 py-2 text-[13px] text-[var(--er)]" role="alert">
+                {errorMessage}
+              </div>
             )}
           </div>
 
-          <div>
-            <label htmlFor="name" className="block text-xs font-semibold text-[var(--tx)] mb-1">
-              Repository name
-            </label>
-            <input
-              id="name"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="hello"
-              disabled={createMutation.isPending}
-              className="w-full px-3 py-2 text-xs border border-[var(--bd)] rounded bg-[var(--bg)] text-[var(--tx)] placeholder-[var(--mu)] focus:outline-none focus:ring-1 focus:ring-[var(--ac)]"
-              required
-            />
-          </div>
-
-          <div>
-            <label htmlFor="description" className="block text-xs font-semibold text-[var(--tx)] mb-1">
-              Description
-            </label>
-            <textarea
-              id="description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="A brief description of the repository"
-              disabled={createMutation.isPending}
-              rows={3}
-              className="w-full px-3 py-2 text-xs border border-[var(--bd)] rounded bg-[var(--bg)] text-[var(--tx)] placeholder-[var(--mu)] focus:outline-none focus:ring-1 focus:ring-[var(--ac)]"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="visibility" className="block text-xs font-semibold text-[var(--tx)] mb-1">
-              Visibility
-            </label>
-            <select
-              id="visibility"
-              value={visibility}
-              onChange={(e) => setVisibility(e.target.value as "private" | "internal" | "public")}
-              disabled={createMutation.isPending}
-              className="w-full px-3 py-2 text-xs border border-[var(--bd)] rounded bg-[var(--bg)] text-[var(--tx)] focus:outline-none focus:ring-1 focus:ring-[var(--ac)]"
-            >
-              <option value="private">Private</option>
-              <option value="internal">Internal</option>
-              <option value="public">Public</option>
-            </select>
-          </div>
-
-          {createMutation.isError && (
-            <div className="text-xs text-[var(--er)] bg-[var(--pn)] border border-[var(--bd)] px-3 py-2 rounded" role="alert">
-              {getErrorMessage()}
-            </div>
-          )}
-
-          <div className="flex gap-2 pt-4">
-            <button
-              type="submit"
-              disabled={createMutation.isPending || !name || (owner === "org" && !orgId)}
-              className="px-4 py-2 text-xs font-semibold bg-[var(--ac)] text-[var(--bg)] rounded hover:opacity-90 disabled:opacity-50 transition-opacity"
-            >
-              {createMutation.isPending ? "Creating..." : "Create repository"}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ to: "/" })}
-              disabled={createMutation.isPending}
-              className="px-4 py-2 text-xs font-semibold border border-[var(--bd)] text-[var(--tx)] rounded hover:bg-[var(--hd)] disabled:opacity-50 transition-colors"
-            >
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--bd)] bg-[var(--hd)] px-6 py-3">
+            {orgName && (
+              <span className="mr-auto inline-flex items-center gap-1.5 text-xs text-[var(--mu)]">
+                <Building2 size={13} /> Owned by {orgName}
+              </span>
+            )}
+            <button type="button" onClick={() => navigate({ to: "/" })} disabled={createMutation.isPending} className={btn}>
               Cancel
+            </button>
+            <button type="submit" disabled={createMutation.isPending || !name} className={btnPrimary}>
+              {createMutation.isPending ? "Creating…" : "Create repository"}
             </button>
           </div>
         </form>

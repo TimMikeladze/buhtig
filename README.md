@@ -61,7 +61,7 @@ A repo has to exist (created through the API) before you can push to it; pushing
 
 ## Web UI
 
-`buhtig serve` serves the UI from the same port as the API and git, so a browser at `http://127.0.0.1:7070` gets the app after `bun run build`. The UI is Vite, React 19, TanStack Router and Query, and shadcn/ui on Tailwind v4, with light and dark mode (system default plus a toggle). Its files are embedded in `dist/buhtig`; nothing sits next to the binary but `git`. Every screen talks to `/api/v1` only. The spec is `docs/ui-spec.md`.
+`buhtig serve` serves the UI from the same port as the API and git, so a browser at `http://127.0.0.1:7070` gets the app after `bun run build`. The UI is Vite, React 19, TanStack Router and Query, and shadcn/ui on Tailwind v4, with light and dark mode (system default plus a toggle), Geist type self-hosted from the binary, and a command palette (`⌘K` / `Ctrl-K`, or `/`) for jumping to repos, pages and search. Its files are embedded in `dist/buhtig`; nothing sits next to the binary but `git`. Every screen talks to `/api/v1` only. The spec is `docs/ui-spec.md`; the visual design is `docs/ui-v2-spec.md`.
 
 Screens:
 

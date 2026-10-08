@@ -1,23 +1,26 @@
 import type { ReactNode } from "react";
+import { container } from "@/components/repo/repo-bar";
+import { CollapsibleHeader, CompactBar, CompactTitle } from "@/components/sticky-toolbar";
+import { cn } from "@/lib/utils";
 
 interface PageHeaderProps {
-  title: string;
-  description?: string;
+  title: ReactNode;
+  description?: ReactNode;
   actions?: ReactNode;
   className?: string;
 }
 
-/** Page context header with title, description and actions. */
-export function PageHeader({ title, description, actions, className = "" }: PageHeaderProps) {
+/** Page title band for screens outside a repo; scrolled away, the title and actions stay in the sticky toolbar. */
+export function PageHeader({ title, description, actions, className }: PageHeaderProps) {
   return (
-    <div className={`border-b border-[var(--bd)] bg-[var(--pn)] px-3.5 py-2.5 ${className}`}>
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-sm font-semibold text-[var(--tx)]">{title}</h1>
-          {description && <p className="text-xs text-[var(--mu)] mt-1">{description}</p>}
+    <CollapsibleHeader compact={<CompactBar actions={actions}><CompactTitle>{title}</CompactTitle></CompactBar>} className={cn("border-b border-[var(--bd)] bg-[var(--pn)]", className)}>
+      <div className={cn(container, "flex flex-wrap items-end justify-between gap-3 py-5")}>
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold tracking-[-0.01em] text-[var(--tx)]">{title}</h1>
+          {description && <p className="mt-1 text-[13px] text-[var(--mu)]">{description}</p>}
         </div>
-        {actions && <div className="flex gap-2 items-center">{actions}</div>}
+        {actions && <div className="flex items-center gap-2">{actions}</div>}
       </div>
-    </div>
+    </CollapsibleHeader>
   );
 }

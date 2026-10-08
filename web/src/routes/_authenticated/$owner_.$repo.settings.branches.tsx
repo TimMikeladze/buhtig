@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { btn, btnPrimary, input, btnSm, btnSmDanger, btnSmPrimary } from "@/components/controls";
-import { Box, BoxHeader, Pill } from "@/components/repo/bits";
+import { btn, btnPrimary, input, btnSm, btnSmDanger } from "@/components/controls";
+import { GitBranch, Plus, Shield } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
+import { Pill } from "@/components/repo/bits";
 import { repoKey } from "@/components/repo/use-repo";
-import { ErrorLine, Field } from "@/components/settings/settings-layout";
+import { ErrorLine, Field, SettingsSectionCard } from "@/components/settings/settings-layout";
 import { api, repoPath } from "@/lib/api";
 import type { BranchProtection } from "@/lib/types";
 
@@ -58,29 +60,27 @@ function BranchesPage() {
   return (
     <>
       {creating && (
-        <Box>
-          <BoxHeader>
-            <b className="font-semibold text-[var(--tx)]">New protection rule</b>
-          </BoxHeader>
+        <SettingsSectionCard title="New protection rule" description="A pattern is a branch name or a glob such as release/*.">
           <RuleForm pattern="" rules={DEFAULTS} submitLabel="Create rule" busy={create.isPending} error={create.error} onSubmit={(pattern, rules) => create.mutate({ pattern, ...rules })} onCancel={() => setCreating(false)} />
-        </Box>
+        </SettingsSectionCard>
       )}
-      <Box>
-        <BoxHeader>
-          <b className="font-semibold text-[var(--tx)]">Branch protection</b>
-          {list.data && <Pill>{rows.length}</Pill>}
-          {!creating && (
-            <button type="button" className={`${btnSmPrimary} ml-auto`} onClick={() => { create.reset(); setCreating(true); }}>
-              Add rule
+      <SettingsSectionCard
+        title="Branch protection"
+        description="Stop force pushes and deletions, and require reviews before merging."
+        actions={
+          !creating && (
+            <button type="button" className={btnPrimary} onClick={() => { create.reset(); setCreating(true); }}>
+              <Plus /> Add rule
             </button>
-          )}
-        </BoxHeader>
+          )
+        }
+      >
         {list.error ? (
           <ErrorLine error={list.error} />
         ) : !list.data ? (
-          <p className="px-2.5 py-2 text-[var(--mu)]">Loading…</p>
+          <p className="px-4 py-3 text-[var(--mu)]">Loading…</p>
         ) : rows.length === 0 ? (
-          <p className="px-2.5 py-3 text-[var(--mu)]">No branch protection rules. A pattern is a branch name or a glob such as release/*.</p>
+          <EmptyState icon={Shield} title="No protection rules" description="A pattern is a branch name or a glob such as release/*." />
         ) : (
           rows.map((p) =>
             editing === p.id ? (
@@ -88,8 +88,11 @@ function BranchesPage() {
                 <RuleForm pattern={p.pattern} rules={p} submitLabel="Save" busy={update.isPending} error={update.error} onSubmit={(_pattern, rules) => update.mutate({ id: p.id, rules })} onCancel={() => setEditing(null)} />
               </div>
             ) : (
-              <div key={p.id} className="flex min-h-[26px] flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-[var(--bd)] px-2.5 py-[3px] last:border-b-0 hover:bg-[var(--hd)]">
-                <code className="w-[140px] shrink-0 truncate font-semibold text-[var(--tx)]">{p.pattern}</code>
+              <div key={p.id} className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--bd)] px-5 py-3 last:border-b-0">
+                <span className="flex w-[160px] shrink-0 items-center gap-2">
+                  <GitBranch size={14} className="shrink-0 text-[var(--mu)]" />
+                  <code className="truncate font-semibold text-[var(--tx)]">{p.pattern}</code>
+                </span>
                 <span className="flex min-w-0 flex-1 basis-[180px] flex-wrap gap-1">
                   {p.block_force_push && <Pill>no force push</Pill>}
                   {p.block_deletion && <Pill>no deletion</Pill>}
@@ -121,7 +124,7 @@ function BranchesPage() {
           )
         )}
         <ErrorLine error={remove.error} className="border-t border-[var(--bd)]" />
-      </Box>
+      </SettingsSectionCard>
     </>
   );
 }
@@ -129,7 +132,7 @@ function BranchesPage() {
 function Check({ id, checked, onChange, children }: { id: string; checked: boolean; onChange: (v: boolean) => void; children: string }) {
   return (
     <label htmlFor={id} className="flex cursor-pointer items-center gap-1.5">
-      <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="size-3 accent-[var(--ac)]" />
+      <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="size-3.5 accent-[var(--ac)]" />
       {children}
     </label>
   );
@@ -153,7 +156,7 @@ function RuleForm({ pattern, rules, submitLabel, busy, error, onSubmit, onCancel
   const valid = p.trim() !== "" && Number.isInteger(r.required_approvals) && r.required_approvals >= 0 && r.required_approvals <= 20;
   return (
     <form
-      className="flex flex-col gap-2 p-2.5"
+      className="flex flex-col gap-4 p-5"
       onSubmit={(e) => {
         e.preventDefault();
         if (valid) onSubmit(p.trim(), r);
@@ -162,7 +165,7 @@ function RuleForm({ pattern, rules, submitLabel, busy, error, onSubmit, onCancel
       <Field id="prot-pattern" label="Branch pattern" hint={isNew ? "A branch name or a glob: main, release/*, **." : undefined} className="max-w-[320px]">
         <input id="prot-pattern" className={input} autoFocus={isNew} readOnly={!isNew} value={p} maxLength={200} placeholder="main" onChange={(e) => setP(e.target.value)} />
       </Field>
-      <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+      <div className="grid gap-2.5 sm:grid-cols-2">
         <Check id="prot-force" checked={r.block_force_push} onChange={(v) => setR({ ...r, block_force_push: v })}>
           Block force pushes
         </Check>

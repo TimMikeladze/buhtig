@@ -49,18 +49,18 @@ export function MilestoneSection({ milestone, all, canEdit, onSet, href, manageH
           ) : (
             <b className="font-semibold">{milestone.title}</b>
           )}
-          <p className="mt-0.5 font-mono text-[11px] text-[var(--mu)]">
+          <p className="mt-1 text-xs text-[var(--mu)]">
             {milestone.state === "closed" ? "closed" : "open"} · {milestone.open_issues} open · {milestone.closed_issues} closed
             {milestone.due_on && ` · due ${milestone.due_on}`}
           </p>
         </div>
       ) : (
-        <p className="font-mono text-[var(--mu)]">
-          None yet
+        <p className="text-[var(--mu)]">
+          No milestone
           {canEdit && manageHref && (
             <>
               {" · "}
-              <AppLink href={manageHref} className="text-[var(--lk)]">
+              <AppLink href={manageHref} className="text-[var(--lk)] hover:underline">
                 manage milestones
               </AppLink>
             </>
@@ -104,19 +104,19 @@ export function LabelsSection({ labels, all, canEdit, onToggle, manageHref, chip
       }
     >
       {labels.length === 0 ? (
-        <p className="font-mono text-[var(--mu)]">
+        <p className="text-[var(--mu)]">
           None yet
           {canEdit && manageHref && (
             <>
               {" · "}
-              <AppLink href={manageHref} className="text-[var(--lk)]">
+              <AppLink href={manageHref} className="text-[var(--lk)] hover:underline">
                 manage labels
               </AppLink>
             </>
           )}
         </p>
       ) : (
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1.5">
           {labels.map((l) => (
             <LabelChip key={l.id} label={l} href={chipHref?.(l)} />
           ))}
@@ -156,12 +156,12 @@ export function AssigneesSection({ assignees, candidates, canEdit, onToggle, tit
       }
     >
       {assignees.length === 0 ? (
-        <p className="font-mono text-[var(--mu)]">None yet</p>
+        <p className="text-[var(--mu)]">No one assigned</p>
       ) : (
         assignees.map((u) => (
-          <div key={u.id} className="flex items-center gap-1.5 py-[2px]">
-            <Avatar username={u.username} className="size-[14px] text-[9px]" />
-            <span className="truncate text-[var(--tx)]">{u.username}</span>
+          <div key={u.id} className="flex items-center gap-2 py-1">
+            <Avatar username={u.username} size={20} />
+            <span className="truncate font-medium text-[var(--tx)]">{u.username}</span>
           </div>
         ))
       )}

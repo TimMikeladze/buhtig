@@ -1,10 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, CircleAlert, X } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleX, GitMerge, GitPullRequestClosed } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { AppLink } from "@/components/app-link";
-import { btn, btnPrimary, input } from "@/components/controls";
+import { btn, btnPrimary, input, segment, segmented } from "@/components/controls";
 import { RelativeTime } from "@/components/relative-time";
-import { Box, BoxHeader, Sha } from "@/components/repo/bits";
+import { Sha } from "@/components/repo/bits";
 import { repoKey } from "@/components/repo/use-repo";
 import { api, repoPath } from "@/lib/api";
 import { canTriage } from "@/lib/issues";
@@ -13,10 +14,23 @@ import type { BranchProtection, MergeMethod, MergeResult, PullRequest } from "@/
 import { cn } from "@/lib/utils";
 
 const TONE_TEXT: Record<Tone, string> = { ok: "text-[var(--ok)]", warn: "text-[var(--wn)]", error: "text-[var(--er)]" };
+const TONE_BG: Record<Tone, string> = { ok: "bg-[var(--ok)]", warn: "bg-[var(--wn)]", error: "bg-[var(--er)]" };
 
 function ToneIcon({ tone }: { tone: Tone }) {
-  const Icon = tone === "ok" ? Check : tone === "warn" ? CircleAlert : X;
-  return <Icon size={13} strokeWidth={1.75} className={cn("shrink-0", TONE_TEXT[tone])} aria-hidden />;
+  const Icon = tone === "ok" ? CircleCheck : tone === "warn" ? CircleAlert : CircleX;
+  return <Icon size={16} strokeWidth={2} className={cn("shrink-0", TONE_TEXT[tone])} aria-hidden />;
+}
+
+/** The big round icon in the timeline gutter beside the box, and the panel itself. */
+function Frame({ icon: Icon, bg, border, children }: { icon: LucideIcon; bg: string; border?: string; children: React.ReactNode }) {
+  return (
+    <div className="relative my-4">
+      <span className={cn("absolute top-0 -left-12 hidden size-8 items-center justify-center rounded-full text-white ring-4 ring-[var(--bg)] sm:flex", bg)}>
+        <Icon size={16} strokeWidth={2.25} aria-hidden />
+      </span>
+      <div className={cn("overflow-hidden rounded-lg border-2 bg-[var(--pn)]", border ?? "border-[var(--bd)]")}>{children}</div>
+    </div>
+  );
 }
 
 interface MergeBoxProps {
@@ -56,59 +70,63 @@ export function MergeBox({ owner, repo, pr, permission, protections }: MergeBoxP
 
   if (pr.merged) {
     return (
-      <Box>
-        <BoxHeader className="text-[var(--tx)]">
-          <Check size={13} strokeWidth={1.75} className="shrink-0 text-[#8a5cf6]" aria-hidden />
-          <b className="font-semibold">Merged</b>
-          <span className="min-w-0 truncate text-[var(--mu)]">
-            into {pr.base.ref}
+      <Frame icon={GitMerge} bg="bg-[var(--merged)]" border="border-[color-mix(in_srgb,var(--merged)_45%,var(--bd))]">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-3 text-[13px]">
+          <b className="text-[14px] font-semibold text-[var(--tx)]">Pull request merged</b>
+          <span className="min-w-0 text-[var(--mu)]">
+            into <code className="mono">{pr.base.ref}</code>
             {pr.merge_method && ` (${pr.merge_method === "squash" ? "squash" : "merge commit"})`}
             {pr.merged_by && ` by ${pr.merged_by.username}`} {pr.merged_at && <RelativeTime date={pr.merged_at} />}
           </span>
           {pr.merge_commit_sha && <Sha owner={owner} repo={repo} sha={pr.merge_commit_sha} className="ml-auto" />}
-        </BoxHeader>
-      </Box>
+        </div>
+      </Frame>
     );
   }
 
   if (pr.state === "closed") {
     return (
-      <Box>
-        <BoxHeader className="text-[var(--tx)]">
-          <X size={13} strokeWidth={1.75} className="shrink-0 text-[var(--er)]" aria-hidden />
-          <b className="font-semibold">Closed without merging</b>
+      <Frame icon={GitPullRequestClosed} bg="bg-[var(--er)]">
+        <div className="flex items-center gap-2 px-4 py-3">
+          <b className="text-[14px] font-semibold text-[var(--tx)]">Closed without merging</b>
           {writer && (
             <button type="button" className={cn(btn, "ml-auto")} disabled={state.isPending} onClick={() => state.mutate("reopen")}>
-              Reopen
+              Reopen pull request
             </button>
           )}
-        </BoxHeader>
-        {state.error && <p className="px-2.5 py-1.5 text-[var(--er)]">{state.error.message}</p>}
-      </Box>
+        </div>
+        {state.error && <p className="border-t border-[var(--bd)] px-4 py-2 text-[var(--er)]">{state.error.message}</p>}
+      </Frame>
     );
   }
 
   const status = mergeStatus(pr, protections);
   return (
-    <Box>
-      <BoxHeader className="text-[var(--tx)]">
-        <ToneIcon tone={status.tone} />
-        <b className="min-w-0 truncate font-semibold">{status.headline}</b>
-        <span className="ml-auto hidden shrink-0 text-[var(--mu)] sm:inline">
-          base {pr.base.ref} @ <span className="text-[var(--ac)]">{pr.base.sha.slice(0, 7)}</span>
+    <Frame icon={GitMerge} bg={TONE_BG[status.tone]} border={status.tone === "ok" ? "border-[color-mix(in_srgb,var(--ok)_45%,var(--bd))]" : undefined}>
+      <div className="flex items-center gap-3 border-b border-[var(--bd)] px-4 py-3">
+        <span className={cn("inline-flex size-8 shrink-0 items-center justify-center rounded-full text-white sm:hidden", TONE_BG[status.tone])}>
+          <GitMerge size={16} strokeWidth={2.25} aria-hidden />
         </span>
-      </BoxHeader>
-      {status.checks.map((c) => (
-        <div key={c.id} className="grid min-h-[22px] grid-cols-[13px_112px_minmax(0,1fr)] items-center gap-2 border-b border-[var(--bd)] px-2.5 last:border-b-0 sm:grid-cols-[13px_140px_minmax(0,1fr)_auto]">
-          <ToneIcon tone={c.tone} />
-          <span className="truncate">{c.label}</span>
-          <span className="truncate text-[var(--mu)]">{c.detail}</span>
-          {c.rule && <span className="hidden truncate text-[10px] text-[var(--mu)] sm:inline">{c.rule}</span>}
+        <div className="min-w-0">
+          <b className="block truncate text-[14px] font-semibold text-[var(--tx)]">{status.headline}</b>
+          <span className="block truncate text-xs text-[var(--mu)]">
+            into <code className="mono">{pr.base.ref}</code> at <span className="mono text-[var(--ac)]">{pr.base.sha.slice(0, 7)}</span>
+          </span>
         </div>
-      ))}
+      </div>
+      <ul>
+        {status.checks.map((c) => (
+          <li key={c.id} className="flex min-h-10 items-center gap-3 border-b border-[var(--bd)] px-4 py-2 text-[13px]">
+            <ToneIcon tone={c.tone} />
+            <span className="w-28 shrink-0 truncate font-medium text-[var(--tx)] sm:w-36">{c.label}</span>
+            <span className="min-w-0 flex-1 truncate text-[var(--mu)]">{c.detail}</span>
+            {c.rule && <span className="hidden shrink-0 truncate text-xs text-[var(--mu)] sm:inline">{c.rule}</span>}
+          </li>
+        ))}
+      </ul>
       {writer && (
-        <div className="mt-1.5 flex flex-wrap items-center gap-2 border-t border-[var(--bd)] px-2.5 py-2">
-          <div role="radiogroup" aria-label="Merge method" className="flex h-[22px] shrink-0 overflow-hidden rounded-[3px] border border-[var(--bd)] bg-[var(--pn)] [&>*+*]:border-l [&>*+*]:border-[var(--bd)]">
+        <div className="flex flex-wrap items-center gap-2 bg-[var(--hd)] px-4 py-3">
+          <div role="radiogroup" aria-label="Merge method" className={segmented}>
             {(["merge", "squash"] as const).map((m) => (
               <button
                 key={m}
@@ -119,14 +137,15 @@ export function MergeBox({ owner, repo, pr, permission, protections }: MergeBoxP
                   setMethod(m);
                   setTitle(null);
                 }}
-                className={cn("px-2 leading-[18px] text-[var(--mu)] hover:text-[var(--tx)]", "border-b-2 border-transparent", method === m && "border-[var(--ac)] font-semibold text-[var(--tx)]")}
+                className={cn(segment, "aria-checked:bg-[var(--pn)] aria-checked:text-[var(--tx)] aria-checked:shadow-[0_1px_2px_rgb(0_0_0/0.08)]")}
               >
                 {m === "merge" ? "Merge commit" : "Squash"}
               </button>
             ))}
           </div>
-          <input aria-label="Commit title" value={shown} onChange={(e) => setTitle(e.target.value)} className={cn(input, "min-w-[140px] flex-1 basis-[180px]")} />
+          <input aria-label="Commit title" value={shown} onChange={(e) => setTitle(e.target.value)} className={cn(input, "min-w-[140px] flex-1 basis-[200px]")} />
           <button type="button" className={btnPrimary} disabled={merge.isPending || merge.isSuccess} onClick={() => merge.mutate()}>
+            <GitMerge />
             {merge.isPending ? "Merging…" : method === "squash" ? "Squash and merge" : "Merge pull request"}
           </button>
           <button type="button" className={btn} disabled={state.isPending} onClick={() => state.mutate("close")}>
@@ -134,13 +153,13 @@ export function MergeBox({ owner, repo, pr, permission, protections }: MergeBoxP
           </button>
         </div>
       )}
-      {merge.isSuccess && <p className="border-t border-[var(--bd)] px-2.5 py-1.5 text-[var(--ok)]">Merged as {merge.data.sha.slice(0, 7)}.</p>}
-      {(merge.error || state.error) && <p className="border-t border-[var(--bd)] px-2.5 py-1.5 text-[var(--er)]">{(merge.error ?? state.error)!.message}</p>}
+      {merge.isSuccess && <p className="border-t border-[var(--bd)] px-4 py-2 text-[var(--ok)]">Merged as <span className="mono">{merge.data.sha.slice(0, 7)}</span>.</p>}
+      {(merge.error || state.error) && <p className="border-t border-[var(--bd)] px-4 py-2 text-[var(--er)]">{(merge.error ?? state.error)!.message}</p>}
       {!writer && (
-        <p className="border-t border-[var(--bd)] px-2.5 py-1.5 text-[var(--mu)]">
-          Merging needs write access. <AppLink href={`${base}/pulls`} className="text-[var(--lk)]">All pull requests</AppLink>
+        <p className="bg-[var(--hd)] px-4 py-2.5 text-[var(--mu)]">
+          Merging needs write access. <AppLink href={`${base}/pulls`} className="text-[var(--lk)] hover:underline">All pull requests</AppLink>
         </p>
       )}
-    </Box>
+    </Frame>
   );
 }

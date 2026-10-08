@@ -1,13 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { ChevronLeft, Columns3, Plus, SlidersHorizontal, SquareKanban, Table2 } from "lucide-react";
 import { useState } from "react";
 import { AppLink } from "@/components/app-link";
 import { btn, btnSm, input } from "@/components/controls";
 import { NotFound } from "@/components/not-found";
+import { selectClass } from "@/components/org/org-header";
+import { container } from "@/components/repo/repo-bar";
+import { StateIcon } from "@/components/state-icon";
 import { FIELD_TYPES, parseIssueRef, setFieldValue, useProject, useProjectWrites } from "@/components/projects/use-projects";
 import { RelativeTime } from "@/components/relative-time";
 import { Box, BoxHeader, Pill } from "@/components/repo/bits";
 import { ApiError, api } from "@/lib/api";
-import { labelStyle } from "@/lib/issues";
 import { cn } from "@/lib/utils";
 import type { ProjectDetail, ProjectField, ProjectFieldType, ProjectItem, ProjectView } from "@/lib/types";
 
@@ -22,8 +25,8 @@ function ProjectPage() {
 
   if (Number.isNaN(id)) return <NotFound />;
   if (project.error instanceof ApiError && project.error.isNotFound) return <NotFound />;
-  if (project.error) return <p className="p-3.5 text-[var(--er)]">{project.error.message}</p>;
-  if (!project.data) return <p className="p-3.5 text-[var(--mu)]">Loading…</p>;
+  if (project.error) return <p className="mx-auto w-full max-w-[1280px] px-4 py-6 text-[var(--er)] md:px-6">{project.error.message}</p>;
+  if (!project.data) return <p className="mx-auto w-full max-w-[1280px] px-4 py-6 text-[var(--mu)] md:px-6">Loading…</p>;
 
   return <ProjectScreen project={project.data} />;
 }
@@ -39,48 +42,69 @@ function ProjectScreen({ project }: { project: ProjectDetail }) {
 
   return (
     <>
-      <header className="border-b border-[var(--bd)] px-2.5 py-2 md:px-3.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="min-w-0 text-sm font-semibold md:text-[15px]">
-            {project.title} <span className="font-normal text-[var(--mu)]">· {project.owner_type === "repo" ? project.repo : project.owner}</span>
-          </h1>
-          {project.state === "closed" && <Pill>closed</Pill>}
-          <span className="ml-auto flex items-center gap-1.5">
-            <button type="button" className={btn} onClick={() => setShowFields((s) => !s)}>
-              Fields
-            </button>
-            <button
-              type="button"
-              className={btn}
-              onClick={() => run(() => api.post(`/projects/${project.id}/${project.state === "open" ? "close" : "reopen"}`))}
-              disabled={writes.isPending}
-            >
-              {project.state === "open" ? "Close" : "Reopen"}
-            </button>
-          </span>
+      <header className="border-b border-[var(--bd)] bg-[var(--pn)]">
+        <div className={cn(container, "pt-5")}>
+          {base && (
+            <AppLink href={base} className="mb-2 inline-flex items-center gap-1 text-[13px] text-[var(--mu)] hover:text-[var(--tx)]">
+              <ChevronLeft size={14} /> {project.owner_type === "repo" ? project.repo : project.owner}
+            </AppLink>
+          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex size-9 items-center justify-center rounded-lg bg-[var(--acb)] text-[var(--ac)]">
+              <SquareKanban size={18} />
+            </span>
+            <div className="min-w-0">
+              <h1 className="flex items-center gap-2 text-xl font-semibold tracking-[-0.01em]">
+                <span className="truncate">{project.title}</span>
+                {project.state === "closed" && <Pill>Closed</Pill>}
+              </h1>
+              {project.short_description && <p className="text-[13px] text-[var(--mu)]">{project.short_description}</p>}
+            </div>
+            <span className="ml-auto flex items-center gap-2">
+              <button type="button" className={btn} aria-pressed={showFields} onClick={() => setShowFields((s) => !s)}>
+                <SlidersHorizontal /> Fields
+              </button>
+              <button
+                type="button"
+                className={btn}
+                onClick={() => run(() => api.post(`/projects/${project.id}/${project.state === "open" ? "close" : "reopen"}`))}
+                disabled={writes.isPending}
+              >
+                {project.state === "open" ? "Close project" : "Reopen"}
+              </button>
+            </span>
+          </div>
+          <nav aria-label="Project views" className="mt-4 flex gap-1">
+            {project.views.map((v) => {
+              const on = view?.id === v.id;
+              const Icon = v.layout === "table" ? Table2 : Columns3;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  aria-current={on ? "page" : undefined}
+                  onClick={() => setViewId(v.id)}
+                  className={cn(
+                    "relative flex items-center px-1 pt-1 pb-2.5 text-[13px] text-[var(--mu)] hover:text-[var(--tx)] after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full",
+                    on && "font-semibold text-[var(--tx)] after:bg-[var(--ac)]",
+                  )}
+                >
+                  <span className="flex items-center gap-1.5 rounded-md px-2 py-1 hover:bg-[var(--hv)]">
+                    <Icon size={15} className="text-[var(--mu)]" />
+                    {v.name}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
         </div>
-        {project.short_description && <p className="mt-0.5 text-[11px] text-[var(--mu)]">{project.short_description}</p>}
-        <nav aria-label="Project views" className="mt-2 flex gap-1">
-          {project.views.map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              aria-current={view?.id === v.id ? "page" : undefined}
-              onClick={() => setViewId(v.id)}
-              className={cn("rounded-t px-2 py-1 text-[var(--mu)] hover:text-[var(--tx)]", view?.id === v.id && "bg-[var(--hd)] font-semibold text-[var(--tx)]")}
-            >
-              {v.name} ({v.layout})
-            </button>
-          ))}
-        </nav>
-        {writes.error && <p className="mt-1 text-[11px] text-[var(--er)]">{writes.error.message}</p>}
       </header>
 
-      <div className="p-2.5 md:p-3.5">
+      <div className={cn(container, "py-5")}>
+        {writes.error && <p className="mb-3 text-[13px] text-[var(--er)]">{writes.error.message}</p>}
         {showFields && <FieldsManager project={project} run={run} />}
         {view?.layout === "table" ? <TableView project={project} view={view} run={run} /> : view ? <BoardView project={project} view={view} run={run} /> : <p className="text-[var(--mu)]">No views.</p>}
       </div>
-      {base && <p className="px-2.5 pb-3 text-[11px] text-[var(--mu)] md:px-3.5">← <AppLink href={base} className="text-[var(--lk)]">{project.owner_type === "repo" ? "repository" : project.owner}</AppLink></p>}
     </>
   );
 }
@@ -113,15 +137,15 @@ function AddItem({ project, run }: { project: ProjectDetail; run: Run }) {
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
-      <button type="submit" className={btnSm} disabled={!text.trim()}>
-        + Add
+      <button type="submit" className={btn} disabled={!text.trim()}>
+        <Plus /> Add item
       </button>
     </form>
   );
 }
 
 function optionSwatch(color: string) {
-  return <span className="inline-block size-[8px] shrink-0 rounded-full" style={labelStyle(color)} />;
+  return <span className="inline-block size-2.5 shrink-0 rounded-full ring-1 ring-black/10" style={{ backgroundColor: `#${color.replace("#", "")}` }} />;
 }
 
 function CardIssue({ item }: { item: ProjectItem }) {
@@ -129,12 +153,14 @@ function CardIssue({ item }: { item: ProjectItem }) {
   const [owner, repo] = item.issue.repo.split("/");
   const href = item.issue.kind === "pull" ? `/${owner}/${repo}/pull/${item.issue.number}` : `/${owner}/${repo}/issues/${item.issue.number}`;
   return (
-    <span className="block truncate text-[11px]">
-      <span aria-hidden>{item.issue.state === "open" ? (item.issue.kind === "pull" ? "⇢" : "○") : "●"}</span>{" "}
-      <AppLink href={href} className="text-[var(--lk)] hover:underline">
+    <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs">
+      <StateIcon
+        size={13}
+        kind={item.issue.kind === "pull" ? (item.issue.state === "open" ? "pr-open" : "pr-closed") : item.issue.state === "open" ? "issue-open" : "issue-closed"}
+      />
+      <AppLink href={href} className="shrink-0 text-[var(--mu)] hover:text-[var(--lk)] hover:underline">
         {item.issue.repo}#{item.issue.number}
-      </AppLink>{" "}
-      <span className="text-[var(--mu)]">{item.issue.title}</span>
+      </AppLink>
     </span>
   );
 }
@@ -148,11 +174,11 @@ function Card({ item, project, onDragStart }: { item: ProjectItem; project: Proj
         e.dataTransfer.effectAllowed = "move";
         onDragStart();
       }}
-      className="cursor-grab rounded-[3px] border border-[var(--bd)] bg-[var(--pn)] p-2 shadow-sm active:cursor-grabbing"
+      className="cursor-grab rounded-lg border border-[var(--bd)] bg-[var(--pn)] p-3 shadow-[0_1px_2px_rgb(0_0_0/0.05)] transition-[border-color,box-shadow] hover:border-[var(--bd2)] hover:shadow-[0_2px_8px_rgb(0_0_0/0.07)] active:cursor-grabbing"
     >
-      <p className="text-[13px] leading-snug [overflow-wrap:anywhere]">{item.title}</p>
+      <p className="text-[13px] font-medium leading-snug text-[var(--tx)] [overflow-wrap:anywhere]">{item.title}</p>
       <CardIssue item={item} />
-      <span className="mt-1 flex flex-wrap gap-2 text-[10px] text-[var(--mu)]">
+      <span className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[var(--mu)]">
         <RelativeTime date={item.created_at} />
         {Object.entries(item.values).map(([fid, v]) => {
           const field = project.fields.find((f) => f.id === Number(fid));
@@ -160,7 +186,7 @@ function Card({ item, project, onDragStart }: { item: ProjectItem; project: Proj
           if (v.option_id !== undefined) {
             const opt = field.options.find((o) => o.id === v.option_id);
             return opt ? (
-              <span key={fid} className="inline-flex items-center gap-1">
+              <span key={fid} className="inline-flex items-center gap-1 rounded-full border border-[var(--bd)] px-1.5 leading-[18px]">
                 {optionSwatch(opt.color)}
                 {opt.name}
               </span>
@@ -205,7 +231,7 @@ function BoardView({ project, view, run }: { project: ProjectDetail; view: Proje
   return (
     <>
       <AddItem project={project} run={run} />
-      <div className="mt-2.5 flex gap-2.5 overflow-x-auto pb-2">
+      <div className="mt-4 flex gap-3 overflow-x-auto pb-3">
         {columns.map((col) => {
           const items = itemsFor(col.optionId);
           return (
@@ -213,23 +239,26 @@ function BoardView({ project, view, run }: { project: ProjectDetail; view: Proje
               key={col.key}
               onDragOver={(e) => e.preventDefault()}
               onDrop={drop(col.optionId)}
-              className={cn("flex w-[260px] shrink-0 flex-col gap-2 rounded-[3px] border p-2", dragging !== null ? "border-[var(--ac)]" : "border-[var(--bd)]")}
+              className={cn(
+                "flex min-h-[200px] w-[288px] shrink-0 flex-col gap-2 rounded-xl border bg-[var(--hd)] p-2.5 transition-colors",
+                dragging !== null ? "border-dashed border-[var(--ac)] bg-[var(--acb)]" : "border-[var(--bd)]",
+              )}
               aria-label={col.label}
             >
-              <h2 className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--mu)]">
+              <h2 className="flex items-center gap-2 px-1 pt-0.5 pb-1 text-[13px] font-semibold text-[var(--tx)]">
                 {optionSwatch(col.color)}
                 {col.label}
-                <span className="ml-auto">{items.length}</span>
+                <span className="rounded-full bg-[var(--hv)] px-1.5 text-[11px] font-medium leading-[18px] text-[var(--mu)]">{items.length}</span>
               </h2>
               {items.map((item) => (
                 <Card key={item.id} item={item} project={project} onDragStart={() => setDragging(item.id)} />
               ))}
-              {items.length === 0 && <p className="text-[11px] text-[var(--mu)]">Empty. Drop cards here.</p>}
+              {items.length === 0 && <p className="rounded-lg border border-dashed border-[var(--bd2)] px-3 py-6 text-center text-xs text-[var(--mu)]">Drop cards here</p>}
             </section>
           );
         })}
       </div>
-      {writes.error && <p className="text-[11px] text-[var(--er)]">{writes.error.message}</p>}
+      {writes.error && <p className="text-xs text-[var(--er)]">{writes.error.message}</p>}
     </>
   );
 }
@@ -285,32 +314,32 @@ function TableView({ project, view, run }: { project: ProjectDetail; view: Proje
   return (
     <>
       <AddItem project={project} run={run} />
-      <Box className="mt-2.5 overflow-x-auto">
-        <table className="w-full text-left text-[12px]">
+      <Box className="mt-4 overflow-x-auto">
+        <table className="w-full text-left text-[13px]">
           <thead>
-            <tr className="border-b border-[var(--bd)]">
-              <th scope="col" className="px-2 py-1.5 font-semibold text-[var(--mu)]">Item</th>
+            <tr className="border-b border-[var(--bd)] bg-[var(--hd)]">
+              <th scope="col" className="px-3 py-2 text-xs font-semibold text-[var(--mu)]">Item</th>
               {visible.map((f) => (
-                <th key={f!.id} scope="col" className="px-2 py-1.5 font-semibold text-[var(--mu)]">
+                <th key={f!.id} scope="col" className="px-3 py-2 text-xs font-semibold text-[var(--mu)]">
                   {f!.name}
                 </th>
               ))}
-              <th scope="col" className="px-2 py-1.5" />
+              <th scope="col" className="px-3 py-2" />
             </tr>
           </thead>
           <tbody>
             {items.map((item) => (
               <tr key={item.id} className="border-b border-[var(--bd)] last:border-b-0 hover:bg-[var(--hd)]">
-                <td className="min-w-[240px] px-2 py-1">
+                <td className="min-w-[240px] px-3 py-2">
                   <p className="truncate font-medium [overflow-wrap:anywhere]">{item.title}</p>
                   <CardIssue item={item} />
                 </td>
                 {visible.map((f) => (
-                  <td key={f!.id} className="min-w-[120px] px-2 py-1">
+                  <td key={f!.id} className="min-w-[120px] px-3 py-2">
                     <FieldCell project={project} item={item} field={f!} run={run} />
                   </td>
                 ))}
-                <td className="px-2 py-1">
+                <td className="px-3 py-2">
                   <button type="button" className={btnSm} onClick={() => run(() => api.delete(`/projects/${project.id}/items/${item.id}`))}>
                     Remove
                   </button>
@@ -319,7 +348,7 @@ function TableView({ project, view, run }: { project: ProjectDetail; view: Proje
             ))}
             {items.length === 0 && (
               <tr>
-                <td colSpan={visible.length + 2} className="px-2 py-3 text-[var(--mu)]">
+                <td colSpan={visible.length + 2} className="px-3 py-6 text-center text-[var(--mu)]">
                   No items yet.
                 </td>
               </tr>
@@ -340,13 +369,13 @@ function FieldsManager({ project, run }: { project: ProjectDetail; run: Run }) {
   const selectable = project.fields.filter((f) => f.type === "status" || f.type === "single_select" || f.type === "iteration");
 
   return (
-    <Box className="mb-3.5">
+    <Box>
       <BoxHeader>
         <b className="font-semibold text-[var(--tx)]">Fields</b>
       </BoxHeader>
-      <div className="flex flex-wrap gap-2 p-2.5">
+      <div className="flex flex-wrap gap-2 p-4">
         {project.fields.map((f) => (
-          <span key={f.id} className="inline-flex items-center gap-1.5 rounded-[3px] border border-[var(--bd)] px-2 py-1 text-[11px]">
+          <span key={f.id} className="inline-flex items-center gap-1.5 rounded-md border border-[var(--bd)] bg-[var(--pn)] px-2 py-1 text-xs">
             <b className="font-semibold">{f.name}</b>
             <span className="text-[var(--mu)]">{f.type}</span>
             {f.options.length > 0 && <span className="flex items-center gap-1">{f.options.map((o) => (
@@ -364,7 +393,7 @@ function FieldsManager({ project, run }: { project: ProjectDetail; run: Run }) {
         ))}
       </div>
       <form
-        className="flex flex-wrap items-end gap-2 border-t border-[var(--bd)] p-2.5"
+        className="flex flex-wrap items-end gap-2 border-t border-[var(--bd)] bg-[var(--hd)] px-4 py-3"
         onSubmit={(e) => {
           e.preventDefault();
           if (!name.trim()) return;
@@ -373,7 +402,7 @@ function FieldsManager({ project, run }: { project: ProjectDetail; run: Run }) {
         }}
       >
         <input aria-label="Field name" className={input + " max-w-[180px]"} placeholder="Field name" value={name} onChange={(e) => setName(e.target.value)} maxLength={64} />
-        <select aria-label="Field type" className={input + " max-w-[140px]"} value={type} onChange={(e) => setType(e.target.value as ProjectFieldType)}>
+        <select aria-label="Field type" className={selectClass + " max-w-[140px]"} value={type} onChange={(e) => setType(e.target.value as ProjectFieldType)}>
           {FIELD_TYPES.map((t) => (
             <option key={t.value} value={t.value}>
               {t.label}
@@ -384,7 +413,7 @@ function FieldsManager({ project, run }: { project: ProjectDetail; run: Run }) {
           Add field
         </button>
         <span className="flex items-end gap-2 border-l border-[var(--bd)] pl-2">
-          <select aria-label="Options of" className={input + " max-w-[140px]"} value={optField ?? ""} onChange={(e) => setOptField(Number(e.target.value) || null)}>
+          <select aria-label="Options of" className={selectClass + " max-w-[160px]"} value={optField ?? ""} onChange={(e) => setOptField(Number(e.target.value) || null)}>
             <option value="">Add option to…</option>
             {selectable.map((f) => (
               <option key={f.id} value={f.id}>

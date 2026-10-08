@@ -1,7 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { btn, btnPrimary, input } from "@/components/controls";
+import { ArrowLeft, Pencil, Plus, Tag, Trash2 } from "lucide-react";
+import { btn, btnPrimary, btnSm, btnSmDanger, input } from "@/components/controls";
+import { EmptyState } from "@/components/empty-state";
 import { LabelChip } from "@/components/issues/label-chip";
 import { issuesKey, useLabels } from "@/components/issues/use-issues";
 import { AppLink } from "@/components/app-link";
@@ -61,14 +63,17 @@ function LabelsPage() {
 
   return (
     <>
-      <RepoBar>
-        <AppLink href={`${base}/issues`} className="text-[var(--mu)] hover:text-[var(--tx)]">
-          ← Issues
-        </AppLink>
+      <RepoBar className="items-end">
+        <div>
+          <AppLink href={`${base}/issues`} className="inline-flex items-center gap-1 text-xs text-[var(--mu)] hover:text-[var(--lk)]">
+            <ArrowLeft size={12} /> Issues
+          </AppLink>
+          <h1 className="mt-0.5 text-xl font-semibold tracking-[-0.01em] text-[var(--tx)]">Labels</h1>
+        </div>
         <span className="ml-auto" />
         {canEdit && !creating && (
           <button type="button" className={btnPrimary} onClick={() => { create.reset(); setCreating(true); }}>
-            New label
+            <Plus /> New label
           </button>
         )}
       </RepoBar>
@@ -95,11 +100,11 @@ function LabelsPage() {
             </b>
           </BoxHeader>
           {labels.error ? (
-            <p className="px-2.5 py-2 text-[var(--er)]">{labels.error.message}</p>
+            <p className="px-4 py-3 text-[var(--er)]">{labels.error.message}</p>
           ) : !labels.data ? (
-            <p className="px-2.5 py-2 text-[var(--mu)]">Loading…</p>
+            <p className="px-4 py-3 text-[var(--mu)]">Loading…</p>
           ) : list.length === 0 ? (
-            <p className="px-2.5 py-3 text-[var(--mu)]">No labels yet.</p>
+            <EmptyState icon={Tag} title="No labels yet" description="Labels group issues and pull requests by type, area or priority." />
           ) : (
             list.map((l) =>
               editing === l.id ? (
@@ -114,29 +119,29 @@ function LabelsPage() {
                   />
                 </div>
               ) : (
-                <div key={l.id} className="flex min-h-[26px] flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-[var(--bd)] px-2.5 py-[3px] last:border-b-0 hover:bg-[var(--hd)]">
-                  <span className="w-[160px] shrink-0 sm:w-[200px]">
+                <div key={l.id} className="flex min-h-11 items-center gap-x-3 sm:gap-x-4 gap-y-1 border-b border-[var(--bd)] px-4 py-2 last:border-b-0 hover:bg-[var(--hd)]">
+                  <span className="flex w-[130px] shrink-0 items-center sm:w-[200px]">
                     <LabelChip label={l} href={`${base}/issues?labels=${encodeURIComponent(l.name)}`} />
                   </span>
-                  <span className="min-w-0 flex-1 basis-[140px] truncate text-[var(--mu)]">{l.description}</span>
-                  <span className="hidden w-[64px] text-right text-[10px] text-[var(--mu)] sm:block">{labelHex(l.color)}</span>
+                  <span className="min-w-0 flex-1 truncate text-[var(--mu)]">{l.description}</span>
+                  <span className="mono hidden w-[64px] text-right text-[11px] text-[var(--mu)] sm:block">{labelHex(l.color)}</span>
                   {canEdit &&
                     (confirming === l.id ? (
-                      <span className="flex items-center gap-2 text-[11px]">
-                        <button type="button" className="text-[var(--er)] hover:underline" disabled={remove.isPending} onClick={() => remove.mutate(l)}>
-                          confirm delete
+                      <span className="ml-auto flex items-center gap-1.5">
+                        <button type="button" className={btnSm} onClick={() => setConfirming(null)}>
+                          Cancel
                         </button>
-                        <button type="button" className="text-[var(--mu)] hover:text-[var(--tx)]" onClick={() => setConfirming(null)}>
-                          cancel
+                        <button type="button" className={`${btnSmDanger} border-[var(--er)] text-[var(--er)]`} disabled={remove.isPending} onClick={() => remove.mutate(l)}>
+                          Confirm delete
                         </button>
                       </span>
                     ) : (
-                      <span className="flex items-center gap-2.5 text-[11px]">
-                        <button type="button" className="text-[var(--mu)] hover:text-[var(--tx)]" onClick={() => { update.reset(); setEditing(l.id); }}>
-                          edit
+                      <span className="ml-auto flex items-center gap-1.5">
+                        <button type="button" className={btnSm} aria-label={`Edit ${l.name}`} onClick={() => { update.reset(); setEditing(l.id); }}>
+                          <Pencil /> <span className="hidden sm:inline">Edit</span>
                         </button>
-                        <button type="button" className="text-[var(--mu)] hover:text-[var(--er)]" onClick={() => { remove.reset(); setConfirming(l.id); }}>
-                          delete
+                        <button type="button" className={btnSmDanger} aria-label={`Delete ${l.name}`} onClick={() => { remove.reset(); setConfirming(l.id); }}>
+                          <Trash2 /> <span className="hidden sm:inline">Delete</span>
                         </button>
                       </span>
                     ))}
@@ -144,7 +149,7 @@ function LabelsPage() {
               ),
             )
           )}
-          {remove.error && <p className="px-2.5 py-1.5 text-[var(--er)]">{remove.error.message}</p>}
+          {remove.error && <p className="px-4 py-2 text-[var(--er)]">{remove.error.message}</p>}
         </Box>
       </RepoBody>
     </>
@@ -166,26 +171,26 @@ function LabelForm({ initial, submitLabel, busy, error, onSubmit, onCancel }: La
   const valid = d.name.trim() !== "" && isHexColor(d.color);
   return (
     <form
-      className="flex flex-wrap items-end gap-2 p-2.5"
+      className="flex flex-wrap items-end gap-3 bg-[var(--hd)] p-4"
       onSubmit={(e) => {
         e.preventDefault();
         if (valid) onSubmit(d);
       }}
     >
       <div className="w-full sm:w-[180px]">
-        <label className="mb-0.5 block text-[10px] uppercase tracking-[.06em] text-[var(--mu)]" htmlFor="label-name">
+        <label className="mb-1 block text-xs font-medium text-[var(--tx)]" htmlFor="label-name">
           Name
         </label>
         <input id="label-name" autoFocus value={d.name} maxLength={100} onChange={(e) => setD({ ...d, name: e.target.value })} className={input} placeholder="bug" />
       </div>
       <div className="min-w-0 flex-1 basis-[200px]">
-        <label className="mb-0.5 block text-[10px] uppercase tracking-[.06em] text-[var(--mu)]" htmlFor="label-desc">
+        <label className="mb-1 block text-xs font-medium text-[var(--tx)]" htmlFor="label-desc">
           Description
         </label>
         <input id="label-desc" value={d.description} maxLength={500} onChange={(e) => setD({ ...d, description: e.target.value })} className={input} placeholder="Optional" />
       </div>
       <div>
-        <label className="mb-0.5 block text-[10px] uppercase tracking-[.06em] text-[var(--mu)]" htmlFor="label-color">
+        <label className="mb-1 block text-xs font-medium text-[var(--tx)]" htmlFor="label-color">
           Color
         </label>
         <div className="flex items-center gap-1.5">
@@ -194,9 +199,9 @@ function LabelForm({ initial, submitLabel, busy, error, onSubmit, onCancel }: La
             aria-label="Pick color"
             value={isHexColor(d.color) ? labelHex(d.color).toLowerCase() : "#8d877a"}
             onChange={(e) => setD({ ...d, color: e.target.value })}
-            className="h-[22px] w-[26px] cursor-pointer rounded-[3px] border border-[var(--bd)] bg-[var(--bg)] p-0"
+            className="h-7 w-8 cursor-pointer rounded-md border border-[var(--bd2)] bg-[var(--pn)] p-0.5"
           />
-          <input id="label-color" value={d.color} maxLength={7} onChange={(e) => setD({ ...d, color: e.target.value })} className={`${input} w-[72px]`} aria-invalid={!isHexColor(d.color)} />
+          <input id="label-color" value={d.color} maxLength={7} onChange={(e) => setD({ ...d, color: e.target.value })} className={`${input} mono w-[88px]`} aria-invalid={!isHexColor(d.color)} />
         </div>
       </div>
       <div className="flex items-center gap-2">

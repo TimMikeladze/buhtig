@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { AppLink } from "@/components/app-link";
 import { blobHref, breadcrumbs, resolveRefPath, splitPath, treeHref } from "@/lib/repo-paths";
-import { CloneBox } from "./clone-box";
+import { CopyButton } from "./clone-box";
 import { RefSwitcher } from "./ref-switcher";
 import { RepoBar } from "./repo-bar";
 import { useBranches, useRepo, useTags } from "./use-repo";
@@ -27,12 +27,12 @@ interface PathBarProps {
   kind: "tree" | "blob";
 }
 
-/** Switcher, breadcrumb (repo / dirs / file) and clone box for a tree or blob page. */
+/** Switcher and breadcrumb (repo / dirs / file, with copy path) for a tree or blob page. */
 export function PathBar({ owner, repo, gitRef, path, kind }: PathBarProps) {
   const { data } = useRepo(owner, repo);
   const crumbs = breadcrumbs(path);
   return (
-    <RepoBar>
+    <RepoBar className="flex-nowrap">
       <RefSwitcher
         owner={owner}
         repo={repo}
@@ -40,24 +40,24 @@ export function PathBar({ owner, repo, gitRef, path, kind }: PathBarProps) {
         defaultBranch={data?.default_branch ?? ""}
         hrefFor={(ref) => (kind === "blob" ? blobHref(owner, repo, ref, path) : treeHref(owner, repo, ref, path))}
       />
-      <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-[var(--mu)]">
-        <AppLink href={treeHref(owner, repo, gitRef)} className={crumbs.length ? "text-[var(--lk)]" : "font-semibold text-[var(--tx)]"}>
+      <nav aria-label="Path" className="flex min-w-0 flex-wrap items-center gap-x-1 text-[15px] text-[var(--mu)]">
+        <AppLink href={treeHref(owner, repo, gitRef)} className={crumbs.length ? "font-medium text-[var(--lk)] hover:underline" : "font-semibold text-[var(--tx)]"}>
           {repo}
         </AppLink>
         {crumbs.map((c, i) => (
-          <span key={c.path} className="flex items-center gap-1">
-            /
+          <span key={c.path} className="flex min-w-0 items-center gap-1">
+            <span className="text-[var(--bd2)]">/</span>
             {i === crumbs.length - 1 ? (
-              <b className="font-semibold text-[var(--tx)]">{c.name}</b>
+              <b className="truncate font-semibold text-[var(--tx)]">{c.name}</b>
             ) : (
-              <AppLink href={treeHref(owner, repo, gitRef, c.path)} className="text-[var(--lk)]">
+              <AppLink href={treeHref(owner, repo, gitRef, c.path)} className="text-[var(--lk)] hover:underline">
                 {c.name}
               </AppLink>
             )}
           </span>
         ))}
-      </span>
-      <CloneBox owner={owner} repo={repo} className="w-full sm:ml-auto sm:w-[420px]" />
+        {path && <CopyButton text={path} what="Path copied" label="Copy path" className="size-6" />}
+      </nav>
     </RepoBar>
   );
 }

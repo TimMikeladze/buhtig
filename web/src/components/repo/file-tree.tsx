@@ -17,6 +17,34 @@ export interface FileTreeProps {
   style?: CSSProperties;
 }
 
+/** App fonts and colours for `@pierre/trees` (custom properties inherit into its shadow root). */
+const treeVars = {
+  "--trees-bg-override": "var(--pn)",
+  "--trees-fg-override": "var(--tx)",
+  "--trees-fg-muted-override": "var(--mu)",
+  "--trees-bg-muted-override": "var(--hv)",
+  "--trees-border-color-override": "var(--bd)",
+  "--trees-selected-bg-override": "var(--acb)",
+  "--trees-selected-fg-override": "var(--tx)",
+  "--trees-selected-focused-border-color-override": "var(--ac)",
+  "--trees-accent-override": "var(--ac)",
+  "--trees-focus-ring-color-override": "var(--ac)",
+  "--trees-font-family-override": "var(--font-sans)",
+  "--trees-font-size-override": "13px",
+  "--trees-search-bg-override": "var(--bg)",
+  "--trees-input-bg-override": "var(--bg)",
+  "--trees-padding-inline-override": "6px",
+  "--trees-border-radius-override": "6px",
+  "--trees-status-added-override": "var(--ok)",
+  "--trees-status-deleted-override": "var(--er)",
+  "--trees-status-modified-override": "var(--wn)",
+  "--trees-status-renamed-override": "var(--merged)",
+  "--trees-git-added-color-override": "var(--ok)",
+  "--trees-git-deleted-color-override": "var(--er)",
+  "--trees-git-modified-color-override": "var(--wn)",
+  "--trees-git-renamed-color-override": "var(--merged)",
+} as CSSProperties;
+
 /**
  * The repo file tree, from `@pierre/trees`: virtualized rows, fuzzy search
  * (`⌘/Ctrl+P` or `/`), git status colours, keyboard navigation. It renders in
@@ -72,5 +100,5 @@ export function FileTree({ paths, selectedPath, onSelect, gitStatus, header, exp
     return () => window.removeEventListener("keydown", onKey);
   }, [model]);
 
-  return <PierreFileTree model={model} header={header} className={className} style={style} />;
+  return <PierreFileTree model={model} header={header} className={className} style={{ ...treeVars, ...style }} />;
 }

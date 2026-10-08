@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
+import { BookMarked, Building2, FolderKanban, Settings, User, Users, UsersRound } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { AppLink, ownerPath } from "@/components/app-link";
 import { Avatar } from "@/components/avatar";
 import { Pill } from "@/components/repo/bits";
+import { CollapsibleHeader, CompactBar, CompactTitle, useInCompactBar } from "@/components/sticky-toolbar";
+import { container } from "@/components/repo/repo-bar";
 import { cn } from "@/lib/utils";
 import type { OrgRole } from "@/lib/types";
 import { useOrgRole } from "./use-org";
@@ -22,26 +26,25 @@ interface OrgHeaderProps {
 export function OrgHeader({ org, description, active, me }: OrgHeaderProps) {
   const { role } = useOrgRole(org, me);
   return (
-    <Header title={org} kind="org" description={description} avatar={org}>
-      <Tab href={ownerPath(org)} on={active === "repos"}>
+    <Header title={org} kind="org" description={description} avatar={org} meta={role ? <RolePill role={role} /> : undefined}>
+      <Tab href={ownerPath(org)} on={active === "repos"} icon={BookMarked}>
         Repositories
       </Tab>
       {role && (
         <>
-          <Tab href={orgHref(org, "/people")} on={active === "people"}>
+          <Tab href={orgHref(org, "/people")} on={active === "people"} icon={Users}>
             People
           </Tab>
-          <Tab href={orgHref(org, "/teams")} on={active === "teams"}>
+          <Tab href={orgHref(org, "/teams")} on={active === "teams"} icon={UsersRound}>
             Teams
           </Tab>
-          <Tab href={orgHref(org, "/projects")} on={active === "projects"}>
+          <Tab href={orgHref(org, "/projects")} on={active === "projects"} icon={FolderKanban}>
             Projects
           </Tab>
         </>
       )}
-      <span className="flex-1" />
       {role === "owner" && (
-        <Tab href={orgHref(org, "/settings")} on={active === "settings"}>
+        <Tab href={orgHref(org, "/settings")} on={active === "settings"} icon={Settings}>
           Settings
         </Tab>
       )}
@@ -49,56 +52,106 @@ export function OrgHeader({ org, description, active, me }: OrgHeaderProps) {
   );
 }
 
-/** Context header shared by user and org pages. */
-export function Header({ title, kind, description, avatar, children }: { title: string; kind: string; description?: string; avatar: string; children?: ReactNode }) {
-  return (
-    <div className="border-b border-[var(--bd)] bg-[var(--pn)] px-2.5 pt-2 md:px-3.5 md:pt-2.5">
-      <div className="flex items-center gap-2 text-sm md:text-[15px]">
-        <Avatar username={avatar} className="size-[14px] shrink-0 text-[9px]" />
-        <h1 className="min-w-0 truncate text-sm font-semibold text-[var(--tx)] md:text-[15px]">{title}</h1>
-        <Pill className="shrink-0">{kind}</Pill>
-        {description && <span className="hidden min-w-0 truncate text-[11px] text-[var(--mu)] md:inline">{description}</span>}
-      </div>
-      {description && <p className="mt-1 truncate text-[11px] text-[var(--mu)] md:hidden">{description}</p>}
-      <nav aria-label={kind === "org" ? "Organization" : "User"} className="-mx-2.5 mt-2 flex gap-0.5 overflow-x-auto px-2.5 md:-mx-3.5 md:px-3.5">
+/** Profile header shared by user and org pages: large avatar, name, kind, description, then icon tabs. */
+export function Header({
+  title,
+  kind,
+  description,
+  avatar,
+  meta,
+  children,
+}: {
+  title: string;
+  kind: string;
+  description?: string;
+  avatar: string;
+  meta?: ReactNode;
+  children?: ReactNode;
+}) {
+  const org = kind === "org";
+  const KindIcon = org ? Building2 : User;
+  const compact = (
+    <CompactBar>
+      <Avatar username={avatar} size={24} square={org} />
+      <CompactTitle className="shrink-0">{title}</CompactTitle>
+      <nav aria-label={`${org ? "Organization" : "User"} (compact)`} className="ml-1 flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
         {children}
       </nav>
-    </div>
+    </CompactBar>
+  );
+  return (
+    <CollapsibleHeader compact={compact} className="border-b border-[var(--bd)] bg-[var(--pn)]">
+      <div className={cn(container, "pt-6")}>
+        <div className="flex items-center gap-4">
+          <Avatar username={avatar} size={64} square={org} className="ring-1 ring-[var(--bd)] ring-offset-2 ring-offset-[var(--pn)]" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="min-w-0 truncate text-2xl font-semibold tracking-[-0.015em] text-[var(--tx)]">{title}</h1>
+              <Pill className="shrink-0 gap-1 capitalize">
+                <KindIcon size={11} />
+                {org ? "Organization" : "User"}
+              </Pill>
+              {meta}
+            </div>
+            {description ? <p className="mt-1 text-sm text-[var(--mu)]">{description}</p> : <p className="mt-1 text-sm text-[var(--mu)]">@{title}</p>}
+          </div>
+        </div>
+        <nav aria-label={org ? "Organization" : "User"} className="-mx-4 mt-5 flex gap-1 overflow-x-auto px-4 [scrollbar-width:none] md:-mx-6 md:px-6">
+          {children}
+        </nav>
+      </div>
+    </CollapsibleHeader>
   );
 }
 
-export function Tab({ href, on, children }: { href: string; on: boolean; children: ReactNode }) {
+export function Tab({ href, on, icon: Icon, children }: { href: string; on: boolean; icon?: LucideIcon; children: ReactNode }) {
+  if (useInCompactBar()) {
+    return (
+      <AppLink
+        href={href}
+        aria-current={on ? "page" : undefined}
+        className={cn("flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] text-[var(--mu)] hover:bg-[var(--hv)] hover:text-[var(--tx)]", on && "bg-[var(--hv)] font-medium text-[var(--tx)]")}
+      >
+        {Icon && <Icon size={14} aria-hidden />}
+        <span className={cn("hidden md:inline", on && "inline")}>{children}</span>
+      </AppLink>
+    );
+  }
   return (
     <AppLink
       href={href}
       aria-current={on ? "page" : undefined}
       className={cn(
-        "whitespace-nowrap border-b-2 border-transparent px-2.5 py-[5px] text-[var(--mu)] hover:text-[var(--tx)]",
-        on && "border-[var(--ac)] font-semibold text-[var(--tx)]",
+        "relative flex shrink-0 items-center whitespace-nowrap px-1 pt-1 pb-2.5 text-[13px] text-[var(--mu)] transition-colors hover:text-[var(--tx)]",
+        "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full",
+        on && "font-semibold text-[var(--tx)] after:bg-[var(--ac)]",
       )}
     >
-      {children}
+      <span className="flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors hover:bg-[var(--hv)]">
+        {Icon && <Icon size={15} className="shrink-0 text-[var(--mu)]" aria-hidden />}
+        {children}
+      </span>
     </AppLink>
   );
 }
 
 export function RolePill({ role }: { role: OrgRole }) {
-  return <Pill className={role === "owner" ? "border-[var(--ac)] text-[var(--ac)]" : undefined}>{role}</Pill>;
+  return <Pill className={cn("capitalize", role === "owner" && "border-[var(--ac)] bg-[var(--acb)] text-[var(--ac)]")}>{role}</Pill>;
 }
 
-/** Page body padding matching the headers. */
+/** Page body in the content column, under the headers. */
 export function OrgBody({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("p-2.5 md:p-3.5", className)}>{children}</div>;
+  return <div className={cn(container, "py-6", className)}>{children}</div>;
 }
 
-/** A small uppercase label above a form field. */
+/** Label above a form field. */
 export function FieldLabel({ htmlFor, children }: { htmlFor: string; children: ReactNode }) {
   return (
-    <label className="mb-0.5 block text-[10px] font-semibold uppercase tracking-[.06em] text-[var(--mu)]" htmlFor={htmlFor}>
+    <label className="mb-1.5 block text-[13px] font-semibold text-[var(--tx)]" htmlFor={htmlFor}>
       {children}
     </label>
   );
 }
 
 export const selectClass =
-  "h-[22px] rounded-[3px] border border-[var(--bd)] bg-[var(--bg)] px-1 text-[var(--tx)] outline-none focus:border-[var(--ac)]";
+  "h-7 cursor-pointer rounded-md border border-[var(--bd2)] bg-[var(--pn)] px-2 text-[13px] text-[var(--tx)] outline-none transition-colors focus:border-[var(--ac)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--ac)_22%,transparent)]";

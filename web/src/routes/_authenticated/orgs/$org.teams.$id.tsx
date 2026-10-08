@@ -1,13 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { BookMarked, ChevronLeft, UsersRound } from "lucide-react";
 import { useState } from "react";
 import { AppLink, ownerPath, repoHref } from "@/components/app-link";
-import { btn, btnPrimary, input } from "@/components/controls";
+import { Avatar } from "@/components/avatar";
+import { btn, btnPrimary, btnSm, btnSmDanger, input } from "@/components/controls";
 import { NotFound } from "@/components/not-found";
 import { FieldLabel, orgHref, selectClass } from "@/components/org/org-header";
 import { OrgScreen } from "@/components/org/org-screen";
 import { orgKey, teamKey, useOrgRepos, useOrgRole, useTeam, useTeamMembers, useTeamRepos } from "@/components/org/use-org";
-import { Author, Box, BoxHeader, Pill } from "@/components/repo/bits";
+import { Box, BoxHeader, Pill } from "@/components/repo/bits";
 import { RelativeTime } from "@/components/relative-time";
 import { ApiError, api } from "@/lib/api";
 import type { Grant, Org, Team, TeamMember, TeamRepoGrant } from "@/lib/types";
@@ -38,9 +40,9 @@ function TeamBody({ org, id, me }: { org: Org; id: string; me: string }) {
   const canEdit = role === "owner";
   return (
     <>
-      <div className="mb-2 flex items-center gap-2 text-[11px]">
-        <AppLink href={orgHref(org.name, "/teams")} className="text-[var(--mu)] hover:text-[var(--tx)]">
-          ← Teams
+      <div className="mb-3">
+        <AppLink href={orgHref(org.name, "/teams")} className="inline-flex items-center gap-1 text-[13px] text-[var(--mu)] hover:text-[var(--tx)]">
+          <ChevronLeft size={14} /> Teams
         </AppLink>
       </div>
       <TeamProfile org={org.name} team={team.data} canEdit={canEdit} />
@@ -76,25 +78,28 @@ function TeamProfile({ org, team, canEdit }: { org: string; team: Team; canEdit:
   return (
     <Box>
       <BoxHeader>
-        <b className="font-semibold text-[var(--tx)]">{team.name}</b>
-        <Pill>team</Pill>
+        <span className="inline-flex size-6 items-center justify-center rounded-md bg-[var(--hv)] text-[var(--mu)]">
+          <UsersRound size={14} />
+        </span>
+        <b className="text-[14px] font-semibold text-[var(--tx)]">{team.name}</b>
+        <Pill>Team</Pill>
         {canEdit && !editing && (
-          <span className="ml-auto flex items-center gap-2.5 text-[11px]">
-            <button type="button" className="text-[var(--mu)] hover:text-[var(--tx)]" onClick={() => { save.reset(); setName(team.name); setDescription(team.description); setEditing(true); }}>
-              edit
+          <span className="ml-auto flex items-center gap-1.5">
+            <button type="button" className={btnSm} onClick={() => { save.reset(); setName(team.name); setDescription(team.description); setEditing(true); }}>
+              Edit
             </button>
             {confirming ? (
               <>
-                <button type="button" className="text-[var(--er)] hover:underline" disabled={remove.isPending} onClick={() => remove.mutate()}>
-                  confirm delete
+                <button type="button" className={btnSmDanger} disabled={remove.isPending} onClick={() => remove.mutate()}>
+                  Confirm delete
                 </button>
-                <button type="button" className="text-[var(--mu)] hover:text-[var(--tx)]" onClick={() => setConfirming(false)}>
-                  cancel
+                <button type="button" className={btnSm} onClick={() => setConfirming(false)}>
+                  Cancel
                 </button>
               </>
             ) : (
-              <button type="button" className="text-[var(--mu)] hover:text-[var(--er)]" onClick={() => { remove.reset(); setConfirming(true); }}>
-                delete
+              <button type="button" className={btnSmDanger} onClick={() => { remove.reset(); setConfirming(true); }}>
+                Delete
               </button>
             )}
           </span>
@@ -102,7 +107,7 @@ function TeamProfile({ org, team, canEdit }: { org: string; team: Team; canEdit:
       </BoxHeader>
       {editing ? (
         <form
-          className="flex flex-wrap items-end gap-2 p-2.5"
+          className="flex flex-wrap items-end gap-2 p-4"
           onSubmit={(e) => {
             e.preventDefault();
             if (name.trim()) save.mutate();
@@ -125,9 +130,9 @@ function TeamProfile({ org, team, canEdit }: { org: string; team: Team; canEdit:
           {save.error && <p className="w-full text-[var(--er)]">{save.error.message}</p>}
         </form>
       ) : (
-        <p className="px-2.5 py-2 text-[var(--mu)]">{team.description || "No description."}</p>
+        <p className="px-4 py-3 text-[var(--mu)]">{team.description || "No description."}</p>
       )}
-      {remove.error && <p className="border-t border-[var(--bd)] px-2.5 py-1.5 text-[var(--er)]">{remove.error.message}</p>}
+      {remove.error && <p className="border-t border-[var(--bd)] px-4 py-2 text-[var(--er)]">{remove.error.message}</p>}
     </Box>
   );
 }
@@ -157,30 +162,33 @@ function Members({ id, canEdit }: { id: string; canEdit: boolean }) {
         {members.data && <Pill>{list.length}</Pill>}
       </BoxHeader>
       {members.error ? (
-        <p className="px-2.5 py-2 text-[var(--er)]">{members.error.message}</p>
+        <p className="px-4 py-3 text-[var(--er)]">{members.error.message}</p>
       ) : !members.data ? (
-        <p className="px-2.5 py-2 text-[var(--mu)]">Loading…</p>
+        <p className="px-4 py-3 text-[var(--mu)]">Loading…</p>
       ) : list.length === 0 ? (
-        <p className="px-2.5 py-3 text-[var(--mu)]">No members yet.</p>
+        <p className="px-4 py-4 text-[var(--mu)]">No members yet.</p>
       ) : (
         list.map((m) => (
-          <div key={m.user_id} className="flex min-h-[26px] items-center gap-3 border-b border-[var(--bd)] px-2.5 py-[3px] last:border-b-0 hover:bg-[var(--hd)]">
-            <AppLink href={ownerPath(m.username)} className="min-w-0 flex-1 truncate text-[var(--lk)]">
-              <Author name={m.username} className="text-[var(--lk)]" />
+          <div key={m.user_id} className="flex min-h-11 items-center gap-3 border-b border-[var(--bd)] px-4 py-2 last:border-b-0 ">
+            <AppLink href={ownerPath(m.username)} className="group flex min-w-0 flex-1 items-center gap-2.5">
+              <Avatar username={m.username} size={28} />
+              <span className="truncate font-medium text-[var(--tx)] group-hover:text-[var(--lk)]">{m.username}</span>
             </AppLink>
-            <RelativeTime date={m.created_at} className="hidden text-[11px] text-[var(--mu)] sm:block" />
+            <span className="hidden text-xs text-[var(--mu)] sm:block">
+              Added <RelativeTime date={m.created_at} />
+            </span>
             {canEdit && (
-              <button type="button" className="text-[11px] text-[var(--mu)] hover:text-[var(--er)]" disabled={remove.isPending} onClick={() => remove.mutate(m.username)}>
+              <button type="button" className="rounded-md px-2 py-1 text-xs text-[var(--mu)] transition-colors hover:bg-[color-mix(in_srgb,var(--er)_10%,transparent)] hover:text-[var(--er)]" disabled={remove.isPending} onClick={() => remove.mutate(m.username)}>
                 remove
               </button>
             )}
           </div>
         ))
       )}
-      {remove.error && <p className="border-t border-[var(--bd)] px-2.5 py-1.5 text-[var(--er)]">{remove.error.message}</p>}
+      {remove.error && <p className="border-t border-[var(--bd)] px-4 py-2 text-[var(--er)]">{remove.error.message}</p>}
       {canEdit && (
         <form
-          className="flex flex-wrap items-end gap-2 border-t border-[var(--bd)] p-2.5"
+          className="flex flex-wrap items-end gap-2 border-t border-[var(--bd)] bg-[var(--hd)] px-4 py-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (username.trim()) add.mutate(username.trim());
@@ -231,16 +239,20 @@ function Repos({ org, id, canEdit }: { org: string; id: string; canEdit: boolean
         {grants.data && <Pill>{list.length}</Pill>}
       </BoxHeader>
       {grants.error ? (
-        <p className="px-2.5 py-2 text-[var(--er)]">{grants.error.message}</p>
+        <p className="px-4 py-3 text-[var(--er)]">{grants.error.message}</p>
       ) : !grants.data ? (
-        <p className="px-2.5 py-2 text-[var(--mu)]">Loading…</p>
+        <p className="px-4 py-3 text-[var(--mu)]">Loading…</p>
       ) : list.length === 0 ? (
-        <p className="px-2.5 py-3 text-[var(--mu)]">This team has no repository access yet.</p>
+        <p className="px-4 py-4 text-[var(--mu)]">This team has no repository access yet.</p>
       ) : (
         list.map((g) => (
-          <div key={g.repo_id} className="flex min-h-[26px] items-center gap-3 border-b border-[var(--bd)] px-2.5 py-[3px] last:border-b-0 hover:bg-[var(--hd)]">
-            <AppLink href={repoHref(g.owner, g.name)} className="min-w-0 flex-1 truncate text-[var(--lk)]">
-              {g.owner}/<span className="font-semibold">{g.name}</span>
+          <div key={g.repo_id} className="flex min-h-11 items-center gap-3 border-b border-[var(--bd)] px-4 py-2 last:border-b-0 ">
+            <AppLink href={repoHref(g.owner, g.name)} className="flex min-w-0 flex-1 items-center gap-2 truncate text-[var(--tx)] hover:text-[var(--lk)]">
+              <BookMarked size={15} className="shrink-0 text-[var(--mu)]" />
+              <span className="truncate">
+                <span className="text-[var(--mu)]">{g.owner}/</span>
+                <span className="font-semibold">{g.name}</span>
+              </span>
             </AppLink>
             {canEdit ? (
               <>
@@ -257,7 +269,7 @@ function Repos({ org, id, canEdit }: { org: string; id: string; canEdit: boolean
                     </option>
                   ))}
                 </select>
-                <button type="button" className="text-[11px] text-[var(--mu)] hover:text-[var(--er)]" disabled={revoke.isPending} onClick={() => revoke.mutate(g.name)}>
+                <button type="button" className="rounded-md px-2 py-1 text-xs text-[var(--mu)] transition-colors hover:bg-[color-mix(in_srgb,var(--er)_10%,transparent)] hover:text-[var(--er)]" disabled={revoke.isPending} onClick={() => revoke.mutate(g.name)}>
                   remove
                 </button>
               </>
@@ -267,10 +279,10 @@ function Repos({ org, id, canEdit }: { org: string; id: string; canEdit: boolean
           </div>
         ))
       )}
-      {(revoke.error ?? grant.error) && <p className="border-t border-[var(--bd)] px-2.5 py-1.5 text-[var(--er)]">{(revoke.error ?? grant.error)?.message}</p>}
+      {(revoke.error ?? grant.error) && <p className="border-t border-[var(--bd)] px-4 py-2 text-[var(--er)]">{(revoke.error ?? grant.error)?.message}</p>}
       {canEdit && (
         <form
-          className="flex flex-wrap items-end gap-2 border-t border-[var(--bd)] p-2.5"
+          className="flex flex-wrap items-end gap-2 border-t border-[var(--bd)] bg-[var(--hd)] px-4 py-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (chosen) grant.mutate({ repo: chosen, permission });

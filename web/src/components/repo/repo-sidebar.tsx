@@ -1,86 +1,121 @@
+import { CalendarDays, Eye, GitBranch, GitFork, Lock, Star, Tag, User } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { AppLink, ownerPath } from "@/components/app-link";
 import { treeHref } from "@/lib/repo-paths";
 import type { Repo } from "@/lib/types";
-import { Box, Dot, Sha } from "./bits";
+import { Sha } from "./bits";
 import { CloneBox } from "./clone-box";
 import { useBranches, useTags } from "./use-repo";
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className="border-b border-[var(--bd)] px-2.5 py-1.5 last:border-b-0">
-      <h4 className="mb-[3px] text-[10px] font-semibold uppercase tracking-[.06em] text-[var(--mu)]">{title}</h4>
+    <section className="border-b border-[var(--bd)] py-4 first:pt-0 last:border-b-0">
+      <h2 className="mb-2.5 flex items-center text-[14px] font-semibold text-[var(--tx)]">
+        {title}
+        {action && <span className="ml-auto text-xs font-normal">{action}</span>}
+      </h2>
       {children}
-    </div>
+    </section>
   );
 }
 
-/** Facts about the repo: about, clone, repo details, branches, tags. */
+function Fact({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <li className="flex min-w-0 items-center gap-2.5 text-[13px] text-[var(--mu)]">
+      <Icon size={15} className="shrink-0" />
+      <span className="min-w-0 truncate">{children}</span>
+    </li>
+  );
+}
+
+const moreLink = "text-[var(--mu)] hover:text-[var(--lk)]";
+
+/** Facts about the repo: about and key facts, clone, branches, tags. */
 export function RepoSidebar({ repo }: { repo: Repo }) {
   const branches = useBranches(repo.owner, repo.name);
   const tags = useTags(repo.owner, repo.name);
   const shownBranches = (branches.data ?? []).slice(0, 5);
   const shownTags = (tags.data ?? []).slice(0, 5);
   const base = `/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`;
+  const created = new Date(repo.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
   return (
-    <Box>
-      <Section title="About">{repo.description || <span className="text-[var(--mu)]">No description.</span>}</Section>
-      <Section title="Clone">
-        <CloneBox owner={repo.owner} repo={repo.name} className="my-0.5" />
-        <span className="text-[var(--mu)]">Use a token as the password for private repos.</span>
+    <div>
+      <Section title="About">
+        <p className={repo.description ? "mb-3 text-[14px] leading-relaxed text-[var(--tx)]" : "mb-3 text-[var(--mu)] italic"}>{repo.description || "No description provided."}</p>
+        <ul className="space-y-2">
+          <Fact icon={GitBranch}>
+            default <span className="mono text-xs text-[var(--tx)]">{repo.default_branch}</span>
+          </Fact>
+          <Fact icon={repo.visibility === "private" ? Lock : Eye}>
+            <span className="capitalize">{repo.visibility}</span> repository
+          </Fact>
+          <Fact icon={User}>
+            owned by{" "}
+            <AppLink href={ownerPath(repo.owner)} className="font-medium text-[var(--lk)] hover:underline">
+              {repo.owner}
+            </AppLink>
+          </Fact>
+          <Fact icon={Star}>
+            <b className="font-semibold text-[var(--tx)]">{repo.stargazers_count}</b> {repo.stargazers_count === 1 ? "star" : "stars"}
+          </Fact>
+          <Fact icon={GitFork}>
+            <b className="font-semibold text-[var(--tx)]">{repo.forks_count}</b> {repo.forks_count === 1 ? "fork" : "forks"}
+          </Fact>
+          <Fact icon={CalendarDays}>created {created}</Fact>
+        </ul>
       </Section>
-      <Section title="Repo">
-        <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-px">
-          <span className="text-[var(--mu)]">default</span>
-          <span>{repo.default_branch}</span>
-          <span className="text-[var(--mu)]">owner</span>
-          <AppLink href={ownerPath(repo.owner)} className="text-[var(--lk)]">
-            {repo.owner}
-          </AppLink>
-          <span className="text-[var(--mu)]">visibility</span>
-          <span>{repo.visibility}</span>
-          <span className="text-[var(--mu)]">created</span>
-          <span>{repo.created_at.slice(0, 10)}</span>
-        </div>
+      <Section title="Clone">
+        <CloneBox owner={repo.owner} repo={repo.name} />
+        <p className="mt-2 text-xs text-[var(--mu)]">Use a token as the password for private repos.</p>
       </Section>
       {shownBranches.length > 0 && (
-        <Section title="Branches">
-          {shownBranches.map((b) => (
-            <div key={b.name} className="flex items-center gap-[5px] py-px">
-              <Dot tone={b.default ? "ok" : "warn"} />
-              <AppLink href={treeHref(repo.owner, repo.name, b.name)} className="min-w-0 truncate text-[var(--tx)] hover:underline">
-                {b.name}
-              </AppLink>
-              {b.default && <span className="text-[var(--mu)]">· default</span>}
-            </div>
-          ))}
-          {(branches.data?.length ?? 0) > shownBranches.length && (
-            <AppLink href={`${base}/branches`} className="text-[var(--mu)] hover:text-[var(--tx)]">
-              + {branches.data!.length - shownBranches.length} more
+        <Section
+          title="Branches"
+          action={
+            <AppLink href={`${base}/branches`} className={moreLink}>
+              {branches.data!.length > shownBranches.length ? `View all ${branches.data!.length}` : "Manage"}
             </AppLink>
-          )}
+          }
+        >
+          <ul className="space-y-1.5">
+            {shownBranches.map((b) => (
+              <li key={b.name} className="flex min-w-0 items-center gap-2">
+                <GitBranch size={14} className="shrink-0 text-[var(--mu)]" />
+                <AppLink href={treeHref(repo.owner, repo.name, b.name)} className="mono min-w-0 truncate text-[12.5px] text-[var(--tx)] hover:text-[var(--lk)] hover:underline">
+                  {b.name}
+                </AppLink>
+                {b.default && <span className="shrink-0 rounded-full border border-[var(--bd2)] px-1.5 text-[11px] leading-[16px] text-[var(--mu)]">default</span>}
+              </li>
+            ))}
+          </ul>
         </Section>
       )}
       {shownTags.length > 0 && (
-        <Section title="Tags">
-          {shownTags.map((t) => (
-            <div key={t.name} className="flex items-center gap-2 py-px">
-              <AppLink href={treeHref(repo.owner, repo.name, t.name)} className="text-[var(--ac)] hover:underline">
-                {t.name}
+        <Section
+          title="Tags"
+          action={
+            tags.data!.length > shownTags.length ? (
+              <AppLink href={`${base}/tags`} className={moreLink}>
+                View all {tags.data!.length}
               </AppLink>
-              <span className="text-[var(--mu)]">
-                <Sha owner={repo.owner} repo={repo.name} sha={t.commit.sha} className="text-[var(--mu)]" />
-              </span>
-            </div>
-          ))}
-          {(tags.data?.length ?? 0) > shownTags.length && (
-            <AppLink href={`${base}/tags`} className="text-[var(--mu)] hover:text-[var(--tx)]">
-              + {tags.data!.length - shownTags.length} more
-            </AppLink>
-          )}
+            ) : undefined
+          }
+        >
+          <ul className="space-y-1.5">
+            {shownTags.map((t) => (
+              <li key={t.name} className="flex min-w-0 items-center gap-2">
+                <Tag size={14} className="shrink-0 text-[var(--mu)]" />
+                <AppLink href={treeHref(repo.owner, repo.name, t.name)} className="mono min-w-0 truncate text-[12.5px] font-medium text-[var(--tx)] hover:text-[var(--lk)] hover:underline">
+                  {t.name}
+                </AppLink>
+                <Sha owner={repo.owner} repo={repo.name} sha={t.commit.sha} className="ml-auto shrink-0 text-[var(--mu)]" />
+              </li>
+            ))}
+          </ul>
         </Section>
       )}
-    </Box>
+    </div>
   );
 }

@@ -1,5 +1,5 @@
 import { File } from "@pierre/diffs/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useCodePref, useCodeTheme } from "@/lib/pierre";
 import { lineHash, parseLineHash, type LineRange } from "@/lib/repo-paths";
 
@@ -18,6 +18,16 @@ function useLineRange(): [LineRange | null, (range: LineRange | null) => void] {
   return [range, select];
 }
 
+/** App fonts and panel colours for `@pierre/diffs` (custom properties inherit into its shadow root). */
+export const codeVars = {
+  "--diffs-font-family": "var(--font-mono)",
+  "--diffs-header-font-family": "var(--font-sans)",
+  "--diffs-font-size": "12.5px",
+  "--diffs-line-height": "20px",
+  "--diffs-light-bg": "#ffffff",
+  "--diffs-dark-bg": "#161512",
+} as CSSProperties;
+
 export function splitLines(code: string): string[] {
   const lines = code.split("\n");
   if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
@@ -32,6 +42,7 @@ export function CodePanel({ code, filename, cacheKey }: { code: string; filename
   const file = useMemo(() => ({ name: filename, contents: code, cacheKey }), [filename, code, cacheKey]);
 
   return (
+    <div style={codeVars} className="py-1">
     <File
       file={file}
       selectedLines={range ? { start: range.from, end: range.to } : null}
@@ -45,5 +56,6 @@ export function CodePanel({ code, filename, cacheKey }: { code: string; filename
         onLineSelected: (next) => select(next ? { from: next.start, to: next.end } : null),
       }}
     />
+    </div>
   );
 }

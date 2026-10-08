@@ -1,7 +1,10 @@
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { CircleAlert } from "lucide-react";
+import { btn, btnPrimary } from "@/components/controls";
 import { GithubMark } from "@/components/github-mark";
+import { cn } from "@/lib/utils";
 import { api, safeNext } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { fetchSession, SESSION_KEY } from "@/lib/session";
@@ -97,99 +100,118 @@ function LoginPage() {
   const showThrottleMessage = errorCode === "too_many_requests";
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] px-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-8">
-          <h1 className="text-xl font-semibold text-[var(--tx)] mb-2">Sign in to buhtig</h1>
-          <p className="text-xs text-[var(--mu)]">Enter your credentials to continue</p>
+    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[var(--bg)] px-4 py-10">
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(ellipse_at_top,color-mix(in_srgb,var(--ac)_14%,transparent),transparent_70%)]" />
+      <div className="relative w-full max-w-[380px]">
+        <div className="mb-6 flex flex-col items-center text-center">
+          <BrandMark />
+          <h1 className="mt-4 text-2xl font-semibold tracking-[-0.02em] text-[var(--tx)]">Sign in to buhtig</h1>
+          <p className="mt-1 text-[13px] text-[var(--mu)]">Your self-hosted git forge</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label htmlFor="username" className="block text-xs font-medium text-[var(--tx)] mb-1">
-              Username
-            </label>
-            <input
-              id="username"
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Enter your username"
-              disabled={isLoading}
-              className="w-full px-3 py-2 text-xs border border-[var(--bd)] rounded bg-[var(--bg)] text-[var(--tx)] placeholder-[var(--mu)] focus:outline-none focus:ring-1 focus:ring-[var(--ac)]"
-              required
-            />
-          </div>
-
-          <div>
-            <label htmlFor="password" className="block text-xs font-medium text-[var(--tx)] mb-1">
-              Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
-              disabled={isLoading}
-              className="w-full px-3 py-2 text-xs border border-[var(--bd)] rounded bg-[var(--bg)] text-[var(--tx)] placeholder-[var(--mu)] focus:outline-none focus:ring-1 focus:ring-[var(--ac)]"
-              required
-            />
-          </div>
-
-          {oauthError && !errorCode && (
-            <div className="text-xs text-[var(--er)] bg-[var(--pn)] border border-[var(--bd)] px-3 py-2 rounded" role="alert">
-              {oauthError}
-            </div>
+        <div className="rounded-xl border border-[var(--bd)] bg-[var(--pn)] p-6 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_28px_rgb(0_0_0/0.06)]">
+          {providers?.github && (
+            <>
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() =>
+                  authClient.signIn.social({
+                    provider: "github",
+                    callbackURL: safeNext(search.next, "/"),
+                    // A refusal comes back to this page as ?error=<code>.
+                    errorCallbackURL: "/login",
+                  })
+                }
+                className={cn(btn, "h-9 w-full text-[14px]")}
+              >
+                <GithubMark />
+                Continue with GitHub
+              </button>
+              <div className="my-5 flex items-center gap-3 text-xs text-[var(--mu)]">
+                <span className="h-px flex-1 bg-[var(--bd)]" />
+                or with your password
+                <span className="h-px flex-1 bg-[var(--bd)]" />
+              </div>
+            </>
           )}
 
-          {showThrottleMessage && (
-            <div className="text-xs text-[var(--wn)] bg-[var(--pn)] border border-[var(--bd)] px-3 py-2 rounded" role="alert">
-              Too many login attempts. Please try again later.
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label htmlFor="username" className="mb-1.5 block text-[13px] font-semibold text-[var(--tx)]">
+                Username
+              </label>
+              <input
+                id="username"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+                autoFocus
+                disabled={isLoading}
+                className="h-9 w-full rounded-md border border-[var(--bd2)] bg-[var(--pn)] px-3 text-[14px] text-[var(--tx)] outline-none transition-colors placeholder:text-[var(--mu)] focus:border-[var(--ac)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--ac)_22%,transparent)] disabled:opacity-60"
+                required
+              />
             </div>
-          )}
 
-          {errorCode && !showThrottleMessage && (
-            <div className="text-xs text-[var(--er)] bg-[var(--pn)] border border-[var(--bd)] px-3 py-2 rounded" role="alert">
-              {errorMessage || "Invalid username or password"}
+            <div>
+              <label htmlFor="password" className="mb-1.5 block text-[13px] font-semibold text-[var(--tx)]">
+                Password
+              </label>
+              <input
+                id="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+                disabled={isLoading}
+                className="h-9 w-full rounded-md border border-[var(--bd2)] bg-[var(--pn)] px-3 text-[14px] text-[var(--tx)] outline-none transition-colors placeholder:text-[var(--mu)] focus:border-[var(--ac)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--ac)_22%,transparent)] disabled:opacity-60"
+                required
+              />
             </div>
-          )}
 
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full px-3 py-2 text-xs font-semibold bg-[var(--ac)] text-[var(--bg)] rounded hover:opacity-90 disabled:opacity-50 transition-opacity"
-          >
-            {isLoading ? "Signing in..." : "Sign in"}
-          </button>
-        </form>
+            {oauthError && !errorCode && (
+              <div className="flex items-start gap-2 rounded-md border px-3 py-2 text-[13px] border-[color-mix(in_srgb,var(--er)_40%,var(--bd))] bg-[color-mix(in_srgb,var(--er)_8%,transparent)] text-[var(--er)]" role="alert">
+                <CircleAlert size={15} className="mt-0.5 shrink-0" />
+                {oauthError}
+              </div>
+            )}
 
-        {providers?.github && (
-          <>
-            <div className="my-4 flex items-center gap-2 text-[10px] uppercase tracking-wide text-[var(--mu)]">
-              <span className="h-px flex-1 bg-[var(--bd)]" />
-              or
-              <span className="h-px flex-1 bg-[var(--bd)]" />
-            </div>
-            <button
-              type="button"
-              disabled={isLoading}
-              onClick={() =>
-                authClient.signIn.social({
-                  provider: "github",
-                  callbackURL: safeNext(search.next, "/"),
-                  // A refusal comes back to this page as ?error=<code>.
-                  errorCallbackURL: "/login",
-                })
-              }
-              className="flex w-full items-center justify-center gap-2 rounded border border-[var(--bd)] px-3 py-2 text-xs font-semibold text-[var(--tx)] hover:bg-[var(--pn)] disabled:opacity-50"
-            >
-              <GithubMark />
-              Continue with GitHub
+            {showThrottleMessage && (
+              <div className="flex items-start gap-2 rounded-md border px-3 py-2 text-[13px] border-[color-mix(in_srgb,var(--wn)_40%,var(--bd))] bg-[color-mix(in_srgb,var(--wn)_10%,transparent)] text-[var(--tx)]" role="alert">
+                <CircleAlert size={15} className="mt-0.5 shrink-0 text-[var(--wn)]" />
+                Too many login attempts. Please try again later.
+              </div>
+            )}
+
+            {errorCode && !showThrottleMessage && (
+              <div className="flex items-start gap-2 rounded-md border px-3 py-2 text-[13px] border-[color-mix(in_srgb,var(--er)_40%,var(--bd))] bg-[color-mix(in_srgb,var(--er)_8%,transparent)] text-[var(--er)]" role="alert">
+                <CircleAlert size={15} className="mt-0.5 shrink-0" />
+                {errorMessage || "Invalid username or password"}
+              </div>
+            )}
+
+            <button type="submit" disabled={isLoading} className={cn(btnPrimary, "h-9 w-full text-[14px]")}>
+              {isLoading ? "Signing in…" : "Sign in"}
             </button>
-          </>
-        )}
+          </form>
+        </div>
+        <p className="mt-6 text-center text-xs text-[var(--mu)]">Accounts are created by an administrator.</p>
       </div>
     </div>
+  );
+}
+
+/** The bun mark, large. */
+function BrandMark() {
+  return (
+    <span className="inline-flex size-14 items-center justify-center rounded-2xl border border-[var(--bd)] bg-[var(--pn)] shadow-[0_1px_2px_rgb(0_0_0/0.05)]">
+      <svg width="36" height="36" viewBox="0 0 16 16" aria-hidden="true">
+        <ellipse cx="8" cy="9.4" rx="6.6" ry="5.1" fill="var(--ac)" />
+        <path d="M3.4 7.2c1.4-1 3-1.5 4.6-1.5s3.2.5 4.6 1.5" stroke="var(--bg)" strokeOpacity=".35" strokeWidth=".7" fill="none" strokeLinecap="round" />
+        <circle cx="5.8" cy="9.8" r=".9" fill="var(--bg)" />
+        <circle cx="10.2" cy="9.8" r=".9" fill="var(--bg)" />
+      </svg>
+    </span>
   );
 }

@@ -1,4 +1,6 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { TriangleAlert } from "lucide-react";
+import { btnPrimary } from "@/components/controls";
 import { ApiError } from "@/lib/api";
 import { ensureSession } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
@@ -26,12 +28,16 @@ export const Route = createFileRoute("/_authenticated")({
   },
   component: AuthenticatedLayout,
   errorComponent: ({ error }) => (
-    <div className="flex items-center justify-center min-h-screen bg-[var(--bg)]">
-      <div className="text-center">
-        <h1 className="text-lg font-semibold text-[var(--tx)] mb-2">Error</h1>
-        <p className="text-sm text-[var(--mu)] mb-4">
-          {error instanceof Error ? error.message : "Something went wrong"}
-        </p>
+    <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] px-6">
+      <div className="flex max-w-md flex-col items-center text-center">
+        <span className="mb-5 inline-flex size-14 items-center justify-center rounded-2xl border border-[var(--bd)] bg-[var(--pn)] text-[var(--er)]">
+          <TriangleAlert size={26} strokeWidth={1.75} />
+        </span>
+        <h1 className="text-xl font-semibold tracking-[-0.01em] text-[var(--tx)]">Something went wrong</h1>
+        <p className="mt-2 text-balance text-[13px] text-[var(--mu)]">{error instanceof Error ? error.message : "An unexpected error stopped this page from loading."}</p>
+        <button type="button" className={`${btnPrimary} mt-6`} onClick={() => window.location.reload()}>
+          Reload
+        </button>
       </div>
     </div>
   ),

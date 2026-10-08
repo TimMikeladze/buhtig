@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { AppLink, ownerPath } from "@/components/app-link";
-import { btnPrimary, input } from "@/components/controls";
-import { Author, Box, BoxHeader } from "@/components/repo/bits";
+import { Avatar } from "@/components/avatar";
+import { btnPrimary, btnSm, btnSmDanger, input } from "@/components/controls";
+import { Box, BoxHeader } from "@/components/repo/bits";
 import { RelativeTime } from "@/components/relative-time";
 import { api } from "@/lib/api";
 import type { OrgMember, OrgRole } from "@/lib/types";
@@ -58,9 +59,18 @@ export function MemberList({ org, members, me, canManage }: MemberListProps) {
         const self = m.username === me;
         const lastOwner = m.role === "owner" && owners <= 1;
         return (
-          <div key={m.user_id} className="flex min-h-[26px] flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-[var(--bd)] px-2.5 py-[3px] last:border-b-0 hover:bg-[var(--hd)]">
-            <AppLink href={ownerPath(m.username)} className="min-w-0 flex-1 basis-[120px] truncate text-[var(--lk)]">
-              <Author name={m.username} className="text-[var(--lk)]" />
+          <div key={m.user_id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--bd)] px-4 py-2.5 last:border-b-0">
+            <AppLink href={ownerPath(m.username)} className="group flex min-w-0 flex-1 basis-[160px] items-center gap-3">
+              <Avatar username={m.username} size={32} />
+              <span className="min-w-0">
+                <span className="block truncate font-semibold text-[var(--tx)] group-hover:text-[var(--lk)]">
+                  {m.username}
+                  {self && <span className="ml-1.5 font-normal text-[var(--mu)]">(you)</span>}
+                </span>
+                <span className="block text-xs text-[var(--mu)]">
+                  Joined <RelativeTime date={m.created_at} />
+                </span>
+              </span>
             </AppLink>
             {canManage && !lastOwner ? (
               <select
@@ -76,21 +86,20 @@ export function MemberList({ org, members, me, canManage }: MemberListProps) {
             ) : (
               <RolePill role={m.role} />
             )}
-            <RelativeTime date={m.created_at} className="hidden w-[90px] text-right text-[11px] text-[var(--mu)] sm:block" />
             {(canManage || self) && !lastOwner ? (
               confirming === m.username ? (
-                <span className="flex items-center gap-2 text-[11px]">
-                  <button type="button" className="text-[var(--er)] hover:underline" disabled={remove.isPending} onClick={() => remove.mutate(m.username)}>
-                    confirm {self ? "leave" : "remove"}
+                <span className="flex items-center gap-1.5">
+                  <button type="button" className={btnSmDanger} disabled={remove.isPending} onClick={() => remove.mutate(m.username)}>
+                    Confirm {self ? "leave" : "remove"}
                   </button>
-                  <button type="button" className="text-[var(--mu)] hover:text-[var(--tx)]" onClick={() => setConfirming(null)}>
-                    cancel
+                  <button type="button" className={btnSm} onClick={() => setConfirming(null)}>
+                    Cancel
                   </button>
                 </span>
               ) : (
                 <button
                   type="button"
-                  className="text-[11px] text-[var(--mu)] hover:text-[var(--er)]"
+                  className="rounded-md px-2 py-1 text-xs text-[var(--mu)] transition-colors hover:bg-[color-mix(in_srgb,var(--er)_10%,transparent)] hover:text-[var(--er)]"
                   onClick={() => {
                     remove.reset();
                     setConfirming(m.username);
@@ -100,15 +109,15 @@ export function MemberList({ org, members, me, canManage }: MemberListProps) {
                 </button>
               )
             ) : (
-              <span className="text-[11px] text-[var(--mu)]">{lastOwner ? "last owner" : ""}</span>
+              <span className="text-xs text-[var(--mu)]">{lastOwner ? "Last owner" : ""}</span>
             )}
           </div>
         );
       })}
-      {error && <p className="border-t border-[var(--bd)] px-2.5 py-1.5 text-[var(--er)]">{error}</p>}
+      {error && <p className="border-t border-[var(--bd)] px-4 py-2 text-[var(--er)]">{error}</p>}
       {canManage && (
         <form
-          className="flex flex-wrap items-end gap-2 border-t border-[var(--bd)] p-2.5"
+          className="flex flex-wrap items-end gap-2 border-t border-[var(--bd)] bg-[var(--hd)] px-4 py-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (username.trim()) add.mutate({ username: username.trim(), role });

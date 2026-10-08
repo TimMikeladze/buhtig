@@ -1,6 +1,8 @@
 import { CodeView, type CodeViewHandle, type CodeViewItem } from "@pierre/diffs/react";
 import type { FileContents, FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
+import { FileSearch, WrapText } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
+import { segment, segmented } from "@/components/controls";
 import { AppLink } from "@/components/app-link";
 import { api } from "@/lib/api";
 import { changeBar } from "@/lib/diff";
@@ -9,7 +11,8 @@ import { diffNote, gitStatusFor } from "@/lib/pierre-patch";
 import { blobHref, rawPath } from "@/lib/repo-paths";
 import type { DiffFile } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Box, BoxHeader, headerLink } from "./bits";
+import { codeVars } from "./code-panel";
+import { toolLink } from "./tree-view";
 import { FileTree } from "./file-tree";
 
 export interface DiffViewerProps {
@@ -26,10 +29,8 @@ const STATUS_LABEL: Record<string, string> = { added: "added", removed: "removed
 
 function Counts({ additions, deletions }: { additions: number; deletions: number }) {
   return (
-    <span className="whitespace-nowrap">
-      {additions > 0 && <span className="text-[var(--ok)]">+{additions}</span>}
-      {additions > 0 && deletions > 0 && " "}
-      {deletions > 0 && <span className="text-[var(--er)]">-{deletions}</span>}
+    <span className="mono whitespace-nowrap text-xs font-medium">
+      <span className="text-[var(--ok)]">+{additions}</span> <span className="text-[var(--er)]">−{deletions}</span>
     </span>
   );
 }
@@ -38,15 +39,26 @@ function ChangeBar({ additions, deletions }: { additions: number; deletions: num
   return (
     <span className="inline-flex gap-px" aria-hidden>
       {changeBar(additions, deletions).map((s, i) => (
-        <i key={i} className={cn("size-[7px]", s === "add" ? "bg-[var(--ok)]" : s === "del" ? "bg-[var(--er)]" : "bg-[var(--mu)] opacity-30")} />
+        <i key={i} className={cn("size-2 rounded-[2px]", s === "add" ? "bg-[var(--ok)]" : s === "del" ? "bg-[var(--er)]" : "bg-[var(--mu)] opacity-30")} />
       ))}
     </span>
   );
 }
 
-function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+/** Pixel height the diffs need when every file is drawn, so short diffs don't sit in a tall empty scroller. */
+function estimateHeight(files: DiffFile[], split: boolean): number {
+  return files.reduce((h, f) => {
+    const patch = f.patch ?? "";
+    const hunks = (patch.match(/^@@/gm) ?? []).length;
+    const lines = patch ? patch.split("\n").length - hunks : 0;
+    const drawn = split ? lines - Math.min(f.additions, f.deletions) : lines;
+    return h + 46 + Math.max(drawn, 0) * 20 + hunks * 36;
+  }, 8);
+}
+
+function Toggle({ on, onClick, children, label }: { on: boolean; onClick: () => void; children: React.ReactNode; label: string }) {
   return (
-    <button type="button" onClick={onClick} className={cn(headerLink, on && "font-semibold text-[var(--tx)]")}>
+    <button type="button" aria-pressed={on} title={label} onClick={onClick} className={cn(segment, "border border-transparent")}>
       {children}
     </button>
   );
@@ -105,54 +117,66 @@ export function DiffViewer({ files, blob, className }: DiffViewerProps) {
     view.current?.scrollTo({ type: "item", id: path, align: "start", behavior: "smooth" });
   };
 
+  const height = `min(${estimateHeight(files, layout === "split")}px, calc(100dvh - 96px))`;
+  const treeHeight = `min(${Math.max(files.length + new Set(paths.flatMap((p) => p.split("/").slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join("/")))).size, 2) * 30 + 52}px, calc(100dvh - 96px))`;
+
   return (
     <div className={className}>
-      <Box className="mb-2">
-        <BoxHeader className="text-[11px]">
-          <b className="font-semibold text-[var(--tx)]">
-            {files.length} {files.length === 1 ? "file" : "files"} changed
-          </b>
-          <Counts additions={additions} deletions={deletions} />
-          <span className="ml-auto flex items-center gap-2.5">
-            <Toggle on={layout === "unified"} onClick={() => setLayout("unified")}>
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="text-[13px] font-semibold text-[var(--tx)]">
+          {files.length} {files.length === 1 ? "file" : "files"} changed
+        </span>
+        <Counts additions={additions} deletions={deletions} />
+        <ChangeBar additions={additions} deletions={deletions} />
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          <span className={segmented} role="group" aria-label="Diff layout">
+            <button type="button" aria-pressed={layout === "unified"} onClick={() => setLayout("unified")} className={segment}>
               Unified
-            </Toggle>
-            <Toggle on={layout === "split"} onClick={() => setLayout("split")}>
+            </button>
+            <button type="button" aria-pressed={layout === "split"} onClick={() => setLayout("split")} className={segment}>
               Split
+            </button>
+          </span>
+          <span className={segmented} role="group" aria-label="Diff options">
+            <Toggle on={wrap} onClick={() => setWrap(!wrap)} label="Wrap long lines">
+              <WrapText size={13} /> Wrap
             </Toggle>
-            <Toggle on={wrap} onClick={() => setWrap(!wrap)}>
-              Wrap
-            </Toggle>
-            <Toggle on={inlineChanges} onClick={() => setInlineChanges(!inlineChanges)}>
+            <Toggle on={inlineChanges} onClick={() => setInlineChanges(!inlineChanges)} label="Highlight changed words">
               Word diff
             </Toggle>
           </span>
-        </BoxHeader>
-        {notes.map(({ file, note }) => (
-          <div key={file.filename} className="flex h-5 items-center gap-2.5 border-b border-[var(--bd)] px-2.5 last:border-b-0">
-            <span className="min-w-0 flex-1 truncate text-[var(--tx)]">{file.filename}</span>
-            <span className="text-[var(--mu)]">{note}</span>
-            <ChangeBar additions={file.additions} deletions={file.deletions} />
-          </div>
-        ))}
-      </Box>
+        </span>
+      </div>
+      {notes.length > 0 && (
+        <div className="mb-3 overflow-hidden rounded-lg border border-[var(--bd)] bg-[var(--pn)]">
+          {notes.map(({ file, note }) => (
+            <div key={file.filename} className="flex h-9 items-center gap-3 border-b border-[var(--bd)] px-4 last:border-b-0">
+              <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--tx)]">{file.filename}</span>
+              <span className="text-xs text-[var(--mu)]">{note}</span>
+              <ChangeBar additions={file.additions} deletions={file.deletions} />
+            </div>
+          ))}
+        </div>
+      )}
 
-      <div className="flex gap-2">
-        <FileTree
-          paths={paths}
-          gitStatus={gitStatus}
-          selectedPath={current}
-          onSelect={show}
-          expanded
-          className="hidden w-[240px] shrink-0 rounded-[var(--radius)] border border-[var(--bd)] bg-[var(--pn)] lg:block"
-          style={{ height: "calc(100vh - 190px)" }}
-        />
+      <div className="flex items-start gap-4">
+        <div className="sticky top-4 hidden w-[256px] shrink-0 lg:block">
+          <FileTree
+            paths={paths}
+            gitStatus={gitStatus}
+            selectedPath={current}
+            onSelect={show}
+            expanded
+            className="block overflow-hidden rounded-lg border border-[var(--bd)] bg-[var(--pn)]"
+            style={{ height: treeHeight }}
+          />
+        </div>
         <div className="min-w-0 flex-1">
           <CodeView
             ref={view}
             items={items}
-            className="rounded-[var(--radius)] border border-[var(--bd)] bg-[var(--pn)]"
-            style={{ height: "calc(100vh - 190px)" }}
+            className="overflow-hidden rounded-lg border border-[var(--bd)] bg-[var(--pn)]"
+            style={{ ...codeVars, height }}
             options={{
               themeType,
               diffStyle: layout,
@@ -169,11 +193,13 @@ export function DiffViewer({ files, blob, className }: DiffViewerProps) {
               const file = byName.get(item.id);
               if (!file) return null;
               return (
-                <span className="flex items-center gap-2.5 text-[11px]">
-                  {STATUS_LABEL[file.status] && <span className="text-[var(--mu)]">{STATUS_LABEL[file.status]}</span>}
+                <span className="flex items-center gap-2 text-xs">
+                  {STATUS_LABEL[file.status] && (
+                    <span className="rounded-full border border-[var(--bd2)] px-1.5 text-[11px] leading-[16px] text-[var(--mu)]">{STATUS_LABEL[file.status]}</span>
+                  )}
                   {blob && file.status !== "removed" && (
-                    <AppLink href={blobHref(blob.owner, blob.repo, blob.ref, file.filename)} className={headerLink}>
-                      view file
+                    <AppLink href={blobHref(blob.owner, blob.repo, blob.ref, file.filename)} className={toolLink} title="View file">
+                      <FileSearch size={13} /> View
                     </AppLink>
                   )}
                 </span>

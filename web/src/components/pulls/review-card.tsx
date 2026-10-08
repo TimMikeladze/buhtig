@@ -1,27 +1,37 @@
-import { Avatar } from "@/components/avatar";
+import { Check, Eye, FileDiff } from "lucide-react";
+import { CardHeader, TimelineCard } from "@/components/issues/timeline";
 import { Markdown } from "@/components/markdown";
 import { RelativeTime } from "@/components/relative-time";
 import { REVIEW_LABEL } from "@/lib/pulls";
 import type { Review } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const BORDER = { APPROVED: "border-[var(--ok)]", CHANGES_REQUESTED: "border-[var(--er)]", COMMENTED: "border-[var(--bd)]" } as const;
+const BORDER = { APPROVED: "border-[color-mix(in_srgb,var(--ok)_55%,var(--bd))]!", CHANGES_REQUESTED: "border-[color-mix(in_srgb,var(--er)_55%,var(--bd))]!", COMMENTED: "" } as const;
 const VERB = { APPROVED: "text-[var(--ok)]", CHANGES_REQUESTED: "text-[var(--er)]", COMMENTED: "text-[var(--mu)]" } as const;
+const ICON = { APPROVED: Check, CHANGES_REQUESTED: FileDiff, COMMENTED: Eye } as const;
 
-/** A submitted review with a summary: border colour carries the verdict. */
+/** A submitted review with a summary: border colour and verb carry the verdict. */
 export function ReviewCard({ review, id }: { review: Review; id?: string }) {
+  const Icon = ICON[review.state];
   return (
-    <div id={id} className={cn("relative -ml-5 my-1.5 overflow-hidden rounded border bg-[var(--pn)]", BORDER[review.state])}>
-      <div className="flex items-center gap-1.5 border-b border-[var(--bd)] bg-[var(--hd)] px-2.5 py-[3px] whitespace-nowrap text-[var(--mu)]">
-        <Avatar username={review.user.username} className="size-[14px] shrink-0 text-[9px]" />
-        <b className="min-w-0 truncate font-semibold text-[var(--tx)]">{review.user.username}</b>
-        <b className={cn("font-semibold", VERB[review.state])}>{REVIEW_LABEL[review.state]}</b>
+    <TimelineCard id={id} author={review.user.username} className={BORDER[review.state]}>
+      <CardHeader
+        author={review.user.username}
+        right={
+          <span className="hidden text-xs sm:inline">
+            on <span className="mono text-[var(--ac)]">{review.commit_sha.slice(0, 7)}</span>
+          </span>
+        }
+      >
+        <b className={cn("inline-flex items-center gap-1 font-semibold", VERB[review.state])}>
+          <Icon size={14} strokeWidth={2.25} aria-hidden />
+          {REVIEW_LABEL[review.state]}
+        </b>
         <RelativeTime date={review.submitted_at} />
-        <span className="ml-auto hidden text-[10px] sm:inline">on <span className="text-[var(--ac)]">{review.commit_sha.slice(0, 7)}</span></span>
-      </div>
-      <div className="px-2.5 py-1.5">
+      </CardHeader>
+      <div className="px-3 py-3 sm:px-4">
         <Markdown content={review.body} className="prose-md" />
       </div>
-    </div>
+    </TimelineCard>
   );
 }

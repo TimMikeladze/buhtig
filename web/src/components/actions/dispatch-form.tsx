@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { btn, btnSmPrimary, input } from "@/components/controls";
+import { Play } from "lucide-react";
+import { btn, btnPrimary, input } from "@/components/controls";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { InputSpec, WorkflowSummary } from "./use-actions";
 import { useDispatch } from "./use-actions";
@@ -26,8 +27,10 @@ export function DispatchForm({ owner, repo, workflows, defaultBranch }: { owner:
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className={btnSmPrimary}>Run workflow</PopoverTrigger>
-      <PopoverContent align="end" className="w-[320px] p-2.5">
+      <PopoverTrigger className={btn}>
+        <Play className="text-[var(--ok)]" /> Run workflow
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[340px] p-3">
         {/* Keyed by the workflow: its defaults are the form's starting values, and they only exist
             once the listing has loaded, so the fields are built when the popover opens. */}
         <Fields
@@ -69,7 +72,7 @@ function Fields({
 
   return (
     <form
-      className="flex flex-col gap-2"
+      className="flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         dispatch.mutate(
@@ -80,7 +83,7 @@ function Fields({
     >
       {others.length > 1 && (
         <label className="block">
-          <span className="mb-0.5 block text-[10px] font-semibold uppercase tracking-[.06em] text-[var(--mu)]">Workflow</span>
+          <span className="mb-1 block text-xs font-medium text-[var(--tx)]">Workflow</span>
           <select className={input} value={workflow.path} onChange={(event) => onPick(event.target.value)}>
             {others.map((option) => (
               <option key={option.path} value={option.path}>
@@ -92,13 +95,13 @@ function Fields({
       )}
 
       <label className="block">
-        <span className="mb-0.5 block text-[10px] font-semibold uppercase tracking-[.06em] text-[var(--mu)]">Use branch or tag</span>
+        <span className="mb-1 block text-xs font-medium text-[var(--tx)]">Use branch or tag</span>
         <input className={input} value={ref} onChange={(event) => setRef(event.target.value)} placeholder={defaultBranch} />
       </label>
 
       {Object.entries(specs).map(([name, spec]) => (
         <label key={name} className="block">
-          <span className="mb-0.5 block text-[10px] font-semibold uppercase tracking-[.06em] text-[var(--mu)]">
+          <span className="mb-1 block text-xs font-medium text-[var(--tx)]">
             {name}
             {spec.required && <span className="text-[var(--er)]"> *</span>}
           </span>
@@ -111,10 +114,10 @@ function Fields({
               ))}
             </select>
           ) : spec.type === "boolean" ? (
-            <span className="flex items-center gap-1.5 text-[11px] text-[var(--mu)]">
+            <span className="flex items-center gap-2 text-[13px] text-[var(--mu)]">
               <input
                 type="checkbox"
-                className="size-3 accent-[var(--ac)]"
+                className="size-3.5 accent-[var(--ac)]"
                 checked={values[name] === "true"}
                 onChange={(event) => setValues({ ...values, [name]: String(event.target.checked) })}
               />
@@ -129,18 +132,18 @@ function Fields({
               onChange={(event) => setValues({ ...values, [name]: event.target.value })}
             />
           )}
-          {spec.description && spec.type !== "boolean" && <span className="mt-0.5 block text-[11px] text-[var(--mu)]">{spec.description}</span>}
+          {spec.description && spec.type !== "boolean" && <span className="mt-1 block text-xs text-[var(--mu)]">{spec.description}</span>}
         </label>
       ))}
 
-      {dispatch.error && <p className="text-[11px] text-[var(--er)]">{dispatch.error.message}</p>}
+      {dispatch.error && <p className="text-xs text-[var(--er)]">{dispatch.error.message}</p>}
 
-      <div className="mt-1 flex items-center gap-2">
-        <button type="submit" className={btnSmPrimary} disabled={dispatch.isPending || !ref.trim()}>
-          {dispatch.isPending ? "Starting…" : "Run workflow"}
-        </button>
+      <div className="mt-1 flex items-center justify-end gap-2">
         <button type="button" className={btn} onClick={onDone}>
           Cancel
+        </button>
+        <button type="submit" className={btnPrimary} disabled={dispatch.isPending || !ref.trim()}>
+          {dispatch.isPending ? "Starting…" : "Run workflow"}
         </button>
       </div>
     </form>

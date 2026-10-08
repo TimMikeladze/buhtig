@@ -37,16 +37,16 @@ export function Picker({ options, selected, onSelect, children, filterLabel, tri
           {children}
         </button>
       </PopoverTrigger>
-      <PopoverContent align={align}>
+      <PopoverContent align={align} className="w-[280px] overflow-hidden rounded-lg border-[var(--bd2)] shadow-[var(--shadow-pop)]">
         <input
           autoFocus
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder={filterLabel}
           aria-label={filterLabel}
-          className="w-full border-b border-[var(--bd)] bg-transparent px-2.5 py-1 text-xs text-[var(--tx)] outline-none placeholder:text-[var(--mu)]"
+          className="h-10 w-full border-b border-[var(--bd)] bg-transparent px-3 text-[13px] text-[var(--tx)] outline-none placeholder:text-[var(--mu)]"
         />
-        <div className="max-h-[300px] overflow-y-auto">
+        <div className="max-h-[300px] overflow-y-auto p-1">
           {rows.map((o) => {
             const on = selected.includes(o.key);
             return (
@@ -55,38 +55,39 @@ export function Picker({ options, selected, onSelect, children, filterLabel, tri
                 type="button"
                 aria-pressed={on}
                 onClick={() => onSelect(o.key)}
-                className={cn("flex w-full items-center gap-[6px] border-b border-[var(--bd)] px-2.5 py-[3px] text-left last:border-b-0 hover:bg-[var(--hd)]", on && "bg-[var(--acb)]")}
+                className={cn("flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-[var(--hv)]", on && "font-medium")}
               >
-                <span className="flex size-3 shrink-0 items-center justify-center text-[var(--ac)]">{on && <Check size={11} strokeWidth={2} />}</span>
-                {o.swatch && <span className="size-[9px] shrink-0 rounded-[2px]" style={{ backgroundColor: o.swatch }} />}
+                <span className="flex size-3.5 shrink-0 items-center justify-center text-[var(--ac)]">{on && <Check size={14} strokeWidth={2.25} />}</span>
+                {o.swatch && <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: o.swatch }} />}
                 <span className="min-w-0 flex-1 truncate text-[var(--tx)]">{o.label}</span>
-                {o.meta && <span className="max-w-[45%] truncate text-[10px] text-[var(--mu)]">{o.meta}</span>}
+                {o.meta && <span className="max-w-[45%] truncate text-[11px] text-[var(--mu)]">{o.meta}</span>}
               </button>
             );
           })}
-          {rows.length === 0 && <p className="px-2.5 py-1.5 text-[var(--mu)]">Nothing matches.</p>}
+          {rows.length === 0 && <p className="px-2 py-2 text-[var(--mu)]">Nothing matches.</p>}
         </div>
       </PopoverContent>
     </Popover>
   );
 }
 
-/** One section of the sidebar column: uppercase label, optional gear picker, then the content. */
+/** One section of the sidebar column: small muted heading, optional gear picker, then the content. */
 export function SideSection({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className="border-b border-[var(--bd)] px-2.5 py-1.5 last:border-b-0">
-      <h4 className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[.06em] text-[var(--mu)]">
+    <div className="border-b border-[var(--bd)] py-3.5 first:pt-0 last:border-b-0">
+      <h4 className="mb-2 flex min-h-6 items-center justify-between text-xs font-semibold text-[var(--mu)]">
         {title}
         {action}
       </h4>
-      {children}
+      <div className="text-[13px]">{children}</div>
     </div>
   );
 }
 
 /** The gear that opens a sidebar picker. */
 export function GearIcon() {
-  return <Settings size={13} strokeWidth={1.5} />;
+  return <Settings size={15} strokeWidth={1.75} />;
 }
 
-export const gearButton = "inline-flex size-4 items-center justify-center rounded-[3px] text-[var(--tx)] hover:bg-[var(--hd)] hover:text-[var(--tx)]";
+export const gearButton =
+  "inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-[var(--mu)] transition-colors hover:bg-[var(--hv)] hover:text-[var(--tx)] focus-visible:outline-2 focus-visible:outline-[var(--ring)] data-[state=open]:bg-[var(--hv)] data-[state=open]:text-[var(--tx)]";

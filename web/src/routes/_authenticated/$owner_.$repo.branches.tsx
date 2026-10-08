@@ -1,7 +1,9 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppLink } from "@/components/app-link";
-import { Box, BoxHeader, Dot, Pill, Sha } from "@/components/repo/bits";
+import { GitBranch, Shield } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
+import { Box, BoxHeader, Pill, Sha } from "@/components/repo/bits";
 import { RepoBar, RepoBody } from "@/components/repo/repo-bar";
 import { repoKey, useBranches, useRepo } from "@/components/repo/use-repo";
 import { RefTabs } from "@/components/repo/ref-tabs";
@@ -9,6 +11,9 @@ import { RelativeTime } from "@/components/relative-time";
 import { api, repoPath } from "@/lib/api";
 import { matchesBranch, treeHref } from "@/lib/repo-paths";
 import type { BranchProtection, Commit } from "@/lib/types";
+
+const ROW =
+  "grid h-11 grid-cols-[minmax(0,1fr)_auto_72px] items-center gap-4 border-b border-[var(--bd)] px-4 whitespace-nowrap last:border-b-0 hover:bg-[var(--hd)] md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_auto_84px]";
 
 export const Route = createFileRoute("/_authenticated/$owner_/$repo/branches")({
   component: BranchesPage,
@@ -39,7 +44,7 @@ function BranchesPage() {
     <>
       <RepoBar>
         <RefTabs owner={owner} repo={name} active="branches" />
-        {branches.data && <span className="text-[var(--mu)]">{list.length} {list.length === 1 ? "branch" : "branches"}</span>}
+
       </RepoBar>
       <RepoBody>
         {branches.error ? (
@@ -47,28 +52,36 @@ function BranchesPage() {
         ) : !branches.data ? (
           <p className="py-3 text-[var(--mu)]">Loading…</p>
         ) : list.length === 0 ? (
-          <p className="py-3 text-[var(--mu)]">No branches yet.</p>
+          <Box>
+            <EmptyState icon={GitBranch} title="No branches yet" description="Push a branch and it shows up here." />
+          </Box>
         ) : (
           <Box>
             <BoxHeader>
-              <b className="font-semibold text-[var(--tx)]">Branches</b>
+              <b className="font-semibold text-[var(--tx)]">
+                {list.length} {list.length === 1 ? "branch" : "branches"}
+              </b>
             </BoxHeader>
             {list.map((b, i) => {
               const c = commits[i]?.data;
               const protectedBy = protections.data?.some((p) => matchesBranch(p.pattern, b.name));
               return (
-                <div key={b.name} className="grid h-6 grid-cols-[minmax(0,1fr)_auto_50px] items-center gap-3.5 border-b border-[var(--bd)] px-2.5 whitespace-nowrap last:border-b-0 hover:bg-[var(--hd)] md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto_66px]">
-                  <span className="flex min-w-0 items-center gap-[5px]">
-                    <Dot tone={b.default ? "ok" : "warn"} />
-                    <AppLink href={treeHref(owner, name, b.name)} className="min-w-0 truncate font-semibold text-[var(--lk)]">
+                <div key={b.name} className={ROW}>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <GitBranch size={15} className={b.default ? "shrink-0 text-[var(--ok)]" : "shrink-0 text-[var(--mu)]"} />
+                    <AppLink href={treeHref(owner, name, b.name)} className="mono min-w-[4ch] truncate text-[13px] font-medium text-[var(--lk)] hover:underline">
                       {b.name}
                     </AppLink>
-                    {b.default && <Pill>default</Pill>}
-                    {protectedBy && <Pill>protected</Pill>}
+                    {b.default && <Pill className="shrink-0 border-[color-mix(in_srgb,var(--ok)_45%,transparent)] text-[var(--ok)]">Default</Pill>}
+                    {protectedBy && (
+                      <Pill className="hidden shrink-0 gap-1 sm:inline-flex">
+                        <Shield size={11} /> Protected
+                      </Pill>
+                    )}
                   </span>
                   <span className="hidden truncate text-[var(--mu)] md:block">{c ? c.message.split("\n")[0] : ""}</span>
                   <Sha owner={owner} repo={name} sha={b.commit.sha} />
-                  <span className="text-right text-[var(--mu)]">{c && <RelativeTime date={c.committer.date} />}</span>
+                  <span className="text-right text-xs text-[var(--mu)]">{c && <RelativeTime date={c.committer.date} />}</span>
                 </div>
               );
             })}

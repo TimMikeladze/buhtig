@@ -1,12 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowLeftRight } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, CircleAlert, GitPullRequest } from "lucide-react";
 import { AppLink } from "@/components/app-link";
 import { NotFound } from "@/components/not-found";
 import { OpenPullForm } from "@/components/pulls/open-pull-form";
 import { usePullList } from "@/components/pulls/use-pulls";
-import { RelativeTime } from "@/components/relative-time";
-import { Author, Box, BoxHeader, Sha } from "@/components/repo/bits";
+import { CommitGroups } from "@/components/repo/commit-list";
 import { DiffViewer } from "@/components/repo/diff-viewer";
 import { RefSwitcher } from "@/components/repo/ref-switcher";
 import { RepoBar, RepoBody } from "@/components/repo/repo-bar";
@@ -14,7 +13,7 @@ import { repoKey, useBranches, useRepo } from "@/components/repo/use-repo";
 import { api, ApiError, repoPath } from "@/lib/api";
 import { canTriage } from "@/lib/issues";
 import { compareHref, parseCompareRange } from "@/lib/pulls";
-import { commitHref, splitMessage } from "@/lib/repo-paths";
+import { splitMessage } from "@/lib/repo-paths";
 import type { Compare } from "@/lib/types";
 
 export const Route = createFileRoute("/_authenticated/$owner_/$repo/compare/$")({
@@ -40,11 +39,14 @@ function CompareBody({ owner, name, base, head }: { owner: string; name: string;
 
   if (q.error instanceof ApiError && (q.error.isNotFound || q.error.status === 400 || q.error.status === 422)) {
     return (
-      <RepoBody className="pt-3">
-        <p className="text-[var(--er)]">{q.error.message}</p>
-        <AppLink href={`/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/compare`} className="text-[var(--lk)]">
-          Pick other branches
-        </AppLink>
+      <RepoBody className="pt-6">
+        <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-[var(--bd2)] px-6 py-12 text-center">
+          <CircleAlert size={20} className="text-[var(--er)]" />
+          <p className="text-[var(--tx)]">{q.error.message}</p>
+          <AppLink href={`/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/compare`} className="font-medium text-[var(--lk)] hover:underline">
+            Pick other branches
+          </AppLink>
+        </div>
       </RepoBody>
     );
   }
@@ -58,17 +60,27 @@ function CompareBody({ owner, name, base, head }: { owner: string; name: string;
 
   return (
     <>
-      <RepoBar>
-        <span className="text-[var(--mu)]">base</span>
-        <RefSwitcher owner={owner} repo={name} current={base} defaultBranch={defaultBranch} hrefFor={(r) => compareHref(owner, name, r, head)} />
-        <AppLink href={compareHref(owner, name, head, base)} aria-label="Swap base and head" title="Swap base and head" className="inline-flex size-[22px] items-center justify-center rounded-[3px] text-[var(--mu)] hover:bg-[var(--hd)] hover:text-[var(--tx)]">
-          <ArrowLeftRight size={13} strokeWidth={1.5} />
-        </AppLink>
-        <span className="text-[var(--mu)]">compare</span>
-        <RefSwitcher owner={owner} repo={name} current={head} defaultBranch={defaultBranch} hrefFor={(r) => compareHref(owner, name, base, r)} />
+      <RepoBar className="pt-6">
+        <h1 className="mr-2 text-xl font-semibold tracking-[-0.01em]">Compare changes</h1>
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--bd)] bg-[var(--hd)] p-1.5">
+          <span className="pl-1.5 text-xs font-medium text-[var(--mu)]">base</span>
+          <RefSwitcher owner={owner} repo={name} current={base} defaultBranch={defaultBranch} hrefFor={(r) => compareHref(owner, name, r, head)} />
+          <ArrowLeft size={15} className="text-[var(--mu)]" aria-hidden />
+          <span className="text-xs font-medium text-[var(--mu)]">compare</span>
+          <RefSwitcher owner={owner} repo={name} current={head} defaultBranch={defaultBranch} hrefFor={(r) => compareHref(owner, name, base, r)} />
+          <AppLink href={compareHref(owner, name, head, base)} aria-label="Swap base and head" title="Swap base and head" className="inline-flex size-7 items-center justify-center rounded-md text-[var(--mu)] hover:bg-[var(--hv)] hover:text-[var(--tx)]">
+            <ArrowLeftRight size={14} />
+          </AppLink>
+        </div>
         {data && (
-          <span className="text-[var(--mu)]">
-            {data.status === "identical" ? "identical" : `${data.ahead_by} ahead, ${data.behind_by} behind`}
+          <span className="text-[13px] text-[var(--mu)]">
+            {data.status === "identical" ? (
+              "These branches are identical."
+            ) : (
+              <>
+                <b className="font-semibold text-[var(--tx)]">{data.ahead_by}</b> ahead · <b className="font-semibold text-[var(--tx)]">{data.behind_by}</b> behind
+              </>
+            )}
           </span>
         )}
       </RepoBar>
@@ -80,35 +92,27 @@ function CompareBody({ owner, name, base, head }: { owner: string; name: string;
         ) : (
           <>
             {existing && (
-              <Box>
-                <BoxHeader className="text-[var(--tx)]">
-                  An open pull request already exists for these branches:
-                  <AppLink href={`/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/pull/${existing.number}`} className="font-semibold text-[var(--lk)]">
-                    #{existing.number} {existing.title}
-                  </AppLink>
-                </BoxHeader>
-              </Box>
+              <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-[var(--bd)] bg-[var(--pn)] px-4 py-3 text-[13px]">
+                <GitPullRequest size={16} className="text-[var(--ok)]" />
+                <span className="text-[var(--mu)]">A pull request is already open for these branches:</span>
+                <AppLink href={`/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/pull/${existing.number}`} className="font-semibold text-[var(--lk)] hover:underline">
+                  #{existing.number} {existing.title}
+                </AppLink>
+              </div>
             )}
             {canOpen && <OpenPullForm key={`${base}...${head}`} owner={owner} repo={name} base={base} head={head} suggestedTitle={title} />}
-            {!canOpen && !existing && data.ahead_by === 0 && <p className="mb-3 text-[var(--mu)]">There is nothing to compare: {head} has no commits that {base} lacks.</p>}
+            {!canOpen && !existing && data.ahead_by === 0 && (
+              <p className="mb-4 rounded-lg border border-dashed border-[var(--bd2)] px-4 py-8 text-center text-[var(--mu)]">
+                There isn’t anything to compare: <code>{head}</code> has no commits that <code>{base}</code> lacks.
+              </p>
+            )}
             {data.commits.length > 0 && (
-              <Box>
-                <BoxHeader>
-                  <b className="font-semibold text-[var(--tx)]">
-                    {data.total_commits} {data.total_commits === 1 ? "commit" : "commits"}
-                  </b>
-                </BoxHeader>
-                {data.commits.map((c) => (
-                  <div key={c.sha} className="grid h-6 grid-cols-[minmax(0,1fr)_auto_50px] items-center gap-3.5 border-b border-[var(--bd)] px-2.5 whitespace-nowrap last:border-b-0 hover:bg-[var(--hd)] md:grid-cols-[minmax(0,1fr)_auto_auto_66px]">
-                    <AppLink href={commitHref(owner, name, c.sha)} className="truncate text-[var(--tx)] hover:underline">
-                      {splitMessage(c.message).title}
-                    </AppLink>
-                    <Author name={c.author.name} className="hidden max-w-[140px] md:inline-flex" />
-                    <Sha owner={owner} repo={name} sha={c.sha} />
-                    <RelativeTime date={c.committer.date} className="text-right text-[var(--mu)]" />
-                  </div>
-                ))}
-              </Box>
+              <>
+                <h2 className="mt-2 mb-3 text-[15px] font-semibold">
+                  {data.total_commits} {data.total_commits === 1 ? "commit" : "commits"}
+                </h2>
+                <CommitGroups owner={owner} repo={name} commits={data.commits} />
+              </>
             )}
             <DiffViewer files={data.files} blob={{ owner, repo: name, ref: data.head_commit, base: data.base_commit }} />
           </>

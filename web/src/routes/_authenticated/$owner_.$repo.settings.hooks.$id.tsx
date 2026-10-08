@@ -1,14 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { ChevronLeft } from "lucide-react";
 import { useState } from "react";
 import { AppLink, repoHref } from "@/components/app-link";
-import { btn, btnSm, btnSmDanger } from "@/components/controls";
+import { btnSm, btnSmDanger } from "@/components/controls";
 import { NotFound } from "@/components/not-found";
-import { Box, BoxHeader, Dot, Pill } from "@/components/repo/bits";
+import { Dot, Pill } from "@/components/repo/bits";
 import { RelativeTime } from "@/components/relative-time";
 import { HookForm, type HookDraft } from "@/components/settings/hook-form";
 import { hooksKey } from "@/components/settings/hooks-key";
-import { ErrorLine } from "@/components/settings/settings-layout";
+import { ErrorLine, SettingsSectionCard } from "@/components/settings/settings-layout";
 import { ApiError, api, repoPath } from "@/lib/api";
 import type { Delivery, DeliveryDetail, DeliveryStatus, Webhook } from "@/lib/types";
 
@@ -28,9 +29,9 @@ function HookPage() {
   if (!hook.data) return <p className="text-[var(--mu)]">Loading…</p>;
   return (
     <>
-      <div className="mb-2 text-[11px]">
-        <AppLink href={`${repoHref(owner, repo)}/settings/hooks`} className="text-[var(--mu)] hover:text-[var(--tx)]">
-          ← Webhooks
+      <div className="mb-3">
+        <AppLink href={`${repoHref(owner, repo)}/settings/hooks`} className="inline-flex items-center gap-1 text-[13px] text-[var(--mu)] hover:text-[var(--tx)]">
+          <ChevronLeft size={14} /> Webhooks
         </AppLink>
       </div>
       <EditHook owner={owner} repo={repo} hook={hook.data} />
@@ -56,11 +57,16 @@ function EditHook({ owner, repo, hook }: { owner: string; repo: string; hook: We
     },
   });
   return (
-    <Box>
-      <BoxHeader>
-        <b className="min-w-0 truncate font-semibold text-[var(--tx)]">Webhook #{hook.id}</b>
-        {!hook.active && <Pill>inactive</Pill>}
-        <span className="ml-auto flex shrink-0 items-center gap-2 text-[11px]">
+    <SettingsSectionCard
+      title={
+        <span className="inline-flex items-center gap-2">
+          Webhook <span className="mono font-normal text-[var(--mu)]">#{hook.id}</span>
+          {!hook.active && <Pill>Inactive</Pill>}
+        </span>
+      }
+      description={<span className="mono break-all">{hook.url}</span>}
+      actions={
+        <span className="flex shrink-0 items-center gap-2">
           {confirming ? (
             <>
               <button type="button" className={btnSmDanger} disabled={remove.isPending} onClick={() => remove.mutate()}>
@@ -76,11 +82,12 @@ function EditHook({ owner, repo, hook }: { owner: string; repo: string; hook: We
             </button>
           )}
         </span>
-      </BoxHeader>
+      }
+    >
       <HookForm key={hook.updated_at} hook={hook} submitLabel="Update webhook" busy={save.isPending} error={save.error} onSubmit={(d) => save.mutate(d)} />
-      {save.isSuccess && !save.error && <p className="px-2.5 pb-2 text-[11px] text-[var(--ok)]">Saved.</p>}
+      {save.isSuccess && !save.error && <p className="px-5 pb-4 text-xs text-[var(--ok)]">Saved.</p>}
       <ErrorLine error={remove.error} className="border-t border-[var(--bd)]" />
-    </Box>
+    </SettingsSectionCard>
   );
 }
 
@@ -106,30 +113,26 @@ function Deliveries({ owner, repo, hook }: { owner: string; repo: string; hook: 
   const rows = list.data ?? [];
 
   return (
-    <Box>
-      <BoxHeader>
-        <b className="font-semibold text-[var(--tx)]">Recent deliveries</b>
-        {list.data && <Pill>{rows.length}</Pill>}
-      </BoxHeader>
+    <SettingsSectionCard title="Recent deliveries" description="The last 50 payloads sent to this URL. Click one to see the request and response.">
       {list.error ? (
         <ErrorLine error={list.error} />
       ) : !list.data ? (
-        <p className="px-2.5 py-2 text-[var(--mu)]">Loading…</p>
+        <p className="px-4 py-3 text-[var(--mu)]">Loading…</p>
       ) : rows.length === 0 ? (
-        <p className="px-2.5 py-3 text-[var(--mu)]">No deliveries yet.</p>
+        <p className="px-5 py-6 text-center text-[var(--mu)]">No deliveries yet.</p>
       ) : (
         rows.map((d) => (
           <div key={d.id} className="border-b border-[var(--bd)] last:border-b-0">
-            <div className="flex min-h-[26px] items-center gap-2 px-2.5 py-[3px] hover:bg-[var(--hd)]">
+            <div className="flex min-h-12 items-center gap-3 px-5 py-2 hover:bg-[var(--hd)]">
               <Dot tone={TONE[d.status]} />
               <button type="button" aria-expanded={open === d.id} className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => setOpen(open === d.id ? null : d.id)}>
                 <span className="shrink-0 font-semibold text-[var(--tx)]">{d.event}{d.action ? `.${d.action}` : ""}</span>
-                <span className="min-w-0 truncate text-[11px] text-[var(--mu)]">{d.guid}</span>
+                <span className="mono min-w-0 truncate text-xs text-[var(--mu)]">{d.guid}</span>
               </button>
               {d.redelivery_of !== null && <Pill className="shrink-0">redelivery</Pill>}
-              <span className="w-[32px] shrink-0 text-right text-[11px] text-[var(--mu)]">{d.status_code ?? d.status}</span>
-              <RelativeTime date={d.created_at} className="hidden w-[64px] shrink-0 text-right text-[11px] text-[var(--mu)] sm:block" />
-              <button type="button" className={btn} disabled={redeliver.isPending} onClick={() => redeliver.mutate(d)}>
+              <span className="mono w-[40px] shrink-0 text-right text-xs text-[var(--mu)]">{d.status_code ?? d.status}</span>
+              <RelativeTime date={d.created_at} className="hidden w-[72px] shrink-0 text-right text-xs text-[var(--mu)] sm:block" />
+              <button type="button" className={btnSm} disabled={redeliver.isPending} onClick={() => redeliver.mutate(d)}>
                 Redeliver
               </button>
             </div>
@@ -138,15 +141,15 @@ function Deliveries({ owner, repo, hook }: { owner: string; repo: string; hook: 
         ))
       )}
       <ErrorLine error={redeliver.error} className="border-t border-[var(--bd)]" />
-    </Box>
+    </SettingsSectionCard>
   );
 }
 
 function Pre({ children }: { children: string }) {
-  return <pre className="max-h-[220px] overflow-auto rounded-[3px] border border-[var(--bd)] bg-[var(--bg)] px-2 py-1.5 text-[11px] leading-[16px]">{children}</pre>;
+  return <pre className="max-h-[220px] overflow-auto rounded-md border border-[var(--bd)] bg-[var(--pn)] px-3 py-2 text-xs leading-[18px]">{children}</pre>;
 }
 
-const h = "mb-0.5 mt-2 text-[10px] font-semibold uppercase tracking-[.06em] text-[var(--mu)]";
+const h = "mb-1 mt-3 text-xs font-semibold text-[var(--mu)]";
 
 /** One delivery's request (headers and payload) and every attempt's response. */
 function DeliveryView({ owner, repo, hookId, delivery }: { owner: string; repo: string; hookId: number; delivery: Delivery }) {
@@ -156,7 +159,7 @@ function DeliveryView({ owner, repo, hookId, delivery }: { owner: string; repo: 
     refetchInterval: (q) => (q.state.data?.status === "pending" ? 1500 : false),
   });
   return (
-    <div className="border-t border-[var(--bd)] bg-[var(--hd)] px-2.5 pb-2.5 pt-0.5">
+    <div className="border-t border-[var(--bd)] bg-[var(--hd)] px-5 pb-4 pt-1">
       {detail.error ? (
         <ErrorLine error={detail.error} className="px-0" />
       ) : !detail.data ? (

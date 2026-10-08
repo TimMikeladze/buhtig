@@ -43,12 +43,12 @@ function Projects({ org }: { org: string }) {
         </BoxHeader>
         <ProjectList projects={list.data} />
       </Box>
-      <Box className="mt-3.5">
+      <Box>
         <BoxHeader>
           <b className="font-semibold text-[var(--tx)]">New project</b>
         </BoxHeader>
         <form
-          className="flex flex-wrap items-end gap-2 p-2.5"
+          className="flex flex-wrap items-end gap-2 p-4"
           onSubmit={(e) => {
             e.preventDefault();
             if (!title.trim()) return;
@@ -75,7 +75,7 @@ function Projects({ org }: { org: string }) {
           {writes.error && <p className="w-full text-[var(--er)]">{writes.error.message}</p>}
         </form>
       </Box>
-      <p className="pt-3 text-[11px] text-[var(--mu)]">
+      <p className="text-xs text-[var(--mu)]">
         See also <AppLink href={orgHref(org)} className="text-[var(--lk)]">repositories</AppLink>.
       </p>
     </>

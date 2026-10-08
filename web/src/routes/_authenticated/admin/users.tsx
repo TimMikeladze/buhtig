@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { KeyRound, ShieldOff, ShieldCheck, Trash2, UserX, UserCheck } from "lucide-react";
+import { KeyRound, ShieldOff, ShieldCheck, Trash2, UserX, UserCheck, UserPlus } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
@@ -10,6 +10,8 @@ import { EmptyState } from "@/components/empty-state";
 import { RelativeTime } from "@/components/relative-time";
 import { btn, btnPrimary, btnSm, btnSmDanger, input } from "@/components/controls";
 import { Box, BoxHeader, Pill } from "@/components/repo/bits";
+import { Avatar } from "@/components/avatar";
+import { SettingsSectionCard } from "@/components/settings/settings-layout";
 
 export const Route = createFileRoute("/_authenticated/admin/users")({
   component: AdminUsersPage,
@@ -84,84 +86,93 @@ function AdminUsers({ me }: { me: User }) {
 
   return (
     <>
-      <PageHeader title="Users" description="Create users, grant and remove admin, ban, reset passwords" />
-      <div className="mx-auto max-w-4xl p-3.5 text-xs">
-        {notice && <p className="mb-2 text-[var(--mu)]">{notice}</p>}
+      <PageHeader
+        title="Users"
+        description="Create users, grant and remove admin, ban, reset passwords"
+        actions={
+          !showNewForm && (
+            <button type="button" className={btnPrimary} onClick={() => setShowNewForm(true)}>
+              <UserPlus /> New user
+            </button>
+          )
+        }
+      />
+      <div className="mx-auto w-full max-w-[1280px] px-4 py-6 md:px-6">
+        {notice && <p className="mb-4 rounded-md border border-[var(--bd)] bg-[var(--pn)] px-4 py-2.5 text-[13px] text-[var(--mu)]">{notice}</p>}
 
-        {showNewForm ? (
-          <Box>
-            <BoxHeader>New user</BoxHeader>
+        {showNewForm && (
+          <SettingsSectionCard title="New user" description="They can sign in right away with this password.">
             <form
-              className="space-y-2 p-2.5"
+              className="grid gap-4 p-5 sm:grid-cols-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 createUser.mutate({ username, email, password, is_admin: isAdmin });
               }}
             >
               <div>
-                <label htmlFor="username" className="mb-1 block font-semibold text-[var(--tx)]">
+                <label htmlFor="username" className="mb-1.5 block text-[13px] font-semibold text-[var(--tx)]">
                   Username
                 </label>
                 <input id="username" className={input} value={username} onChange={(e) => setUsername(e.target.value)} placeholder="john" required />
               </div>
               <div>
-                <label htmlFor="email" className="mb-1 block font-semibold text-[var(--tx)]">
+                <label htmlFor="email" className="mb-1.5 block text-[13px] font-semibold text-[var(--tx)]">
                   Email
                 </label>
                 <input id="email" type="email" className={input} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="john@example.com" required />
               </div>
               <div>
-                <label htmlFor="password" className="mb-1 block font-semibold text-[var(--tx)]">
+                <label htmlFor="password" className="mb-1.5 block text-[13px] font-semibold text-[var(--tx)]">
                   Password
                 </label>
                 <input id="password" type="password" className={input} value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required />
               </div>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} />
+              <label className="flex items-center gap-2 self-end pb-1.5">
+                <input type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} className="size-3.5 accent-[var(--ac)]" />
                 <span className="text-[var(--tx)]">Administrator</span>
               </label>
               {createUser.isError && (
-                <p role="alert" className="text-[var(--er)]">
+                <p role="alert" className="text-[var(--er)] sm:col-span-2">
                   {createUser.error instanceof ApiError ? createUser.error.message : "Failed to create user"}
                 </p>
               )}
-              <div className="flex gap-2">
-                <button type="submit" className={btnPrimary} disabled={createUser.isPending}>
-                  {createUser.isPending ? "Creating…" : "Create user"}
-                </button>
+              <div className="flex justify-end gap-2 sm:col-span-2">
                 <button type="button" className={btn} onClick={() => setShowNewForm(false)}>
                   Cancel
                 </button>
+                <button type="submit" className={btnPrimary} disabled={createUser.isPending}>
+                  {createUser.isPending ? "Creating…" : "Create user"}
+                </button>
               </div>
             </form>
-          </Box>
-        ) : (
-          <button type="button" className={`${btnPrimary} mb-3`} onClick={() => setShowNewForm(true)}>
-            New user
-          </button>
+          </SettingsSectionCard>
         )}
 
         {usersError ? (
           <p className="text-[var(--er)]">Failed to load users</p>
         ) : users && users.length > 0 ? (
           <Box>
+            <BoxHeader>
+              <b className="font-semibold text-[var(--tx)]">All users</b>
+              <span className="rounded-full bg-[var(--hv)] px-1.5 text-[11px] font-medium leading-[18px]">{users.length}</span>
+            </BoxHeader>
             {users.map((user) => (
-              <div key={user.id} className="border-b border-[var(--bd)] px-2.5 py-2 last:border-b-0 hover:bg-[var(--hd)]">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="font-semibold text-[var(--tx)]">
-                      {user.username} {user.id === me.id && <span className="text-[var(--mu)]">(you)</span>}
+              <div key={user.id} className="border-b border-[var(--bd)] px-4 py-3 last:border-b-0">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <Avatar username={user.username} size={32} />
+                  <div className="min-w-0 flex-1 basis-[180px]">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-[var(--tx)]">{user.username}</span>
+                      {user.id === me.id && <span className="text-xs text-[var(--mu)]">(you)</span>}
+                      {user.is_admin && <Pill className="border-[var(--ac)] bg-[var(--acb)] text-[var(--ac)]">Admin</Pill>}
+                      {user.banned && <Pill className="border-[var(--er)] text-[var(--er)]">Banned</Pill>}
                     </div>
-                    <div className="text-[var(--mu)]">{user.email}</div>
+                    <div className="truncate text-xs text-[var(--mu)]">
+                      {user.email} · joined <RelativeTime date={user.created_at} />
+                    </div>
                   </div>
-                  {user.is_admin && <Pill className="border-[var(--ac)] text-[var(--ac)]">admin</Pill>}
-                  {user.banned && <Pill className="border-[var(--er)] text-[var(--er)]">banned</Pill>}
-                  <span className="text-[var(--mu)]">
-                    <RelativeTime date={user.created_at} />
-                  </span>
-                </div>
                 {user.id !== me.id && (
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
                       className={btnSm}
@@ -190,9 +201,10 @@ function AdminUsers({ me }: { me: User }) {
                     </button>
                   </div>
                 )}
+                </div>
                 {resetting === user.username && (
                   <form
-                    className="mt-1.5 flex gap-1.5"
+                    className="mt-3 ml-11 flex max-w-md gap-2"
                     onSubmit={(e) => {
                       e.preventDefault();
                       resetPassword.mutate({ username: user.username, password: newPassword });
@@ -215,7 +227,7 @@ function AdminUsers({ me }: { me: User }) {
               </div>
             ))}
           </Box>
-        ) : (
+        ) : users ? (
           <EmptyState
             title="No users yet"
             description="Create a user to get started"
@@ -225,6 +237,8 @@ function AdminUsers({ me }: { me: User }) {
               </button>
             }
           />
+        ) : (
+          <p className="text-[var(--mu)]">Loading…</p>
         )}
       </div>
     </>

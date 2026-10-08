@@ -1,6 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { CalendarClock, CircleAlert, GitBranch, PlayCircle, Timer, Workflow } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { AppLink } from "@/components/app-link";
-import { RunStatus } from "@/components/actions/run-status";
+import { Avatar } from "@/components/avatar";
+import { EmptyState } from "@/components/empty-state";
+import { RunStatus, statusLabel } from "@/components/actions/run-status";
+import { cn } from "@/lib/utils";
 import { DispatchForm } from "@/components/actions/dispatch-form";
 import { useRuns, useWorkflows } from "@/components/actions/use-actions";
 import { useRepo } from "@/components/repo/use-repo";
@@ -22,83 +28,144 @@ function RunsPage() {
   const list = runs.data?.workflow_runs ?? [];
   const base = `/${owner}/${repo}/actions`;
 
+  const workflowList = workflows.data?.workflows ?? [];
+  const current = workflowList.find((w) => w.path === workflow);
+  const canRun = repoInfo?.permission === "write" || repoInfo?.permission === "admin";
+
   return (
     <>
       <RepoBar>
-        <AppLink href={base} className={workflow ? "text-[var(--lk)]" : "font-semibold text-[var(--tx)]"}>
-          All workflows
-        </AppLink>
-        {(workflows.data?.workflows ?? []).map((w) => (
-          <AppLink
-            key={w.path}
-            href={`${base}?workflow=${encodeURIComponent(w.path)}`}
-            className={workflow === w.path ? "font-semibold text-[var(--tx)]" : "text-[var(--lk)]"}
-          >
-            {w.name}
-          </AppLink>
-        ))}
+        <h2 className="hidden text-base font-semibold text-[var(--tx)] md:block">{current ? current.name : "All workflows"}</h2>
+        {current && <span className="mono hidden truncate text-xs text-[var(--mu)] md:inline">{current.path}</span>}
         <span className="ml-auto flex items-center gap-2">
-          {runs.data && <span className="text-[var(--mu)]">{runs.data.total_count} runs</span>}
-          {(repoInfo?.permission === "write" || repoInfo?.permission === "admin") && (
-            <DispatchForm owner={owner} repo={repo} workflows={workflows.data?.workflows ?? []} defaultBranch={repoInfo.default_branch} />
-          )}
+          {canRun && <DispatchForm owner={owner} repo={repo} workflows={workflowList} defaultBranch={repoInfo.default_branch} />}
         </span>
       </RepoBar>
 
       <RepoBody>
-        {(workflows.data?.workflows ?? [])
-          .filter((w) => w.state === "invalid")
-          .map((w) => (
-            <Box key={w.path} className="border-[var(--er)]">
-              <BoxHeader>
-                <b className="font-semibold text-[var(--er)]">{w.path} is not a valid workflow</b>
-              </BoxHeader>
-              {w.errors.map((error, i) => (
-                <p key={i} className="px-2.5 py-1 text-[var(--mu)]">
-                  {error.line ? `line ${error.line}, col ${error.col}: ` : ""}
-                  {error.message}
-                </p>
-              ))}
-            </Box>
-          ))}
-
-        {runs.error ? (
-          <p className="py-3 text-[var(--er)]">{runs.error.message}</p>
-        ) : !runs.data ? (
-          <p className="py-3 text-[var(--mu)]">Loading…</p>
-        ) : list.length === 0 ? (
-          <p className="py-3 text-[var(--mu)]">No workflow runs yet. Push a `.github/workflows/*.yml` and they appear here.</p>
-        ) : (
-          <Box>
-            <BoxHeader>
-              <b className="font-semibold text-[var(--tx)]">Workflow runs</b>
-            </BoxHeader>
-            {list.map((run) => (
-              <div
-                key={run.id}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 border-b border-[var(--bd)] px-2.5 py-1 last:border-b-0 hover:bg-[var(--hd)] md:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_auto_90px]"
-              >
-                <span className="flex min-w-0 items-center gap-[5px]">
-                  <RunStatus run={run} className="shrink-0" />
-                  <AppLink href={`${base}/${run.id}`} className="min-w-0 truncate font-semibold text-[var(--lk)]">
-                    {run.name} #{run.run_number}
-                    {run.run_attempt > 1 ? ` (attempt ${run.run_attempt})` : ""}
-                  </AppLink>
-                </span>
-                <span className="hidden min-w-0 items-center gap-2 truncate text-[var(--mu)] md:flex">
-                  <Pill>{run.event}</Pill>
-                  {run.head_branch && <span className="truncate">{run.head_branch}</span>}
-                  <Sha owner={owner} repo={repo} sha={run.head_sha} />
-                </span>
-                <span className="hidden truncate text-[var(--mu)] md:block">{run.actor?.username ?? ""}</span>
-                <span className="text-right text-[var(--mu)]">
-                  <RelativeTime date={run.created_at} />
-                </span>
-              </div>
+        <div className="grid gap-4 md:grid-cols-[220px_minmax(0,1fr)] md:gap-6">
+          <nav aria-label="Workflows" className="-mx-1 flex gap-1 overflow-x-auto px-1 md:flex-col md:overflow-visible">
+            <WorkflowLink href={base} on={!workflow} icon={Workflow}>
+              All workflows
+            </WorkflowLink>
+            {workflowList.map((w) => (
+              <WorkflowLink key={w.path} href={`${base}?workflow=${encodeURIComponent(w.path)}`} on={workflow === w.path} icon={w.state === "invalid" ? CircleAlert : PlayCircle} danger={w.state === "invalid"}>
+                {w.name}
+              </WorkflowLink>
             ))}
-          </Box>
-        )}
+          </nav>
+
+          <div className="min-w-0">
+            {workflowList
+              .filter((w) => w.state === "invalid")
+              .map((w) => (
+                <Box key={w.path} className="border-[color-mix(in_srgb,var(--er)_45%,transparent)]">
+                  <BoxHeader className="bg-[color-mix(in_srgb,var(--er)_8%,var(--pn))]">
+                    <CircleAlert size={15} className="text-[var(--er)]" />
+                    <b className="font-semibold text-[var(--tx)]">
+                      <span className="mono">{w.path}</span> is not a valid workflow
+                    </b>
+                  </BoxHeader>
+                  {w.errors.map((error, i) => (
+                    <p key={i} className="mono border-b border-[var(--bd)] px-4 py-2 text-xs text-[var(--mu)] last:border-b-0">
+                      {error.line ? `line ${error.line}, col ${error.col}: ` : ""}
+                      {error.message}
+                    </p>
+                  ))}
+                </Box>
+              ))}
+
+            <Box>
+              <BoxHeader>
+                <b className="font-semibold text-[var(--tx)]">{runs.data ? `${runs.data.total_count} workflow ${runs.data.total_count === 1 ? "run" : "runs"}` : "Workflow runs"}</b>
+              </BoxHeader>
+              {runs.error ? (
+                <p className="px-4 py-3 text-[var(--er)]">{runs.error.message}</p>
+              ) : !runs.data ? (
+                <p className="px-4 py-3 text-[var(--mu)]">Loading…</p>
+              ) : list.length === 0 ? (
+                <EmptyState
+                  icon={PlayCircle}
+                  title="No workflow runs yet"
+                  description={
+                    <>
+                      Push a workflow file to <code>.github/workflows/</code> and its runs appear here.
+                    </>
+                  }
+                />
+              ) : (
+                list.map((run) => (
+                  <div key={run.id} className="group relative flex items-start gap-3 border-b border-[var(--bd)] px-4 py-2.5 last:border-b-0 hover:bg-[var(--hd)]">
+                    <RunStatus run={run} iconOnly className="mt-[2px] shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <AppLink href={`${base}/${run.id}`} className="block truncate text-[14px] font-semibold leading-5 text-[var(--tx)] after:absolute after:inset-0 hover:text-[var(--lk)]">
+                        {run.name} <span className="font-normal text-[var(--mu)]">#{run.run_number}</span>
+                        {run.run_attempt > 1 && <span className="font-normal text-[var(--mu)]"> · attempt {run.run_attempt}</span>}
+                      </AppLink>
+                      <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--mu)]">
+                        <span className="capitalize">{statusLabel(run.status, run.conclusion)}</span>
+                        <span>·</span>
+                        <Pill>{run.event}</Pill>
+                        {run.head_branch && (
+                          <span className="mono inline-flex max-w-[200px] items-center gap-1 truncate rounded bg-[var(--hd)] px-1 text-[11px] group-hover:bg-[var(--hv)]">
+                            <GitBranch size={11} className="shrink-0" />
+                            {run.head_branch}
+                          </span>
+                        )}
+                        <Sha owner={owner} repo={repo} sha={run.head_sha} className="relative text-[11px]" />
+                        {run.actor && (
+                          <span className="inline-flex items-center gap-1">
+                            <Avatar username={run.actor.username} size={16} />
+                            {run.actor.username}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-0.5 pt-0.5 text-xs text-[var(--mu)]">
+                      <span className="inline-flex items-center gap-1">
+                        <CalendarClock size={12} />
+                        <RelativeTime date={run.created_at} />
+                      </span>
+                      {run.started_at && (
+                        <span className="mono inline-flex items-center gap-1 text-[11px]">
+                          <Timer size={12} />
+                          {duration(run.started_at, run.completed_at)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </Box>
+          </div>
+        </div>
       </RepoBody>
     </>
+  );
+}
+
+/** `1m 04s`, `12s`; a running job counts up to now. */
+function duration(start: string, end: string | null): string {
+  const ms = Math.max(0, (end ? Date.parse(end) : Date.now()) - Date.parse(start));
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
+function WorkflowLink({ href, on, icon: Icon, danger, children }: { href: string; on: boolean; icon: LucideIcon; danger?: boolean; children: ReactNode }) {
+  return (
+    <AppLink
+      href={href}
+      aria-current={on ? "page" : undefined}
+      className={cn(
+        "flex h-8 shrink-0 items-center gap-2 rounded-md px-2.5 text-[13px] whitespace-nowrap text-[var(--mu)] transition-colors hover:bg-[var(--hv)] hover:text-[var(--tx)]",
+        on && "bg-[var(--hv)] font-semibold text-[var(--tx)]",
+      )}
+    >
+      <Icon size={15} className={cn("shrink-0", danger && "text-[var(--er)]")} />
+      <span className="truncate">{children}</span>
+    </AppLink>
   );
 }

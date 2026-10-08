@@ -1,10 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { btn, btnPrimary, input, textarea } from "@/components/controls";
-import { Box, BoxHeader } from "@/components/repo/bits";
+import { Archive, Check, Trash2 } from "lucide-react";
+import { btn, btnDanger, btnPrimary, input, textarea } from "@/components/controls";
 import { repoKey, useBranches, useRepo } from "@/components/repo/use-repo";
-import { ErrorLine, Field } from "@/components/settings/settings-layout";
+import { ErrorLine, Field, SettingsSectionCard } from "@/components/settings/settings-layout";
 import { selectClass } from "@/components/org/org-header";
 import { api, repoPath } from "@/lib/api";
 import type { Repo, Visibility } from "@/lib/types";
@@ -62,64 +62,70 @@ function General({ repo }: { repo: Repo }) {
   });
 
   return (
-    <Box>
-      <BoxHeader>
-        <b className="font-semibold text-[var(--tx)]">General</b>
-      </BoxHeader>
-      <form
-        className="flex flex-col gap-2.5 p-2.5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save.mutate();
-        }}
-      >
-        <Field id="repo-name" label="Repository name" hint="Names can't be changed.">
-          <input id="repo-name" className={`${input} opacity-70`} value={repo.full_name} readOnly />
-        </Field>
-        <Field id="repo-desc" label="Description">
-          <textarea id="repo-desc" className={textarea} rows={2} maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} />
-        </Field>
-        <div className="flex flex-wrap gap-2.5">
-          <Field id="repo-vis" label="Visibility">
-            <select id="repo-vis" className={`${selectClass} w-[120px]`} value={visibility} onChange={(e) => setVisibility(e.target.value as Visibility)}>
-              {VISIBILITIES.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
+    <>
+      <SettingsSectionCard title="General" description="How the repository is described and who can see it.">
+        <form
+          className="flex flex-col gap-5 px-5 py-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
+        >
+          <Field id="repo-name" label="Repository name" hint="Names can't be changed.">
+            <input id="repo-name" className={`${input} mono max-w-md bg-[var(--hd)]! text-[var(--mu)]`} value={repo.full_name} readOnly />
           </Field>
-          <Field id="repo-branch" label="Default branch">
-            <select id="repo-branch" className={`${selectClass} w-[180px] max-w-full`} value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)}>
-              {names.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
+          <Field id="repo-desc" label="Description">
+            <textarea id="repo-desc" className={textarea} rows={2} maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} />
           </Field>
-        </div>
-        <Field id="repo-topics" label="Topics" hint="Comma-separated: cli, go, homelab">
-          <input id="repo-topics" className={input} maxLength={600} value={topics} onChange={(e) => setTopics(e.target.value)} />
-        </Field>
-        <div className="flex items-center gap-2">
-          <button type="submit" className={btnPrimary} disabled={!dirty || save.isPending}>
-            Save changes
+          <div className="flex flex-wrap gap-5">
+            <Field id="repo-vis" label="Visibility">
+              <select id="repo-vis" className={`${selectClass} w-[160px] capitalize`} value={visibility} onChange={(e) => setVisibility(e.target.value as Visibility)}>
+                {VISIBILITIES.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field id="repo-branch" label="Default branch">
+              <select id="repo-branch" className={`${selectClass} mono w-[220px] max-w-full`} value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)}>
+                {names.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <Field id="repo-topics" label="Topics" hint="Comma-separated: cli, go, homelab">
+            <input id="repo-topics" className={input} maxLength={600} value={topics} onChange={(e) => setTopics(e.target.value)} />
+          </Field>
+          <ErrorLine error={save.error} className="px-0 py-0" />
+          <div className="-mx-5 -mb-5 flex items-center gap-3 border-t border-[var(--bd)] bg-[var(--hd)] px-5 py-3">
+            <button type="submit" className={btnPrimary} disabled={!dirty || save.isPending}>
+              {save.isPending ? "Saving…" : "Save changes"}
+            </button>
+            {save.isSuccess && !dirty && (
+              <span className="inline-flex items-center gap-1 text-xs text-[var(--ok)]">
+                <Check size={13} /> Saved
+              </span>
+            )}
+            {dirty && <span className="text-xs text-[var(--mu)]">Unsaved changes</span>}
+          </div>
+        </form>
+      </SettingsSectionCard>
+      <SettingsSectionCard
+        title={repo.archived ? "Archived" : "Archive"}
+        description={repo.archived ? "This repository is archived: read-only for everyone, including pushes." : "Archiving makes the repository read-only for everyone. You can undo it."}
+        actions={
+          <button type="button" className={btn} disabled={archive.isPending} onClick={() => archive.mutate(!repo.archived)}>
+            <Archive /> {repo.archived ? "Un-archive" : "Archive"}
           </button>
-          {save.isSuccess && !dirty && <span className="text-[11px] text-[var(--ok)]">Saved.</span>}
-        </div>
-        <ErrorLine error={save.error} className="px-0" />
-      </form>
-      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--bd)] p-2.5">
-        <span className="min-w-0 flex-1 text-[12px] text-[var(--mu)]">
-          {repo.archived ? "This repository is archived: read-only for everyone, including pushes." : "Archiving makes the repository read-only for everyone."}
-        </span>
-        <button type="button" className={btn} disabled={archive.isPending} onClick={() => archive.mutate(!repo.archived)}>
-          {repo.archived ? "Un-archive" : "Archive"}
-        </button>
-        <ErrorLine error={archive.error} className="px-0" />
-      </div>
-    </Box>
+        }
+      >
+        {archive.error && <ErrorLine error={archive.error} className="px-5" />}
+      </SettingsSectionCard>
+    </>
   );
 }
 
@@ -138,12 +144,8 @@ function Danger({ repo }: { repo: Repo }) {
     },
   });
   return (
-    <Box className="border-[var(--er)]">
-      <BoxHeader className="border-[var(--er)]">
-        <b className="font-semibold text-[var(--er)]">Delete this repository</b>
-      </BoxHeader>
-      <div className="flex flex-col gap-2 p-2.5">
-        <p className="text-[var(--mu)]">Deleting removes the git data, issues, pull requests and webhooks for good.</p>
+    <SettingsSectionCard danger title="Danger zone" description="Deleting removes the git data, issues, pull requests and webhooks for good. There is no undo.">
+      <div className="flex flex-col gap-3 px-5 py-4">
         {open ? (
           <form
             className="flex flex-wrap items-end gap-2"
@@ -152,25 +154,29 @@ function Danger({ repo }: { repo: Repo }) {
               if (typed === repo.full_name) remove.mutate();
             }}
           >
-            <Field id="repo-confirm" label={`Type ${repo.full_name} to confirm`} className="min-w-0 flex-1 basis-[200px]">
-              <input id="repo-confirm" className={input} autoFocus autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
+            <Field id="repo-confirm" label={`Type ${repo.full_name} to confirm`} className="min-w-0 flex-1 basis-[240px]">
+              <input id="repo-confirm" className={`${input} mono`} autoFocus autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
             </Field>
             <button type="button" className={btn} onClick={() => { setOpen(false); setTyped(""); }}>
               Cancel
             </button>
-            <button type="submit" className={`${btn} border-[var(--er)] text-[var(--er)]`} disabled={typed !== repo.full_name || remove.isPending}>
-              Delete repository
+            <button type="submit" className={btnDanger} disabled={typed !== repo.full_name || remove.isPending}>
+              <Trash2 /> Delete repository
             </button>
           </form>
         ) : (
-          <div>
-            <button type="button" className={`${btn} border-[var(--er)] text-[var(--er)]`} onClick={() => { remove.reset(); setOpen(true); }}>
-              Delete repository…
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] font-semibold text-[var(--tx)]">Delete this repository</p>
+              <p className="text-xs text-[var(--mu)]">You'll be asked to type its full name.</p>
+            </div>
+            <button type="button" className={btnDanger} onClick={() => { remove.reset(); setOpen(true); }}>
+              <Trash2 /> Delete repository…
             </button>
           </div>
         )}
-        <ErrorLine error={remove.error} className="px-0" />
+        <ErrorLine error={remove.error} className="px-0 py-0" />
       </div>
-    </Box>
+    </SettingsSectionCard>
   );
 }

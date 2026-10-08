@@ -2,11 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { AppLink, repoHref } from "@/components/app-link";
-import { btnSmPrimary } from "@/components/controls";
-import { Box, BoxHeader, Dot, Pill } from "@/components/repo/bits";
+import { ChevronRight, Plus, Webhook as WebhookIcon } from "lucide-react";
+import { btnPrimary } from "@/components/controls";
+import { EmptyState } from "@/components/empty-state";
+import { Dot, Pill } from "@/components/repo/bits";
 import { HookForm, type HookDraft } from "@/components/settings/hook-form";
 import { hooksKey } from "@/components/settings/hooks-key";
-import { ErrorLine } from "@/components/settings/settings-layout";
+import { ErrorLine, SettingsSectionCard } from "@/components/settings/settings-layout";
 import { api, repoPath } from "@/lib/api";
 import type { Webhook } from "@/lib/types";
 
@@ -34,40 +36,41 @@ function HooksPage() {
   return (
     <>
       {creating && (
-        <Box>
-          <BoxHeader>
-            <b className="font-semibold text-[var(--tx)]">New webhook</b>
-          </BoxHeader>
+        <SettingsSectionCard title="New webhook" description="buhtig sends a signed POST to the URL when a selected event happens.">
           <HookForm submitLabel="Create webhook" busy={create.isPending} error={create.error} onSubmit={(d) => create.mutate(d)} onCancel={() => setCreating(false)} />
-        </Box>
+        </SettingsSectionCard>
       )}
-      <Box>
-        <BoxHeader>
-          <b className="font-semibold text-[var(--tx)]">Webhooks</b>
-          {list.data && <Pill>{rows.length}</Pill>}
-          {!creating && (
-            <button type="button" className={`${btnSmPrimary} ml-auto`} onClick={() => { create.reset(); setCreating(true); }}>
-              Add webhook
+      <SettingsSectionCard
+        title="Webhooks"
+        description="Notify other services when something happens in this repository."
+        actions={
+          !creating && (
+            <button type="button" className={btnPrimary} onClick={() => { create.reset(); setCreating(true); }}>
+              <Plus /> Add webhook
             </button>
-          )}
-        </BoxHeader>
+          )
+        }
+      >
         {list.error ? (
           <ErrorLine error={list.error} />
         ) : !list.data ? (
-          <p className="px-2.5 py-2 text-[var(--mu)]">Loading…</p>
+          <p className="px-5 py-4 text-[var(--mu)]">Loading…</p>
         ) : rows.length === 0 ? (
-          <p className="px-2.5 py-3 text-[var(--mu)]">No webhooks yet. buhtig sends a signed POST to the URL when a selected event happens.</p>
+          <EmptyState icon={WebhookIcon} title="No webhooks yet" description="buhtig sends a signed POST to the URL when a selected event happens." />
         ) : (
           rows.map((h) => (
-            <AppLink key={h.id} href={`${base}/${h.id}`} className="flex min-h-[26px] items-center gap-2 border-b border-[var(--bd)] px-2.5 py-[3px] text-[var(--tx)] last:border-b-0 hover:bg-[var(--hd)]">
-              <Dot tone={h.active ? "ok" : "warn"} />
-              <span className="min-w-0 flex-1 truncate text-[var(--lk)]">{h.url}</span>
-              <span className="hidden truncate text-[11px] text-[var(--mu)] sm:block">{h.events.join(", ")}</span>
-              {!h.active && <Pill>inactive</Pill>}
+            <AppLink key={h.id} href={`${base}/${h.id}`} className="flex items-center gap-3 border-b border-[var(--bd)] px-5 py-3 text-[var(--tx)] transition-colors last:border-b-0 hover:bg-[var(--hd)]">
+              <Dot tone={h.active ? "ok" : "warn"} className="size-2" />
+              <span className="min-w-0 flex-1">
+                <span className="mono block truncate text-[13px] text-[var(--tx)]">{h.url}</span>
+                <span className="block truncate text-xs text-[var(--mu)]">{h.events.join(", ")}</span>
+              </span>
+              {!h.active && <Pill>Inactive</Pill>}
+              <ChevronRight size={15} className="shrink-0 text-[var(--mu)]" />
             </AppLink>
           ))
         )}
-      </Box>
+      </SettingsSectionCard>
     </>
   );
 }

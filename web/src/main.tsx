@@ -5,6 +5,8 @@ import { createRoot } from "react-dom/client";
 import { ApiError } from "@/lib/api";
 import { ThemeProvider } from "@/components/theme-provider";
 import { routeTree } from "./routeTree.gen";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./index.css";
 
 const queryClient = new QueryClient({

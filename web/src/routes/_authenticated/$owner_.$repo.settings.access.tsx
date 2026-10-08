@@ -5,9 +5,10 @@ import { AppLink, ownerPath } from "@/components/app-link";
 import { btnPrimary, input } from "@/components/controls";
 import { FieldLabel, selectClass } from "@/components/org/org-header";
 import { teamKey, useTeams } from "@/components/org/use-org";
-import { Author, Box, BoxHeader, Pill } from "@/components/repo/bits";
+import { UsersRound } from "lucide-react";
+import { Avatar } from "@/components/avatar";
 import { repoKey, useRepo } from "@/components/repo/use-repo";
-import { ErrorLine } from "@/components/settings/settings-layout";
+import { ErrorLine, SettingsSectionCard } from "@/components/settings/settings-layout";
 import { api, repoPath } from "@/lib/api";
 import type { Collaborator, Grant, Repo, Team, TeamRepoGrant } from "@/lib/types";
 
@@ -63,28 +64,31 @@ function Collaborators({ repo }: { repo: Repo }) {
   const rows = list.data ?? [];
 
   return (
-    <Box>
-      <BoxHeader>
-        <b className="font-semibold text-[var(--tx)]">Collaborators</b>
-        {list.data && <Pill>{rows.length}</Pill>}
-        <span className="min-w-0 truncate text-[11px]">
-          owner <AppLink href={ownerPath(repo.owner)} className="text-[var(--lk)]">{repo.owner}</AppLink> has admin
-        </span>
-      </BoxHeader>
+    <SettingsSectionCard
+      title="Collaborators"
+      description={
+        <>
+          People with direct access. The owner <AppLink href={ownerPath(repo.owner)} className="text-[var(--lk)] hover:underline">{repo.owner}</AppLink> always has admin.
+        </>
+      }
+    >
       {list.error ? (
         <ErrorLine error={list.error} />
       ) : !list.data ? (
-        <p className="px-2.5 py-2 text-[var(--mu)]">Loading…</p>
+        <p className="px-4 py-3 text-[var(--mu)]">Loading…</p>
       ) : rows.length === 0 ? (
-        <p className="px-2.5 py-3 text-[var(--mu)]">No collaborators yet.</p>
+        <p className="px-4 py-4 text-[var(--mu)]">No collaborators yet.</p>
       ) : (
         rows.map((c) => (
-          <div key={c.user_id} className="flex min-h-[26px] items-center gap-3 border-b border-[var(--bd)] px-2.5 py-[3px] last:border-b-0 hover:bg-[var(--hd)]">
+          <div key={c.user_id} className="flex min-h-11 items-center gap-3 border-b border-[var(--bd)] px-4 py-2 last:border-b-0 ">
             <AppLink href={ownerPath(c.username)} className="min-w-0 flex-1 truncate">
-              <Author name={c.username} className="text-[var(--lk)]" />
+              <span className="inline-flex items-center gap-2.5">
+                <Avatar username={c.username} size={24} />
+                <span className="font-medium text-[var(--tx)]">{c.username}</span>
+              </span>
             </AppLink>
             <PermissionSelect label={`Permission for ${c.username}`} value={c.permission} disabled={set.isPending} onChange={(p) => set.mutate({ username: c.username, permission: p })} />
-            <button type="button" className="text-[11px] text-[var(--mu)] hover:text-[var(--er)]" disabled={remove.isPending} onClick={() => remove.mutate(c.username)}>
+            <button type="button" className="rounded-md px-2 py-1 text-xs text-[var(--mu)] transition-colors hover:bg-[color-mix(in_srgb,var(--er)_10%,transparent)] hover:text-[var(--er)]" disabled={remove.isPending} onClick={() => remove.mutate(c.username)}>
               remove
             </button>
           </div>
@@ -92,7 +96,7 @@ function Collaborators({ repo }: { repo: Repo }) {
       )}
       <ErrorLine error={remove.error} className="border-t border-[var(--bd)]" />
       <form
-        className="flex flex-wrap items-end gap-2 border-t border-[var(--bd)] p-2.5"
+        className="flex flex-wrap items-end gap-2 border-t border-[var(--bd)] bg-[var(--hd)] px-4 py-3"
         onSubmit={(e) => {
           e.preventDefault();
           if (username.trim()) set.mutate({ username: username.trim(), permission });
@@ -117,7 +121,7 @@ function Collaborators({ repo }: { repo: Repo }) {
         </button>
         <ErrorLine error={set.error} className="w-full px-0" />
       </form>
-    </Box>
+    </SettingsSectionCard>
   );
 }
 
@@ -157,25 +161,24 @@ function Teams({ repo }: { repo: Repo }) {
   });
 
   return (
-    <Box>
-      <BoxHeader>
-        <b className="font-semibold text-[var(--tx)]">Teams</b>
-        {teams.data && <Pill>{withAccess.length}</Pill>}
-      </BoxHeader>
+    <SettingsSectionCard title="Teams" description={`Teams in ${repo.owner} with access to this repository.`}>
       {teams.error ? (
-        <p className="px-2.5 py-3 text-[var(--mu)]">Teams are visible to members of {repo.owner}.</p>
+        <p className="px-4 py-4 text-[var(--mu)]">Teams are visible to members of {repo.owner}.</p>
       ) : !teams.data ? (
-        <p className="px-2.5 py-2 text-[var(--mu)]">Loading…</p>
+        <p className="px-4 py-3 text-[var(--mu)]">Loading…</p>
       ) : withAccess.length === 0 ? (
-        <p className="px-2.5 py-3 text-[var(--mu)]">No teams have access to this repository.</p>
+        <p className="px-4 py-4 text-[var(--mu)]">No teams have access to this repository.</p>
       ) : (
         withAccess.map((t) => (
-          <div key={t.id} className="flex min-h-[26px] items-center gap-3 border-b border-[var(--bd)] px-2.5 py-[3px] last:border-b-0 hover:bg-[var(--hd)]">
-            <AppLink href={`/orgs/${enc(repo.owner)}/teams/${t.id}`} className="min-w-0 flex-1 truncate text-[var(--lk)]">
+          <div key={t.id} className="flex min-h-11 items-center gap-3 border-b border-[var(--bd)] px-4 py-2 last:border-b-0 ">
+            <AppLink href={`/orgs/${enc(repo.owner)}/teams/${t.id}`} className="flex min-w-0 flex-1 items-center gap-2.5 truncate font-medium text-[var(--tx)] hover:text-[var(--lk)]">
+              <span className="inline-flex size-6 items-center justify-center rounded-md bg-[var(--hv)] text-[var(--mu)]">
+                <UsersRound size={14} />
+              </span>
               {t.name}
             </AppLink>
             <PermissionSelect label={`Permission for ${t.name}`} value={granted.get(t.id) ?? "read"} disabled={grant.isPending} onChange={(p) => grant.mutate({ team: t, permission: p })} />
-            <button type="button" className="text-[11px] text-[var(--mu)] hover:text-[var(--er)]" disabled={revoke.isPending} onClick={() => revoke.mutate(t)}>
+            <button type="button" className="rounded-md px-2 py-1 text-xs text-[var(--mu)] transition-colors hover:bg-[color-mix(in_srgb,var(--er)_10%,transparent)] hover:text-[var(--er)]" disabled={revoke.isPending} onClick={() => revoke.mutate(t)}>
               remove
             </button>
           </div>
@@ -184,7 +187,7 @@ function Teams({ repo }: { repo: Repo }) {
       <ErrorLine error={revoke.error} className="border-t border-[var(--bd)]" />
       {teams.data && (
         <form
-          className="flex flex-wrap items-end gap-2 border-t border-[var(--bd)] p-2.5"
+          className="flex flex-wrap items-end gap-2 border-t border-[var(--bd)] bg-[var(--hd)] px-4 py-3"
           onSubmit={(e) => {
             e.preventDefault();
             const team = available.find((t) => String(t.id) === chosen);
@@ -218,6 +221,6 @@ function Teams({ repo }: { repo: Repo }) {
           <ErrorLine error={grant.error} className="w-full px-0" />
         </form>
       )}
-    </Box>
+    </SettingsSectionCard>
   );
 }

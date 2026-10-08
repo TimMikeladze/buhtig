@@ -1,21 +1,18 @@
+import { GitBranch, Tag } from "lucide-react";
 import { AppLink } from "@/components/app-link";
-import { cn } from "@/lib/utils";
+import { segment, segmented } from "@/components/controls";
 
 /** Branches | Tags toggle at the top of either list. */
 export function RefTabs({ owner, repo, active }: { owner: string; repo: string; active: "branches" | "tags" }) {
   const base = `/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
-  const item = (id: "branches" | "tags", label: string) => (
-    <AppLink
-      href={`${base}/${id}`}
-      className={cn("px-2 leading-[20px] text-[var(--mu)] hover:text-[var(--tx)]", active === id && "bg-[var(--hd)] font-semibold text-[var(--tx)]")}
-    >
-      {label}
-    </AppLink>
-  );
   return (
-    <div className="flex h-[22px] overflow-hidden rounded-[3px] border border-[var(--bd)] bg-[var(--pn)] [&>*+*]:border-l [&>*+*]:border-[var(--bd)]">
-      {item("branches", "Branches")}
-      {item("tags", "Tags")}
+    <div className={segmented} role="group" aria-label="Branches or tags">
+      <AppLink href={`${base}/branches`} aria-pressed={active === "branches"} className={segment}>
+        <GitBranch size={13} /> Branches
+      </AppLink>
+      <AppLink href={`${base}/tags`} aria-pressed={active === "tags"} className={segment}>
+        <Tag size={13} /> Tags
+      </AppLink>
     </div>
   );
 }

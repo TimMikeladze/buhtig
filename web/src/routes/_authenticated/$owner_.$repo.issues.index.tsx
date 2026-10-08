@@ -1,7 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { MessageSquare } from "lucide-react";
+import { ChevronDown, CircleDot, MessageSquare, Milestone, Plus, Search, Tag, X } from "lucide-react";
+import { useState } from "react";
 import { AppLink } from "@/components/app-link";
-import { btnPrimary } from "@/components/controls";
+import { Avatar } from "@/components/avatar";
+import { btnGhost, btnPrimary, input, segment, segmented } from "@/components/controls";
+import { EmptyState } from "@/components/empty-state";
 import { LabelChip } from "@/components/issues/label-chip";
 import { Picker } from "@/components/issues/picker";
 import { StateDot } from "@/components/issues/state-badge";
@@ -20,7 +23,8 @@ export const Route = createFileRoute("/_authenticated/$owner_/$repo/issues/")({
   component: IssuesPage,
 });
 
-const filterButton = "inline-flex items-center gap-1 text-[var(--mu)] hover:text-[var(--tx)]";
+const filterButton = `${btnGhost} h-7 px-2 text-xs [&_svg]:size-3`;
+const activeFilter = "bg-[var(--acb)] text-[var(--ac)] hover:bg-[var(--acb)] hover:text-[var(--ac)]";
 
 function IssuesPage() {
   const { owner, repo: name } = Route.useParams();
@@ -55,114 +59,132 @@ function IssuesPage() {
   const closedQ = state === "closed" ? list : other;
   const filtered = labels.length > 0 || !!assignee || !!milestone;
   const issues = list.data ?? [];
+  const [query, setQuery] = useState("");
+
+  const needle = query.trim().toLowerCase();
+  const shown = needle ? issues.filter((i) => i.title.toLowerCase().includes(needle) || `#${i.number}` === needle) : issues;
 
   return (
     <>
       <RepoBar>
-        <span className="ml-auto" />
-        <AppLink href={`${base}/labels`} className="inline-flex h-[22px] items-center px-1 text-[var(--mu)] hover:text-[var(--tx)]">
-          Labels
-        </AppLink>
-        <AppLink href={`${base}/milestones`} className="inline-flex h-[22px] items-center px-1 text-[var(--mu)] hover:text-[var(--tx)]">
-          Milestones
-        </AppLink>
-        <AppLink href={`${base}/projects`} className="inline-flex h-[22px] items-center px-1 text-[var(--mu)] hover:text-[var(--tx)]">
-          Projects
-        </AppLink>
-        <AppLink href={`${base}/issues/new`} className={btnPrimary}>
-          New issue
-        </AppLink>
+        <div className="relative min-w-0 basis-full sm:max-w-[360px] sm:flex-1 sm:basis-auto">
+          <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[var(--mu)]" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter issues by title" aria-label="Filter issues by title" className={cn(input, "pl-8")} />
+        </div>
+        <span className="ml-auto flex items-center gap-1">
+          <AppLink href={`${base}/labels`} className={btnGhost}>
+            <Tag /> <span className="hidden sm:inline">Labels</span>
+          </AppLink>
+          <AppLink href={`${base}/milestones`} className={btnGhost}>
+            <Milestone /> <span className="hidden sm:inline">Milestones</span>
+          </AppLink>
+          <AppLink href={`${base}/issues/new`} className={cn(btnPrimary, "ml-1")}>
+            <Plus /> New issue
+          </AppLink>
+        </span>
       </RepoBar>
       <RepoBody>
         <Box>
-          <BoxHeader className="gap-3.5">
-            <StateTab on={state === "open"} onClick={() => go({ state: "open" })} state="open" text={`${count(openQ)} Open`} />
-            <StateTab on={state === "closed"} onClick={() => go({ state: "closed" })} state="closed" text={`${count(closedQ)} Closed`} />
-            <span className="ml-auto flex items-center gap-3.5">
+          <BoxHeader className="flex-wrap gap-y-1.5 overflow-visible whitespace-normal">
+            <span className={segmented} role="group" aria-label="Issue state">
+              <StateTab on={state === "open"} onClick={() => go({ state: "open" })} state="open" label="Open" count={count(openQ)} />
+              <StateTab on={state === "closed"} onClick={() => go({ state: "closed" })} state="closed" label="Closed" count={count(closedQ)} />
+            </span>
+            <span className="ml-auto flex items-center gap-0.5">
               <Picker
                 triggerLabel="Filter by milestone"
                 filterLabel="Filter milestones"
-                triggerClassName={cn(filterButton, milestone && "font-semibold text-[var(--tx)]")}
+                triggerClassName={cn(filterButton, milestone && activeFilter)}
                 align="end"
                 options={(allMilestones.data ?? []).map((m) => ({ key: String(m.number), label: m.title, meta: m.state === "closed" ? "closed" : undefined }))}
                 selected={milestone ? [milestone] : []}
                 onSelect={(k) => go({ milestone: k === milestone ? undefined : k })}
               >
-                Milestone{milestone && `: ${(allMilestones.data ?? []).find((m) => String(m.number) === milestone)?.title ?? milestone}`} ▾
+                <span className="max-w-[160px] truncate">Milestone{milestone && `: ${(allMilestones.data ?? []).find((m) => String(m.number) === milestone)?.title ?? milestone}`}</span>
+                <ChevronDown />
               </Picker>
               <Picker
                 triggerLabel="Filter by label"
                 filterLabel="Filter labels"
-                triggerClassName={cn(filterButton, labels.length > 0 && "font-semibold text-[var(--tx)]")}
+                triggerClassName={cn(filterButton, labels.length > 0 && activeFilter)}
                 align="end"
                 options={(allLabels.data ?? []).map((l) => ({ key: l.name, label: l.name, swatch: `#${l.color.replace("#", "")}` }))}
                 selected={labels}
                 onSelect={(k) => go({ labels: toggle(labels, k) })}
               >
-                Label{labels.length > 0 && `: ${labels.join(", ")}`} ▾
+                <span className="max-w-[160px] truncate">Label{labels.length > 0 && `: ${labels.join(", ")}`}</span>
+                <ChevronDown />
               </Picker>
               <Picker
                 triggerLabel="Filter by assignee"
                 filterLabel="Filter people"
-                triggerClassName={cn(filterButton, assignee && "font-semibold text-[var(--tx)]")}
+                triggerClassName={cn(filterButton, assignee && activeFilter)}
                 align="end"
                 options={[{ key: "none", label: "Assigned to nobody" }, ...people.map((u) => ({ key: u.username, label: u.username }))]}
                 selected={assignee ? [assignee] : []}
                 onSelect={(k) => go({ assignee: k === assignee ? undefined : k })}
               >
-                Assignee{assignee && `: ${assignee === "none" ? "nobody" : assignee}`} ▾
+                <span className="max-w-[160px] truncate">Assignee{assignee && `: ${assignee === "none" ? "nobody" : assignee}`}</span>
+                <ChevronDown />
               </Picker>
               {filtered && (
                 <button type="button" className={filterButton} onClick={() => go({ labels: [], assignee: undefined, milestone: undefined })}>
-                  clear
+                  <X /> Clear
                 </button>
               )}
             </span>
           </BoxHeader>
           {list.error ? (
-            <p className="px-2.5 py-2 text-[var(--er)]">{list.error.message}</p>
+            <p className="px-4 py-3 text-[var(--er)]">{list.error.message}</p>
           ) : !list.data ? (
-            <p className="px-2.5 py-2 text-[var(--mu)]">Loading…</p>
-          ) : issues.length === 0 ? (
-            <p className="px-2.5 py-3 text-[var(--mu)]">
-              {filtered ? "No issues match these filters." : state === "open" ? "No open issues." : "No closed issues."}
-            </p>
+            <p className="px-4 py-3 text-[var(--mu)]">Loading…</p>
+          ) : shown.length === 0 ? (
+            <EmptyState
+              icon={CircleDot}
+              title={needle || filtered ? "No issues match" : state === "open" ? "No open issues" : "No closed issues"}
+              description={needle || filtered ? "Try a different filter." : state === "open" ? "Everything is done, or nothing has been reported yet." : "Closed issues show up here."}
+            />
           ) : (
-            issues.map((i) => (
-              <div key={i.number} className="grid min-h-[36px] grid-cols-[7px_minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--bd)] px-2.5 py-[3px] last:border-b-0 hover:bg-[var(--hd)]">
-                <StateDot state={i.state} />
-                <div className="min-w-0">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <AppLink href={`${base}/issues/${i.number}`} className="min-w-0 truncate font-semibold text-[var(--tx)] hover:text-[var(--lk)]">
+            shown.map((i) => (
+              <div key={i.number} className="group relative flex items-start gap-3 border-b border-[var(--bd)] px-4 py-2.5 last:border-b-0 hover:bg-[var(--hd)]">
+                <StateDot state={i.state} className="mt-[2px]" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                    <AppLink href={`${base}/issues/${i.number}`} className="min-w-0 text-[14px] font-semibold leading-5 text-[var(--tx)] after:absolute after:inset-0 hover:text-[var(--lk)]">
                       {i.title}
                     </AppLink>
-                    <span className="hidden shrink-0 gap-1 sm:flex">
-                      {i.labels.map((l) => (
-                        <LabelChip key={l.id} label={l} />
-                      ))}
-                    </span>
+                    {i.labels.map((l) => (
+                      <LabelChip key={l.id} label={l} className="relative" />
+                    ))}
                   </div>
-                  <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-[var(--mu)]">
+                  <div className="mt-0.5 flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-[var(--mu)]">
+                    <span className="mono">#{i.number}</span>
+                    <span>·</span>
                     <span className="truncate">
-                      #{i.number} · {i.user.username} · {i.state === "closed" && i.closed_at ? "closed" : "opened"} <RelativeTime date={i.state === "closed" && i.closed_at ? i.closed_at : i.created_at} />
-                      {i.assignees.length > 0 && ` · → ${i.assignees.map((a) => a.username).join(", ")}`}
-                      {i.milestone && ` · ◈ ${i.milestone.title}`}
+                      {i.state === "closed" && i.closed_at ? "closed" : "opened"} <RelativeTime date={i.state === "closed" && i.closed_at ? i.closed_at : i.created_at} /> by {i.user.username}
                     </span>
-                    <span className="flex shrink-0 gap-1 sm:hidden">
-                      {i.labels.map((l) => (
-                        <LabelChip key={l.id} label={l} />
-                      ))}
-                    </span>
+                    {i.milestone && (
+                      <span className="hidden items-center gap-1 sm:inline-flex">
+                        · <Milestone size={12} /> <span className="truncate">{i.milestone.title}</span>
+                      </span>
+                    )}
                   </div>
                 </div>
-                <span className="flex items-center gap-1 text-[11px] text-[var(--mu)]" title={`${i.comments} comments`}>
-                  {i.comments > 0 && (
-                    <>
-                      <MessageSquare size={12} strokeWidth={1.5} />
-                      {i.comments}
-                    </>
+                <div className="flex shrink-0 items-center gap-3 pt-0.5 text-xs text-[var(--mu)]">
+                  {i.assignees.length > 0 && (
+                    <span className="flex -space-x-1.5" title={`Assigned to ${i.assignees.map((a) => a.username).join(", ")}`}>
+                      {i.assignees.slice(0, 3).map((a) => (
+                        <Avatar key={a.username} username={a.username} size={20} className="ring-2 ring-[var(--pn)] group-hover:ring-[var(--hd)]" />
+                      ))}
+                    </span>
                   )}
-                </span>
+                  {i.comments > 0 && (
+                    <span className="inline-flex w-9 items-center justify-end gap-1" title={`${i.comments} comments`}>
+                      <MessageSquare size={14} />
+                      {i.comments}
+                    </span>
+                  )}
+                </div>
               </div>
             ))
           )}
@@ -172,11 +194,12 @@ function IssuesPage() {
   );
 }
 
-function StateTab({ on, onClick, state, text }: { on: boolean; onClick: () => void; state: "open" | "closed"; text: string }) {
+function StateTab({ on, onClick, state, label, count }: { on: boolean; onClick: () => void; state: "open" | "closed"; label: string; count: string }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onClick} className={cn("inline-flex items-center gap-[5px] text-[var(--mu)] hover:text-[var(--tx)]", on && "font-semibold text-[var(--tx)]")}>
-      <StateDot state={state} />
-      {text}
+    <button type="button" aria-pressed={on} onClick={onClick} className={segment}>
+      <StateDot state={state} size={14} />
+      {label}
+      <span className="mono text-[11px] text-[var(--mu)]">{count}</span>
     </button>
   );
 }

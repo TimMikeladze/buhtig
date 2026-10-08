@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AppLink } from "@/components/app-link";
-import { CloneBox } from "@/components/repo/clone-box";
+import { GitBranch, Tag } from "lucide-react";
+import { btnGhost } from "@/components/controls";
+import { CloneMenu, CopyButton } from "@/components/repo/clone-box";
 import { RefSwitcher } from "@/components/repo/ref-switcher";
 import { RepoBar, RepoBody } from "@/components/repo/repo-bar";
 import { RepoSidebar } from "@/components/repo/repo-sidebar";
@@ -21,39 +23,40 @@ function RepoHome() {
 
   const base = `/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
   const empty = branches.isSuccess && branches.data.length === 0;
+  const push = `git remote add origin ${window.location.origin}/${owner}/${name}.git\ngit push -u origin ${repo.default_branch}`;
 
   return (
     <>
       <RepoBar>
         {!empty && <RefSwitcher owner={owner} repo={name} current={repo.default_branch} defaultBranch={repo.default_branch} hrefFor={(ref) => treeHref(owner, name, ref)} />}
-        <span className="text-[var(--mu)]">
-          <b className="font-semibold text-[var(--tx)]">{name}</b> /
-        </span>
-        {branches.data && tags.data && (
-          <span className="hidden text-[var(--mu)] sm:inline">
-            ·{" "}
-            <AppLink href={`${base}/branches`} className="text-[var(--lk)]">
-              {branches.data.length} {branches.data.length === 1 ? "branch" : "branches"}
-            </AppLink>{" "}
-            ·{" "}
-            <AppLink href={`${base}/tags`} className="text-[var(--lk)]">
-              {tags.data.length} {tags.data.length === 1 ? "tag" : "tags"}
+        {branches.data && tags.data && !empty && (
+          <span className="hidden items-center sm:flex">
+            <AppLink href={`${base}/branches`} className={btnGhost}>
+              <GitBranch />
+              <b className="font-semibold text-[var(--tx)]">{branches.data.length}</b> {branches.data.length === 1 ? "branch" : "branches"}
+            </AppLink>
+            <AppLink href={`${base}/tags`} className={btnGhost}>
+              <Tag />
+              <b className="font-semibold text-[var(--tx)]">{tags.data.length}</b> {tags.data.length === 1 ? "tag" : "tags"}
             </AppLink>
           </span>
         )}
-        <CloneBox owner={owner} repo={name} className="w-full sm:ml-auto sm:w-[420px]" />
+        <span className="ml-auto flex items-center gap-2">
+          <CloneMenu owner={owner} repo={name} />
+        </span>
       </RepoBar>
       <RepoBody>
         {empty ? (
-          <div className="rounded border border-[var(--bd)] bg-[var(--pn)] px-3.5 py-6 text-center text-[var(--mu)]">
-            <p className="mb-1 font-semibold text-[var(--tx)]">This repository is empty</p>
-            <p>Push a branch to get started:</p>
-            <pre className="mx-auto mt-2 w-fit max-w-full overflow-x-auto rounded-[3px] border border-[var(--bd)] bg-[var(--hd)] px-2.5 py-2 text-left text-[var(--tx)]">
-              {`git remote add origin ${window.location.origin}/${owner}/${name}.git\ngit push -u origin ${repo.default_branch}`}
-            </pre>
+          <div className="rounded-lg border border-dashed border-[var(--bd2)] bg-[var(--pn)] px-6 py-12 text-center">
+            <p className="text-[17px] font-semibold text-[var(--tx)]">This repository is empty</p>
+            <p className="mt-1 text-[var(--mu)]">Push an existing repository from the command line:</p>
+            <div className="relative mx-auto mt-5 w-fit max-w-full text-left">
+              <pre className="overflow-x-auto rounded-lg border border-[var(--bd)] bg-[var(--hd)] py-3 pr-12 pl-4 text-[12.5px] leading-relaxed text-[var(--tx)]">{push}</pre>
+              <CopyButton text={push} what="Commands copied" label="Copy commands" className="absolute top-2 right-2" />
+            </div>
           </div>
         ) : (
-          <div className="grid gap-3.5 lg:grid-cols-[minmax(0,1fr)_280px]">
+          <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_296px]">
             <div className="min-w-0">
               <TreeView owner={owner} repo={name} gitRef={repo.default_branch} path="" />
             </div>

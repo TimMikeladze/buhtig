@@ -2,6 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
 import { btn, btnPrimary } from "@/components/controls";
+import { Check, Mail } from "lucide-react";
+import { Avatar } from "@/components/avatar";
 import { EmptyState } from "@/components/empty-state";
 import { Box, BoxHeader } from "@/components/repo/bits";
 import { RelativeTime } from "@/components/relative-time";
@@ -35,21 +37,27 @@ function InvitationsPage() {
   return (
     <>
       <PageHeader title="Invitations" description="Organizations that have invited you" />
-      <div className="mx-auto max-w-3xl p-3.5 text-xs">
+      <div className="mx-auto w-full max-w-[1280px] px-4 py-6 md:px-6"><div className="max-w-3xl">
         {invitations.isError ? (
           <p className="text-[var(--er)]">Failed to load invitations</p>
         ) : rows.length === 0 ? (
-          <EmptyState title="No invitations" description="When an org owner invites you, it shows up here." />
+          <div className="rounded-lg border border-dashed border-[var(--bd2)]">
+            <EmptyState icon={Mail} title="No invitations" description="When an organization owner invites you, it shows up here." />
+          </div>
         ) : (
           <Box>
-            <BoxHeader>Pending</BoxHeader>
+            <BoxHeader>
+              <b className="font-semibold text-[var(--tx)]">Pending</b>
+              <span className="rounded-full bg-[var(--hv)] px-1.5 text-[11px] font-medium leading-[18px]">{rows.length}</span>
+            </BoxHeader>
             {rows.map((invite) => (
-              <div key={invite.id} className="flex items-center gap-2 border-b border-[var(--bd)] px-2.5 py-2 last:border-b-0">
+              <div key={invite.id} className="flex flex-wrap items-center gap-3 border-b border-[var(--bd)] px-4 py-3 last:border-b-0">
+                <Avatar username={invite.org} size={36} square />
                 <div className="min-w-0 flex-1">
                   <div className="text-[var(--tx)]">
-                    <span className="font-semibold">{invite.org}</span> as {invite.role}
+                    Join <span className="font-semibold">{invite.org}</span> as <span className="font-medium">{invite.role}</span>
                   </div>
-                  <div className="text-[var(--mu)]">
+                  <div className="text-xs text-[var(--mu)]">
                     {invite.inviter ? `invited by ${invite.inviter} · ` : ""}
                     <RelativeTime date={invite.created_at} />
                   </div>
@@ -60,7 +68,7 @@ function InvitationsPage() {
                   onClick={() => answer.mutate({ id: invite.id, action: "accept" })}
                   disabled={answer.isPending}
                 >
-                  Accept
+                  <Check /> Accept
                 </button>
                 <button type="button" className={btn} onClick={() => answer.mutate({ id: invite.id, action: "reject" })} disabled={answer.isPending}>
                   Decline
@@ -69,6 +77,7 @@ function InvitationsPage() {
             ))}
           </Box>
         )}
+      </div>
       </div>
     </>
   );

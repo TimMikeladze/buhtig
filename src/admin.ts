@@ -6,6 +6,7 @@ import { authConfigFromEnv, type Auth } from "./auth/better-auth.ts";
 import { loadConfig } from "./config.ts";
 import { openData } from "./db/index.ts";
 import { ServiceError } from "./services/errors.ts";
+import { ensureSearch, reindexAll } from "./services/search-index.ts";
 import { createToken, parseDuration } from "./services/tokens.ts";
 import { createUser, deleteUser, getUserByUsername, listUsers, setAdmin, setBanned, setPassword, type User } from "./services/users.ts";
 
@@ -67,6 +68,8 @@ async function open(dataFlag: string | undefined): Promise<Handle> {
   const config = loadConfig({ data: dataFlag });
   mkdirSync(join(config.dataDir, "repos"), { recursive: true });
   const { db, auth } = await openData(join(config.dataDir, "buhtig.db"), authConfigFromEnv());
+  // Writes here update the search index too, so it must exist; a new schema is rebuilt now, as `serve` would.
+  if (ensureSearch(db)) await reindexAll(db, config.dataDir);
   return { db, auth, dataDir: config.dataDir, close: () => db.close() };
 }
 

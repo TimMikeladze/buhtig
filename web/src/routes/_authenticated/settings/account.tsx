@@ -1,11 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { LogOut } from "lucide-react";
+import { LogOut, Monitor } from "lucide-react";
 import { GithubMark } from "@/components/github-mark";
-import { PageHeader } from "@/components/page-header";
 import { btn, btnPrimary, btnSmDanger, input } from "@/components/controls";
-import { Box, BoxHeader } from "@/components/repo/bits";
+import { SettingsSectionCard } from "@/components/settings/settings-layout";
+import { UserSettingsLayout } from "@/components/settings/user-settings-layout";
 import { RelativeTime } from "@/components/relative-time";
 import { api } from "@/lib/api";
 import { authClient, unwrap, type AccountRow, type SessionRow } from "@/lib/auth-client";
@@ -19,6 +19,7 @@ const ACCOUNTS_KEY = ["auth", "accounts"] as const;
 
 /** Change your password, connect GitHub, and see where you are signed in. All three are Better Auth's. */
 function AccountPage() {
+  const { user } = Route.useRouteContext();
   const qc = useQueryClient();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -80,12 +81,10 @@ function AccountPage() {
 
   return (
     <>
-      <PageHeader title="Account" description="Your password, connected accounts and signed-in sessions" />
-      <div className="mx-auto max-w-3xl p-3.5 text-xs">
-        <Box>
-          <BoxHeader>Change password</BoxHeader>
+      <UserSettingsLayout username={user.username} active="account">
+        <SettingsSectionCard title="Password" description="Changing it signs out every other session.">
           <form
-            className="space-y-2 p-2.5"
+            className="max-w-md space-y-4 p-5"
             onSubmit={(e) => {
               e.preventDefault();
               setDone(false);
@@ -93,17 +92,17 @@ function AccountPage() {
             }}
           >
             <div>
-              <label htmlFor="current" className="mb-1 block font-semibold text-[var(--tx)]">
+              <label htmlFor="current" className="mb-1.5 block text-[13px] font-semibold text-[var(--tx)]">
                 Current password
               </label>
               <input id="current" type="password" className={input} value={current} onChange={(e) => setCurrent(e.target.value)} required />
             </div>
             <div>
-              <label htmlFor="next" className="mb-1 block font-semibold text-[var(--tx)]">
+              <label htmlFor="next" className="mb-1.5 block text-[13px] font-semibold text-[var(--tx)]">
                 New password
               </label>
               <input id="next" type="password" className={input} value={next} onChange={(e) => setNext(e.target.value)} minLength={8} required />
-              <p className="mt-1 text-[var(--mu)]">At least 8 characters. Your other sessions are signed out.</p>
+              <p className="mt-1 text-xs text-[var(--mu)]">At least 8 characters.</p>
             </div>
             {changePassword.isError && (
               <p role="alert" className="text-[var(--er)]">
@@ -115,16 +114,18 @@ function AccountPage() {
               {changePassword.isPending ? "Saving…" : "Change password"}
             </button>
           </form>
-        </Box>
+        </SettingsSectionCard>
 
         {providers.data?.github && (
-          <Box>
-            <BoxHeader>Connected accounts</BoxHeader>
-            <div className="flex items-center gap-2 p-2.5">
+          <SettingsSectionCard title="Connected accounts" description="Sign in with another provider instead of a password.">
+            <div className="flex items-center gap-3 px-5 py-4">
+              <span className="inline-flex size-9 items-center justify-center rounded-lg border border-[var(--bd)] bg-[var(--hd)] text-[var(--tx)]">
+                <GithubMark />
+              </span>
               <GithubMark />
               <div className="min-w-0 flex-1">
-                <div className="text-[var(--tx)]">GitHub</div>
-                <div className="text-[var(--mu)]">
+                <div className="font-semibold text-[var(--tx)]">GitHub</div>
+                <div className="text-xs text-[var(--mu)]">
                   {github ? "Connected — you can sign in with GitHub." : "Not connected. Your GitHub email must match this account's email."}
                 </div>
               </div>
@@ -144,36 +145,36 @@ function AccountPage() {
             </div>
             {unlink.isError && (
               // Better Auth refuses to remove the last way into an account.
-              <p role="alert" className="px-2.5 pb-2.5 text-[var(--er)]">
+              <p role="alert" className="px-5 pb-4 text-[var(--er)]">
                 {(unlink.error as Error).message}
               </p>
             )}
-          </Box>
+          </SettingsSectionCard>
         )}
 
-        <Box>
-          <BoxHeader>
-            Sessions
-            <button
-              type="button"
-              className={`${btn} ml-auto`}
-              onClick={() => revokeOthers.mutate()}
-              disabled={revokeOthers.isPending || rows.length < 2}
-            >
-              <LogOut size={12} />
-              Sign out other sessions
+        <SettingsSectionCard
+          title="Sessions"
+          description="Browsers signed in to your account."
+          actions={
+            <button type="button" className={btn} onClick={() => revokeOthers.mutate()} disabled={revokeOthers.isPending || rows.length < 2}>
+              <LogOut />
+              Sign out others
             </button>
-          </BoxHeader>
+          }
+        >
           {sessions.isError ? (
-            <p className="p-2.5 text-[var(--er)]">Failed to load sessions</p>
+            <p className="px-5 py-4 text-[var(--er)]">Failed to load sessions</p>
           ) : rows.length === 0 ? (
-            <p className="p-2.5 text-[var(--mu)]">No sessions.</p>
+            <p className="px-5 py-4 text-[var(--mu)]">No sessions.</p>
           ) : (
             rows.map((s) => (
-              <div key={s.id} className="flex items-center gap-2 border-b border-[var(--bd)] px-2.5 py-2 last:border-b-0">
+              <div key={s.id} className="flex items-center gap-3 border-b border-[var(--bd)] px-5 py-3 last:border-b-0">
+                <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--hv)] text-[var(--mu)]">
+                  <Monitor size={16} />
+                </span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[var(--tx)]">{s.userAgent || "Unknown browser"}</div>
-                  <div className="text-[var(--mu)]">
+                  <div className="text-xs text-[var(--mu)]">
                     {s.ipAddress ? `${s.ipAddress} · ` : ""}started <RelativeTime date={s.createdAt} /> · expires{" "}
                     {/* RelativeTime only reads backwards; an expiry is in the future, so show the date. */}
                     <time dateTime={new Date(s.expiresAt).toISOString()}>{new Date(s.expiresAt).toLocaleDateString()}</time>
@@ -185,8 +186,8 @@ function AccountPage() {
               </div>
             ))
           )}
-        </Box>
-      </div>
+        </SettingsSectionCard>
+      </UserSettingsLayout>
     </>
   );
 }

@@ -1,20 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Download } from "lucide-react";
+import { Download, FileCode2, Link2 } from "lucide-react";
+import { segment, segmented } from "@/components/controls";
 import { useEffect, useMemo, useState } from "react";
+import { CollapsibleHeader, CompactBar, CompactTitle } from "@/components/sticky-toolbar";
 import { AppLink } from "@/components/app-link";
 import { Markdown } from "@/components/markdown";
 import { NotFound } from "@/components/not-found";
-import { RelativeTime } from "@/components/relative-time";
 import { api, ApiError } from "@/lib/api";
 import { languageFor, languageLabel } from "@/lib/language";
-import { blobHref, commitsHref, formatBytes, isImage, isMarkdown, looksBinary, MAX_VIEW_BYTES, rawPath, rawUrl, splitMessage, treeHref } from "@/lib/repo-paths";
-import { cn } from "@/lib/utils";
-import { Author, Box, BoxHeader, Sha, headerLink } from "./bits";
+import { blobHref, commitsHref, formatBytes, isImage, isMarkdown, looksBinary, MAX_VIEW_BYTES, rawPath, rawUrl, treeHref } from "@/lib/repo-paths";
+import { Box, BoxHeader } from "./bits";
 import { CodePanel, splitLines } from "./code-panel";
-import { copyText } from "./clone-box";
+import { CopyButton } from "./clone-box";
 import { repoKey, useLastCommit } from "./use-repo";
-import { useTree } from "./tree-view";
+import { LastCommitStrip, toolLink, useTree } from "./tree-view";
 
 type Content = { kind: "text"; text: string } | { kind: "binary" };
 
@@ -57,11 +57,11 @@ export function BlobView({ owner, repo, gitRef, path }: { owner: string; repo: s
   const md = isMarkdown(name);
   const top = last.data;
   const download = (
-    <p className="flex items-center gap-2 px-3.5 py-6 text-[var(--mu)]">
-      <Download size={13} strokeWidth={1.5} />
+    <p className="flex flex-col items-center gap-2 px-6 py-12 text-center text-[var(--mu)]">
+      <Download size={20} />
       <span>
         {tooBig ? `This file is too large to show (${formatBytes(size)}).` : "This is a binary file."}{" "}
-        <a href={rawUrl(owner, repo, gitRef, path)} download={name} className="text-[var(--lk)]">
+        <a href={rawUrl(owner, repo, gitRef, path)} download={name} className="font-medium text-[var(--lk)] hover:underline">
           Download raw ({formatBytes(size)})
         </a>
       </span>
@@ -71,73 +71,77 @@ export function BlobView({ owner, repo, gitRef, path }: { owner: string; repo: s
   let body;
   if (image) {
     body = (
-      <div className="flex justify-center bg-[var(--bg)] p-3.5">
+      <div className="flex justify-center bg-[repeating-conic-gradient(var(--hd)_0_25%,var(--pn)_0_50%)] bg-[length:16px_16px] p-6">
         <img src={rawUrl(owner, repo, gitRef, path)} alt={name} className="max-h-[600px] max-w-full" />
       </div>
     );
   } else if (tooBig) body = download;
-  else if (content.isLoading) body = <p className="px-3.5 py-3 text-[var(--mu)]">Loading…</p>;
-  else if (content.error) body = <p className="px-3.5 py-3 text-[var(--er)]">{content.error.message}</p>;
+  else if (content.isLoading) body = <p className="px-4 py-6 text-[var(--mu)]">Loading…</p>;
+  else if (content.error) body = <p className="px-4 py-6 text-[var(--er)]">{content.error.message}</p>;
   else if (content.data?.kind === "binary") body = download;
   else if (content.data?.kind === "text") {
     body =
       md && mode === "preview" ? (
-        <Markdown content={content.data.text} className="prose-md px-3 py-2.5 md:px-5 md:pb-4 md:pt-3.5" />
+        <Markdown content={content.data.text} className="prose-md px-4 py-5 md:px-8 md:py-7" />
       ) : (
         <CodePanel code={content.data.text} filename={name} cacheKey={`${tree.data.commit}:${path}`} />
       );
   }
 
-  const toggle = (id: "preview" | "code", label: string) => (
-    <button type="button" onClick={() => setMode(id)} className={cn(headerLink, mode === id && "font-semibold text-[var(--tx)]")}>
-      {label}
-    </button>
+  const text = content.data?.kind === "text" ? content.data.text : null;
+  const facts = [lineCount !== null && `${lineCount} ${lineCount === 1 ? "line" : "lines"}`, formatBytes(size), !image && text !== null && languageLabel(languageFor(name))].filter(Boolean);
+
+  const compact = (
+    <CompactBar
+      actions={
+        <>
+          <a href={rawUrl(owner, repo, gitRef, path)} className={toolLink}>
+            Raw
+          </a>
+          {text !== null && <CopyButton text={text} what="File contents copied" label="Copy file contents" className="size-6" />}
+        </>
+      }
+    >
+      <FileCode2 size={16} className="shrink-0 text-[var(--mu)]" />
+      <code className="hidden shrink-0 rounded-md bg-[var(--hd)] px-1.5 py-px text-xs text-[var(--mu)] sm:inline">{gitRef}</code>
+      <CompactTitle className="mono text-[13px] font-normal">
+        <span className="text-[var(--mu)]">{path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : ""}</span>
+        <span className="font-semibold">{name}</span>
+      </CompactTitle>
+      <span className="mono hidden shrink-0 text-xs text-[var(--mu)] lg:inline">{facts.join(" · ")}</span>
+    </CompactBar>
   );
 
   return (
     <Box>
-      <BoxHeader>
-        {top ? (
-          <>
-            <Author name={top.author.name} className="shrink-0 font-semibold text-[var(--tx)]" />
-            <AppLink href={`/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commit/${top.sha}`} className="min-w-0 truncate text-[var(--tx)] hover:underline">
-              {splitMessage(top.message).title}
-            </AppLink>
-            <span className="ml-auto flex shrink-0 items-center gap-2.5">
-              <Sha owner={owner} repo={repo} sha={top.sha} />
-              <RelativeTime date={top.committer.date} className="hidden sm:inline" />
-            </span>
-          </>
-        ) : (
-          <span>{name}</span>
+      <CollapsibleHeader compact={compact}>
+      <LastCommitStrip owner={owner} repo={repo} commit={top} historyHref={`${commitsHref(owner, repo, gitRef)}?path=${encodeURIComponent(path)}`} fallback={name} />
+      <BoxHeader className="min-h-11 bg-[var(--pn)]">
+        {md && text !== null && (
+          <span className={segmented} role="group" aria-label="View">
+            <button type="button" aria-pressed={mode === "preview"} onClick={() => setMode("preview")} className={segment}>
+              Preview
+            </button>
+            <button type="button" aria-pressed={mode === "code"} onClick={() => setMode("code")} className={segment}>
+              Code
+            </button>
+          </span>
         )}
-      </BoxHeader>
-      <BoxHeader>
-        <b className="font-semibold text-[var(--tx)]">{name}</b>
-        {lineCount !== null && <span className="hidden sm:inline">{lineCount} lines</span>}
-        <span className="hidden sm:inline">· {formatBytes(size)}</span>
-        {!image && content.data?.kind === "text" && <span className="hidden sm:inline">· {languageLabel(languageFor(name))}</span>}
-        <span className="ml-auto flex shrink-0 gap-2.5">
-          {md && content.data?.kind === "text" && (
-            <>
-              {toggle("preview", "Preview")}
-              {toggle("code", "Code")}
-            </>
-          )}
-          <a href={rawUrl(owner, repo, gitRef, path)} className={headerLink}>
+        <span className="mono min-w-0 truncate text-xs text-[var(--mu)]">{facts.join("  ·  ")}</span>
+        <span className="ml-auto flex shrink-0 items-center gap-0.5">
+          <a href={rawUrl(owner, repo, gitRef, path)} className={toolLink}>
             Raw
           </a>
-          <AppLink href={`${commitsHref(owner, repo, gitRef)}?path=${encodeURIComponent(path)}`} className={cn(headerLink, "hidden sm:inline")}>
-            History
+          {text !== null && <CopyButton text={text} what="File contents copied" label="Copy file contents" className="size-6" />}
+          <a href={rawUrl(owner, repo, gitRef, path)} download={name} aria-label="Download" title="Download" className={`${toolLink} px-1.5`}>
+            <Download size={14} />
+          </a>
+          <AppLink href={blobHref(owner, repo, tree.data.commit, path)} aria-label="Permalink" title="Permalink to this commit" className={`${toolLink} hidden px-1.5 sm:inline-flex`}>
+            <Link2 size={14} />
           </AppLink>
-          <AppLink href={blobHref(owner, repo, tree.data.commit, path)} className={cn(headerLink, "hidden sm:inline")}>
-            Permalink
-          </AppLink>
-          <button type="button" onClick={() => void copyText(path, "Path copied")} className={cn(headerLink, "hidden md:inline")}>
-            Copy path
-          </button>
         </span>
       </BoxHeader>
+      </CollapsibleHeader>
       {body}
     </Box>
   );

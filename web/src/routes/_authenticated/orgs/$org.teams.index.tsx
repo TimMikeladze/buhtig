@@ -1,8 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { ChevronRight, UsersRound } from "lucide-react";
 import { useState } from "react";
 import { AppLink } from "@/components/app-link";
 import { btnPrimary, input } from "@/components/controls";
+import { EmptyState } from "@/components/empty-state";
 import { FieldLabel, orgHref } from "@/components/org/org-header";
 import { Denied, OrgScreen } from "@/components/org/org-screen";
 import { orgKey, useOrgRole, useTeams } from "@/components/org/use-org";
@@ -51,13 +53,17 @@ function Teams({ org, me }: { org: string; me: string }) {
             {teams.data.length} {teams.data.length === 1 ? "team" : "teams"}
           </b>
         </BoxHeader>
-        {teams.data.length === 0 && <p className="px-2.5 py-3 text-[var(--mu)]">No teams yet.</p>}
+        {teams.data.length === 0 && <EmptyState icon={UsersRound} title="No teams yet" description="Teams group members and grant them access to repositories." />}
         {teams.data.map((t) => (
-          <AppLink key={t.id} href={orgHref(org, `/teams/${t.id}`)} className="flex min-h-6 items-center gap-3 border-b border-[var(--bd)] px-2.5 py-[3px] last:border-b-0 hover:bg-[var(--hd)]">
-            <span className="min-w-0 flex-1 truncate">
-              <span className="font-semibold text-[var(--lk)]">{t.name}</span>
-              {t.description && <span className="text-[var(--mu)]"> {t.description}</span>}
+          <AppLink key={t.id} href={orgHref(org, `/teams/${t.id}`)} className="group flex min-h-14 items-center gap-3 border-b border-[var(--bd)] px-4 py-2.5 transition-colors last:border-b-0 hover:bg-[var(--hd)]">
+            <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-[var(--hv)] text-[var(--mu)]">
+              <UsersRound size={16} />
             </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold text-[var(--tx)] group-hover:text-[var(--lk)]">{t.name}</span>
+              <span className="block truncate text-xs text-[var(--mu)]">{t.description || "No description"}</span>
+            </span>
+            <ChevronRight size={15} className="shrink-0 text-[var(--mu)]" />
           </AppLink>
         ))}
       </Box>
@@ -67,7 +73,7 @@ function Teams({ org, me }: { org: string; me: string }) {
             <b className="font-semibold text-[var(--tx)]">New team</b>
           </BoxHeader>
           <form
-            className="flex flex-wrap items-end gap-2 p-2.5"
+            className="flex flex-wrap items-end gap-2 p-4"
             onSubmit={(e) => {
               e.preventDefault();
               if (name.trim()) create.mutate();

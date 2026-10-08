@@ -1,12 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { btnPrimary, input } from "@/components/controls";
+import { btnDanger, btnPrimary, input } from "@/components/controls";
 import { MemberList } from "@/components/org/member-list";
 import { FieldLabel } from "@/components/org/org-header";
 import { Denied, OrgScreen } from "@/components/org/org-screen";
 import { orgKey, useOrgMembers, useOrgRole } from "@/components/org/use-org";
-import { Box, BoxHeader } from "@/components/repo/bits";
+import { SettingsSectionCard } from "@/components/settings/settings-layout";
 import { ApiError, api } from "@/lib/api";
 import type { Org } from "@/lib/types";
 
@@ -30,7 +30,7 @@ function Settings({ org, me }: { org: Org; me: string }) {
   if (loading) return <p className="text-[var(--mu)]">Loading…</p>;
   if (role !== "owner") return <Denied>Only owners of {org.name} can change its settings.</Denied>;
   return (
-    <div className="max-w-[760px]">
+    <div className="max-w-[820px]">
       <Profile org={org} />
       {members.error instanceof ApiError ? (
         <p className="text-[var(--er)]">{members.error.message}</p>
@@ -52,12 +52,9 @@ function Profile({ org }: { org: Org }) {
     },
   });
   return (
-    <Box>
-      <BoxHeader>
-        <b className="font-semibold text-[var(--tx)]">Profile</b>
-      </BoxHeader>
+    <SettingsSectionCard title="Profile" description="How the organization appears to people.">
       <form
-        className="space-y-2 p-2.5"
+        className="space-y-5 p-5"
         onSubmit={(e) => {
           e.preventDefault();
           save.mutate();
@@ -65,8 +62,8 @@ function Profile({ org }: { org: Org }) {
       >
         <div>
           <FieldLabel htmlFor="org-name">Name</FieldLabel>
-          <input id="org-name" className={`${input} opacity-70`} value={org.name} readOnly aria-describedby="org-name-note" />
-          <p id="org-name-note" className="mt-0.5 text-[11px] text-[var(--mu)]">
+          <input id="org-name" className={`${input} bg-[var(--hd)]! text-[var(--mu)]`} value={org.name} readOnly aria-describedby="org-name-note" />
+          <p id="org-name-note" className="mt-1 text-xs text-[var(--mu)]">
             An org's name is part of every repository URL and can't be changed.
           </p>
         </div>
@@ -78,11 +75,11 @@ function Profile({ org }: { org: Org }) {
           <button type="submit" className={btnPrimary} disabled={save.isPending || description === org.description}>
             Save
           </button>
-          {save.isSuccess && description === org.description && <span className="text-[11px] text-[var(--ok)]">Saved</span>}
+          {save.isSuccess && description === org.description && <span className="text-xs text-[var(--ok)]">Saved</span>}
           {save.error && <span className="text-[var(--er)]">{save.error.message}</span>}
         </div>
       </form>
-    </Box>
+    </SettingsSectionCard>
   );
 }
 
@@ -100,18 +97,14 @@ function DangerZone({ org }: { org: Org }) {
     },
   });
   return (
-    <Box className="border-[var(--er)]">
-      <BoxHeader>
-        <b className="font-semibold text-[var(--er)]">Danger zone</b>
-      </BoxHeader>
+    <SettingsSectionCard danger title="Danger zone" description={`Deleting ${org.name} removes its teams, memberships and every repository it owns, including the files on disk. This can't be undone.`}>
       <form
-        className="space-y-2 p-2.5"
+        className="space-y-2 p-5"
         onSubmit={(e) => {
           e.preventDefault();
           if (typed === org.name) remove.mutate();
         }}
       >
-        <p className="text-[var(--mu)]">Deleting {org.name} removes its teams, memberships and every repository it owns, including the files on disk. This can't be undone.</p>
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1 basis-[200px]">
             <FieldLabel htmlFor="org-delete">Type {org.name} to confirm</FieldLabel>
@@ -120,13 +113,13 @@ function DangerZone({ org }: { org: Org }) {
           <button
             type="submit"
             disabled={typed !== org.name || remove.isPending}
-            className="inline-flex h-[22px] items-center rounded-[3px] border border-[var(--er)] bg-[var(--pn)] px-2 font-bold text-[var(--er)] hover:bg-[var(--hd)] disabled:pointer-events-none disabled:opacity-50"
+            className={btnDanger}
           >
             Delete organization
           </button>
         </div>
         {remove.error && <p className="text-[var(--er)]">{remove.error.message}</p>}
       </form>
-    </Box>
+    </SettingsSectionCard>
   );
 }

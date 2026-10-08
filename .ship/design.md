@@ -1,3 +1,5 @@
+> **Superseded by `docs/ui-v2-spec.md` (UI v2).** Kept for history; the token names carry over.
+
 <!-- design system v1, from T4's pick (/Users/tim/workspace/bunhub/.taste/rounds/code/20260919-064903-3c1fff/candidates/c3.html) -->
 
 # bunhub Design System

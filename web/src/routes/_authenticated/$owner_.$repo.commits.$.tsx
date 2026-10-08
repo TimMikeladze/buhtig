@@ -20,7 +20,15 @@ function CommitsPage() {
     <>
       <RepoBar>
         <RefSwitcher owner={owner} repo={repo} current={ref} defaultBranch={data?.default_branch ?? ""} hrefFor={(r) => commitsHref(owner, repo, r)} />
-        <span className="text-[var(--mu)]">{path ? <>History of <b className="font-semibold text-[var(--tx)]">{path}</b></> : "Commits"}</span>
+        <h1 className="min-w-0 truncate text-[15px] text-[var(--mu)]">
+          {path ? (
+            <>
+              History for <b className="mono text-[13px] font-semibold text-[var(--tx)]">{path}</b>
+            </>
+          ) : (
+            <b className="font-semibold text-[var(--tx)]">Commits</b>
+          )}
+        </h1>
       </RepoBar>
       <RepoBody>
         <CommitList owner={owner} repo={repo} gitRef={ref} path={path} />

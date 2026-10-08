@@ -6,12 +6,13 @@ import { btn, btnPrimary, input } from "@/components/controls";
 import { MarkdownEditor } from "@/components/issues/editor";
 import { AssigneesSection, LabelsSection } from "@/components/issues/sidebar";
 import { issuesKey, useAssignable, useLabels } from "@/components/issues/use-issues";
-import { Box } from "@/components/repo/bits";
-import { RepoBody } from "@/components/repo/repo-bar";
+import { Avatar } from "@/components/avatar";
+import { container, RepoBody } from "@/components/repo/repo-bar";
 import { useRepo } from "@/components/repo/use-repo";
 import { api, repoPath } from "@/lib/api";
 import { canTriage, toggle } from "@/lib/issues";
 import type { Issue } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/$owner_/$repo/issues/new")({
   component: NewIssuePage,
@@ -46,22 +47,35 @@ function NewIssuePage() {
 
   return (
     <>
-      <div className="border-b border-[var(--bd)] px-2.5 py-2 md:px-3.5">
-        <h1 className="text-sm font-semibold md:text-[15px]">New issue</h1>
+      <div className={cn(container, "pt-6 pb-4")}>
+        <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.015em] md:text-2xl">New issue</h1>
+        <p className="mt-1 text-[13px] text-[var(--mu)]">
+          in <span className="font-medium text-[var(--tx)]">{owner}/{name}</span>
+        </p>
       </div>
-      <RepoBody className="pt-3">
+      <div className="border-t border-[var(--bd)]">
+      <RepoBody className="pt-6">
         <form
-          className="grid gap-3.5 md:grid-cols-[minmax(0,1fr)_280px]"
+          className="grid gap-8 md:grid-cols-[minmax(0,1fr)_256px]"
           onSubmit={(e) => {
             e.preventDefault();
             submit();
           }}
         >
-          <div className="min-w-0 space-y-2">
-            <input aria-label="Title" placeholder="Title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} className={input} maxLength={1000} />
-            <MarkdownEditor label="Description" value={body} onChange={setBody} placeholder="Describe the issue (markdown)" onSubmit={submit} minRows={10} />
+          <div className="relative min-w-0 space-y-3 sm:pl-12">
+            <span className="absolute top-0 left-0 hidden sm:block">
+              <Avatar username={user.username} size={32} />
+            </span>
+            <label className="block">
+              <span className="mb-1.5 block text-[13px] font-semibold text-[var(--tx)]">Title</span>
+              <input aria-label="Title" placeholder="A short, specific summary" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} className={cn(input, "h-9 text-[14px]")} maxLength={1000} />
+            </label>
+            <div>
+              <span className="mb-1.5 block text-[13px] font-semibold text-[var(--tx)]">Description</span>
+              <MarkdownEditor label="Description" value={body} onChange={setBody} placeholder="What happened, what you expected, how to reproduce" onSubmit={submit} minRows={10} />
+            </div>
             {create.error && <p className="text-[var(--er)]">{create.error.message}</p>}
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 pt-1">
               <AppLink href={`${base}/issues`} className={btn}>
                 Cancel
               </AppLink>
@@ -71,8 +85,8 @@ function NewIssuePage() {
             </div>
           </div>
           {triage && (
-            <aside className="min-w-0">
-              <Box>
+            <aside className="min-w-0 border-t border-[var(--bd)] pt-6 md:border-0 md:pt-0">
+              <div>
                 <AssigneesSection
                   assignees={assigned.map((u) => ({ id: u, username: u }))}
                   candidates={candidates}
@@ -86,11 +100,12 @@ function NewIssuePage() {
                   onToggle={(n) => setPicked((p) => toggle(p, n))}
                   manageHref={`${base}/labels`}
                 />
-              </Box>
+              </div>
             </aside>
           )}
         </form>
       </RepoBody>
+      </div>
     </>
   );
 }

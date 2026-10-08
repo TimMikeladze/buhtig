@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { ArrowRight, Check, CircleDashed, Eye, FileDiff, GitMerge, GitPullRequestClosed, GitPullRequestDraft, MessageSquare } from "lucide-react";
 import { AppLink } from "@/components/app-link";
 import { Avatar } from "@/components/avatar";
 import { btn } from "@/components/controls";
@@ -12,12 +13,12 @@ import { ReviewBox } from "@/components/pulls/review-box";
 import { ReviewCard } from "@/components/pulls/review-card";
 import { pullsKey, useProtections, usePull, usePullComments, usePullReviews } from "@/components/pulls/use-pulls";
 import { RelativeTime } from "@/components/relative-time";
-import { Box, Dot } from "@/components/repo/bits";
 import { useRepo } from "@/components/repo/use-repo";
 import { api, repoPath } from "@/lib/api";
 import { canEditText, canTriage } from "@/lib/issues";
 import { REVIEW_LABEL, reviewerStandings } from "@/lib/pulls";
 import type { Comment, Review } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/$owner_/$repo/pull/$number/")({
   component: ConversationPage,
@@ -72,9 +73,9 @@ function ConversationPage() {
   const editError = edit.error?.message;
 
   return (
-    <div className="grid gap-3.5 md:grid-cols-[minmax(0,1fr)_280px]">
+    <div className="grid gap-8 md:grid-cols-[minmax(0,1fr)_256px]">
       <div className="min-w-0">
-        <Timeline rail={false}>
+        <Timeline>
           <CommentCard
             author={pr.user.username}
             createdAt={pr.created_at}
@@ -107,22 +108,20 @@ function ConversationPage() {
               return r.body.trim() ? (
                 <ReviewCard key={`r${r.id}`} review={r} id={`review-${r.id}`} />
               ) : (
-                <TimelineEvent key={`r${r.id}`} tone={r.state === "APPROVED" ? "ok" : r.state === "CHANGES_REQUESTED" ? "error" : "warn"}>
+                <TimelineEvent key={`r${r.id}`} tone={r.state === "APPROVED" ? "ok" : r.state === "CHANGES_REQUESTED" ? "error" : "warn"} icon={r.state === "CHANGES_REQUESTED" ? FileDiff : undefined}>
                   <b className="font-semibold text-[var(--tx)]">{r.user.username}</b> {REVIEW_LABEL[r.state]} <RelativeTime date={r.submitted_at} />
                 </TimelineEvent>
               );
             }
             return (
-              <TimelineEvent key={it.kind} tone={it.kind === "merged" ? "merged" : "error"}>
+              <TimelineEvent key={it.kind} tone={it.kind === "merged" ? "merged" : "error"} icon={it.kind === "merged" ? GitMerge : GitPullRequestClosed}>
                 <b className="font-semibold text-[var(--tx)]">{it.kind === "merged" ? "Merged" : "Closed"}</b>
                 {it.kind === "merged" && pr.merged_by && ` by ${pr.merged_by.username}`} <RelativeTime date={it.at} />
               </TimelineEvent>
             );
           })}
-        </Timeline>
-        <MergeBox owner={owner} repo={name} pr={pr} permission={permission} protections={protections.data} />
-        {pr.state === "open" && <ReviewBox owner={owner} repo={name} number={number} permission={permission} isAuthor={pr.user.username === user.username} />}
-        <Timeline>
+          <MergeBox owner={owner} repo={name} pr={pr} permission={permission} protections={protections.data} />
+          {pr.state === "open" && <ReviewBox gutter owner={owner} repo={name} number={number} permission={permission} isAuthor={pr.user.username === user.username} />}
           <Composer
             author={user.username}
             onSubmit={(body) => write(() => api.post(repoPath(owner, name, `/pulls/${number}/comments`), { body }))}
@@ -135,9 +134,11 @@ function ConversationPage() {
                     className={btn}
                     onClick={() => void write(() => api.patch(repoPath(owner, name, `/pulls/${number}`), { draft: !pr.draft })).catch(() => undefined)}
                   >
+                    {pr.draft ? <Eye /> : <GitPullRequestDraft />}
                     {pr.draft ? "Ready for review" : "Convert to draft"}
                   </button>
                   <button type="button" className={btn} onClick={() => void write(() => api.post(repoPath(owner, name, `/pulls/${number}/close`))).catch(() => undefined)}>
+                    <GitPullRequestClosed className="text-[var(--er)]" />
                     Close pull request
                   </button>
                 </>
@@ -146,8 +147,8 @@ function ConversationPage() {
           />
         </Timeline>
       </div>
-      <aside className="mt-1.5 min-w-0">
-        <Box>
+      <aside className="min-w-0 border-t border-[var(--bd)] pt-6 md:border-0 md:pt-0">
+        <div>
           <SideSection
             title="Reviewers"
             action={
@@ -172,21 +173,28 @@ function ConversationPage() {
           >
             {pr.requested_reviewers.length > 0
               ? pr.requested_reviewers.map((name) => (
-                  <div key={name} className="flex items-center gap-1.5 py-[2px]">
-                    <Avatar username={name} className="size-[14px] text-[9px]" />
-                    <span className="min-w-0 flex-1 truncate text-[var(--tx)]">{name}</span>
-                    <span className="shrink-0 text-[11px] text-[var(--mu)]">awaiting review</span>
+                  <div key={name} className="flex items-center gap-2 py-1">
+                    <Avatar username={name} size={20} />
+                    <span className="min-w-0 flex-1 truncate font-medium text-[var(--tx)]">{name}</span>
+                    <span className="flex shrink-0 items-center gap-1 text-xs text-[var(--wn)]" title="Awaiting review">
+                      <CircleDashed size={13} strokeWidth={2.25} aria-hidden /> pending
+                    </span>
                   </div>
                 ))
               : standings.length === 0 && <p className="text-[var(--mu)]">No reviews yet</p>}
             {standings.length > 0 && (
-              <div className="mt-1.5 border-t border-[var(--bd)] pt-1.5">
+              <div className={pr.requested_reviewers.length > 0 ? "mt-1.5 border-t border-[var(--bd)] pt-1.5" : undefined}>
                 {standings.map((s) => (
-                  <div key={s.username} className="flex items-center gap-1.5 py-[2px]">
-                    <Avatar username={s.username} className="size-[14px] text-[9px]" />
-                    <span className="min-w-0 flex-1 truncate text-[var(--tx)]">{s.username}</span>
-                    <span className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--mu)]">
-                      <Dot tone={s.state === "approved" ? "ok" : s.state === "changes_requested" ? "error" : "warn"} />
+                  <div key={s.username} className="flex items-center gap-2 py-1">
+                    <Avatar username={s.username} size={20} />
+                    <span className="min-w-0 flex-1 truncate font-medium text-[var(--tx)]">{s.username}</span>
+                    <span
+                      className={cn(
+                        "flex shrink-0 items-center gap-1 text-xs",
+                        s.state === "approved" ? "text-[var(--ok)]" : s.state === "changes_requested" ? "text-[var(--er)]" : "text-[var(--mu)]",
+                      )}
+                    >
+                      {s.state === "approved" ? <Check size={13} strokeWidth={2.5} aria-hidden /> : s.state === "changes_requested" ? <FileDiff size={13} strokeWidth={2.25} aria-hidden /> : <MessageSquare size={13} aria-hidden />}
                       {s.state === "approved" ? "approved" : s.state === "changes_requested" ? "changes requested" : "commented"}
                     </span>
                   </div>
@@ -208,36 +216,38 @@ function ConversationPage() {
             manageHref={`${base}/labels`}
             chipHref={(l) => `${base}/issues?labels=${encodeURIComponent(l.name)}`}
           />
-          <SideSection title={`Participants ${participants.length}`}>
-            <div className="flex flex-wrap gap-1">
+          <SideSection title={`${participants.length} ${participants.length === 1 ? "participant" : "participants"}`}>
+            <div className="flex flex-wrap gap-1.5">
               {participants.map((p) => (
                 <span key={p} title={p}>
-                  <Avatar username={p} className="size-[14px] text-[9px]" />
+                  <Avatar username={p} size={24} />
                 </span>
               ))}
             </div>
           </SideSection>
           <SideSection title="Branches">
-            <p className="truncate text-[var(--mu)]">
+            <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-[var(--mu)]">
               {pr.head.repo && pr.head.repo !== `${owner}/${name}` ? (
                 <>
-                  <AppLink href={`/${pr.head.repo}`} className="font-semibold text-[var(--lk)]">
+                  <AppLink href={`/${pr.head.repo}`} className="mono truncate text-xs text-[var(--lk)] hover:underline">
                     {pr.head.label}
-                  </AppLink>{" "}
-                  → {pr.base.ref}
+                  </AppLink>
+                  <ArrowRight size={13} aria-hidden />
+                  <span className="mono text-xs text-[var(--tx)]">{pr.base.ref}</span>
                 </>
               ) : (
                 <>
-                  <AppLink href={`${base}/tree/${pr.head.ref.split("/").map(encodeURIComponent).join("/")}`} className="text-[var(--lk)]">
+                  <AppLink href={`${base}/tree/${pr.head.ref.split("/").map(encodeURIComponent).join("/")}`} className="mono truncate text-xs text-[var(--lk)] hover:underline">
                     {pr.head.ref}
-                  </AppLink>{" "}
-                  → {pr.base.ref}
+                  </AppLink>
+                  <ArrowRight size={13} aria-hidden />
+                  <span className="mono text-xs text-[var(--tx)]">{pr.base.ref}</span>
                 </>
               )}
             </p>
           </SideSection>
-        </Box>
-        {editError && <p className="text-[var(--er)]">{editError}</p>}
+        </div>
+        {editError && <p className="mt-2 text-[var(--er)]">{editError}</p>}
       </aside>
     </div>
   );

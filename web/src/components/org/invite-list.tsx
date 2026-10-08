@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { btnPrimary, btnSmDanger, input } from "@/components/controls";
+import { Avatar } from "@/components/avatar";
 import { Box, BoxHeader, Pill } from "@/components/repo/bits";
 import { RelativeTime } from "@/components/relative-time";
 import { api } from "@/lib/api";
@@ -40,7 +41,7 @@ export function InviteList({ org }: { org: string }) {
         <span className="ml-auto text-[var(--mu)]">{pending.length} pending</span>
       </BoxHeader>
       <form
-        className="flex flex-wrap gap-1.5 border-b border-[var(--bd)] px-2.5 py-2"
+        className="flex flex-wrap gap-2 border-b border-[var(--bd)] px-4 py-3"
         onSubmit={(e) => {
           e.preventDefault();
           invite.mutate({ username, role });
@@ -50,7 +51,7 @@ export function InviteList({ org }: { org: string }) {
           className={`${input} max-w-[200px]`}
           value={username}
           onChange={(e) => setUsername(e.target.value)}
-          placeholder="username to invite"
+          placeholder="Username to invite"
           aria-label="Username to invite"
           required
         />
@@ -68,13 +69,14 @@ export function InviteList({ org }: { org: string }) {
         )}
       </form>
       {pending.length === 0 ? (
-        <p className="px-2.5 py-2 text-[var(--mu)]">Nobody is waiting on an invitation.</p>
+        <p className="px-4 py-3 text-[var(--mu)]">Nobody is waiting on an invitation.</p>
       ) : (
         pending.map((i) => (
-          <div key={i.id} className="flex items-center gap-2 border-b border-[var(--bd)] px-2.5 py-2 last:border-b-0">
-            <span className="text-[var(--tx)]">{i.username ?? i.email}</span>
-            <Pill>{i.role}</Pill>
-            <span className="text-[var(--mu)]">
+          <div key={i.id} className="flex items-center gap-2 border-b border-[var(--bd)] px-4 py-3 last:border-b-0">
+            <Avatar username={i.username ?? i.email ?? "?"} size={24} />
+            <span className="font-medium text-[var(--tx)]">{i.username ?? i.email}</span>
+            <Pill className="capitalize">{i.role}</Pill>
+            <span className="text-xs text-[var(--mu)]">
               invited <RelativeTime date={i.created_at} />
             </span>
             <button type="button" className={`${btnSmDanger} ml-auto`} onClick={() => cancel.mutate(i.id)} disabled={cancel.isPending}>

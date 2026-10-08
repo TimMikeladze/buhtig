@@ -1,21 +1,15 @@
-import { Dot } from "@/components/repo/bits";
+import { StateIcon, StatePill } from "@/components/state-icon";
+import type { StateKind } from "@/components/state-icon";
 import type { PullState } from "@/lib/pulls";
-import { cn } from "@/lib/utils";
 
-const TONE = { open: "ok", merged: "merged", closed: "error" } as const;
-const TEXT = { open: "Open", merged: "Merged", closed: "Closed" } as const;
+export const pullKind = (state: PullState, draft = false): StateKind => (state === "open" && draft ? "pr-draft" : `pr-${state}`);
 
-/** Dot colour is state: green open, purple merged, red closed. */
-export function PullDot({ state, className }: { state: PullState; className?: string }) {
-  return <Dot tone={TONE[state]} className={className} />;
+/** PR state as its icon: green open, purple merged, red closed, grey draft. */
+export function PullDot({ state, draft, className, size }: { state: PullState; draft?: boolean; className?: string; size?: number }) {
+  return <StateIcon kind={pullKind(state, draft)} className={className} size={size} />;
 }
 
-/** State pill: a bordered chip with the state dot, never a filled badge. */
-export function PullBadge({ state, className }: { state: PullState; className?: string }) {
-  return (
-    <span className={cn("inline-flex items-center gap-1 rounded-[9px] border border-[var(--bd)] px-2 text-[11px] font-semibold leading-[16px] text-[var(--tx)]", className)}>
-      <PullDot state={state} />
-      {TEXT[state]}
-    </span>
-  );
+/** Filled state pill for the PR header. */
+export function PullBadge({ state, draft, className }: { state: PullState; draft?: boolean; className?: string }) {
+  return <StatePill kind={pullKind(state, draft)} className={className} />;
 }

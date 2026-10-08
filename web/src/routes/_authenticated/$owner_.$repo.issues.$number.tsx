@@ -1,20 +1,23 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { MessageSquare } from "lucide-react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { CircleCheck, CircleDot, Pencil } from "lucide-react";
 import { useEffect, useState } from "react";
 import { btn, btnPrimary, input } from "@/components/controls";
 import { CommentCard, Composer, Timeline, TimelineEvent } from "@/components/issues/timeline";
-import { StateBadge } from "@/components/issues/state-badge";
+import { StateBadge, StateDot } from "@/components/issues/state-badge";
+import { CollapsibleHeader, CompactBar, CompactTitle } from "@/components/sticky-toolbar";
 import { AssigneesSection, LabelsSection, MilestoneSection } from "@/components/issues/sidebar";
 import { issuesKey, useAssignable, useComments, useIssue, useLabels } from "@/components/issues/use-issues";
 import { useMilestones, useSetMilestone } from "@/components/milestones/use-milestones";
 import { NotFound } from "@/components/not-found";
 import { RelativeTime } from "@/components/relative-time";
-import { Box } from "@/components/repo/bits";
-import { RepoBody } from "@/components/repo/repo-bar";
+import { container, RepoBody } from "@/components/repo/repo-bar";
 import { useRepo } from "@/components/repo/use-repo";
 import { api, ApiError, repoPath } from "@/lib/api";
 import { canEditText, canTriage } from "@/lib/issues";
 import type { Comment, Issue } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/$owner_/$repo/issues/$number")({
   component: IssuePage,
@@ -56,8 +59,8 @@ function IssuePage() {
 
   if (!valid) return <NotFound />;
   if (issue.error instanceof ApiError && issue.error.isNotFound) return <NotFound />;
-  if (issue.error) return <p className="p-3.5 text-[var(--er)]">{issue.error.message}</p>;
-  if (!issue.data || isPull) return <p className="p-3.5 text-[var(--mu)]">Loading…</p>;
+  if (issue.error) return <p className={cn(container, "py-6 text-[var(--er)]")}>{issue.error.message}</p>;
+  if (!issue.data || isPull) return <p className={cn(container, "py-6 text-[var(--mu)]")}>Loading…</p>;
 
   const i: Issue = issue.data;
   const triage = canTriage(repo?.permission);
@@ -83,18 +86,33 @@ function IssuePage() {
     setEditingTitle(false);
   };
 
+  const compact = (
+    <CompactBar
+      actions={
+        <span className="inline-flex items-center gap-1 text-xs text-[var(--mu)]" title={`${i.comments} comments`}>
+          <MessageSquare size={14} /> {i.comments}
+        </span>
+      }
+    >
+      <StateDot state={i.state} />
+      <CompactTitle>
+        {i.title} <span className="font-normal text-[var(--mu)]">#{i.number}</span>
+      </CompactTitle>
+    </CompactBar>
+  );
+
   return (
     <>
-      <div className="border-b border-[var(--bd)] px-2.5 py-2 md:px-3.5">
+      <CollapsibleHeader compact={compact} className={cn(container, "pt-6 pb-4")}>
         {editingTitle ? (
           <form
-            className="flex items-center gap-2"
+            className="flex flex-wrap items-center gap-2"
             onSubmit={(e) => {
               e.preventDefault();
               void saveTitle().catch(() => undefined);
             }}
           >
-            <input aria-label="Title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} className={input} />
+            <input aria-label="Title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} className={cn(input, "h-9 min-w-[240px] flex-1 text-base")} />
             <button type="submit" className={btnPrimary} disabled={write.isPending || !title.trim()}>
               Save
             </button>
@@ -103,27 +121,28 @@ function IssuePage() {
             </button>
           </form>
         ) : (
-          <div className="flex items-start gap-2">
-            <h1 className="min-w-0 flex-1 text-sm font-semibold [overflow-wrap:anywhere] md:text-[15px]">
+          <div className="flex items-start gap-3">
+            <h1 className="min-w-0 flex-1 text-[22px] leading-tight font-semibold tracking-[-0.015em] [overflow-wrap:anywhere] md:text-2xl">
               {i.title} <span className="font-normal text-[var(--mu)]">#{i.number}</span>
             </h1>
             {canEdit && (
               <button type="button" className={btn} onClick={() => { setTitle(i.title); setEditingTitle(true); }}>
-                Edit
+                <Pencil /> Edit
               </button>
             )}
           </div>
         )}
-        <div className="mt-1 flex flex-wrap items-center gap-2 text-[var(--mu)]">
+        <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[13px] text-[var(--mu)]">
           <StateBadge state={i.state} />
           <span>
             <b className="font-semibold text-[var(--tx)]">{i.user.username}</b> opened this issue <RelativeTime date={i.created_at} /> · {i.comments} {i.comments === 1 ? "comment" : "comments"}
           </span>
         </div>
-        {write.error && <p className="mt-1.5 text-[var(--er)]">{write.error.message}</p>}
-      </div>
-      <RepoBody className="pt-3">
-        <div className="grid gap-3.5 md:grid-cols-[minmax(0,1fr)_280px]">
+        {write.error && <p className="mt-2 text-[var(--er)]">{write.error.message}</p>}
+      </CollapsibleHeader>
+      <div className="border-t border-[var(--bd)]">
+      <RepoBody className="pt-6">
+        <div className="grid gap-8 md:grid-cols-[minmax(0,1fr)_256px]">
           <div className="min-w-0">
             <Timeline>
               <CommentCard
@@ -150,8 +169,8 @@ function IssuePage() {
                     onDelete={() => run(() => api.delete(path(`/comments/${it.comment.id}`)))}
                   />
                 ) : (
-                  <TimelineEvent key="closed" tone="merged">
-                    <b className="font-semibold text-[var(--tx)]">Closed</b> <RelativeTime date={it.at} />
+                  <TimelineEvent key="closed" tone="merged" icon={CircleCheck}>
+                    <b className="font-semibold text-[var(--tx)]">Closed</b> this as completed <RelativeTime date={it.at} />
                   </TimelineEvent>
                 ),
               )}
@@ -161,6 +180,7 @@ function IssuePage() {
                 actions={
                   canEdit && (
                     <button type="button" className={btn} disabled={write.isPending} onClick={() => void setState().catch(() => undefined)}>
+                      {i.state === "open" ? <CircleCheck className="text-[var(--merged)]" /> : <CircleDot className="text-[var(--ok)]" />}
                       {i.state === "open" ? "Close issue" : "Reopen issue"}
                     </button>
                   )
@@ -168,8 +188,8 @@ function IssuePage() {
               />
             </Timeline>
           </div>
-          <aside className="min-w-0">
-            <Box>
+          <aside className="min-w-0 border-t border-[var(--bd)] pt-6 md:border-0 md:pt-0">
+            <div>
               <AssigneesSection assignees={i.assignees} candidates={candidates} canEdit={triage} onToggle={(u) => void toggleAssignee(u).catch(() => undefined)} />
               <MilestoneSection
                 milestone={i.milestone}
@@ -187,10 +207,11 @@ function IssuePage() {
                 manageHref={`${base}/labels`}
                 chipHref={(l) => `${base}/issues?labels=${encodeURIComponent(l.name)}`}
               />
-            </Box>
+            </div>
           </aside>
         </div>
       </RepoBody>
+      </div>
     </>
   );
 }

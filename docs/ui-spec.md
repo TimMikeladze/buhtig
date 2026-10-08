@@ -10,6 +10,7 @@ the binary but git. Everything in `docs/spec.md` still holds; this adds to it.
   `web/dist/` (gitignored). One `package.json` and one `bun.lock` at the root.
 - **Components:** shadcn/ui (Tailwind CSS v4 via `@tailwindcss/vite`,
   lucide-react icons). Light and dark mode: system default plus a toggle.
+  Visual design (tokens, type, components, command palette): `docs/ui-v2-spec.md`.
 - **Routing and data:** TanStack Router (typed routes) and TanStack Query.
   One typed API client, `web/src/lib/api.ts`; every screen goes through it.
 - **Server:** the existing Hono app. It serves the built UI; the UI uses only
