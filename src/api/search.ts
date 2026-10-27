@@ -62,8 +62,8 @@ searchRouter.get("/search", async (c) => {
   };
 
   let remote: Awaited<ReturnType<typeof remoteSearch>> | null = null;
-  if (parsed.source !== "here" && user) {
-    remote = await remoteSearch(db, raw, { ...parsed, type: kind });
+  if (parsed.source !== "here" && user?.is_admin) {
+    remote = await remoteSearch(db, raw, { ...parsed, type: kind }, true);
   }
   return c.json({
     q: raw,
@@ -78,10 +78,10 @@ searchRouter.get("/search", async (c) => {
 /** GitHub.com pass-through on its own, for the UI's remote-only mode. */
 searchRouter.get("/search/remote", async (c) => {
   const user = callerOf(c);
-  if (!user) throw forbidden("Sign in to search GitHub.com");
+  if (!user?.is_admin) throw forbidden("Admin access required to search with instance credentials");
   const { db } = ctxOf(c);
   const raw = (c.req.query("q") ?? "").trim();
-  return c.json(await remoteSearch(db, raw, parsedOf(raw)));
+  return c.json(await remoteSearch(db, raw, parsedOf(raw), true));
 });
 
 searchRouter.get("/admin/search/stats", (c) => {

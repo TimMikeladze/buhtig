@@ -1,6 +1,8 @@
 import { Database } from "bun:sqlite";
 import { createAuth, type Auth, type AuthConfig } from "../auth/better-auth.ts";
 import { migrations as allMigrations, type Migration } from "./migrations.ts";
+import { dirname } from "node:path";
+import { migrateRepoStorage } from "../git/storage.ts";
 
 export type { Migration };
 
@@ -40,6 +42,12 @@ export function openDb(path: string, list: Migration[] = allMigrations): Databas
  */
 export async function openData(path: string, cfg: AuthConfig = {}): Promise<{ db: Database; auth: Auth }> {
   const db = openDb(path);
-  const auth = await createAuth(db, cfg);
-  return { db, auth };
+  try {
+    const auth = await createAuth(db, cfg);
+    if (path !== ":memory:") await migrateRepoStorage(db, dirname(path));
+    return { db, auth };
+  } catch (err) {
+    db.close();
+    throw err;
+  }
 }

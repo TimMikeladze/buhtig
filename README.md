@@ -99,15 +99,15 @@ This is a demo: the data is deleted when it stops. Ctrl-C to stop.
 
 ### Accounts, sessions and CSRF
 
-Better Auth owns identity, mounted at `/api/auth` (the whole handler, so its routes are all there). The buhtig-shaped parts — the name rules, admin user management, orgs — stay on `/api/v1`.
+Better Auth handles sign-in, sessions, passwords and linked accounts at `/api/auth`. User and organization administration use `/api/v1`; raw Better Auth organization/admin mutations are rejected so they cannot bypass namespace and repository lifecycle rules. Usernames and display usernames cannot be changed through profile updates.
 
-- **Sign in** with `POST /api/auth/sign-in/username` `{username, password}`. It sets `buhtig.session_token`: `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` over https, 30-day expiry, stored hashed. `POST /api/auth/sign-out` ends it, and `GET /api/auth/get-session` returns the session or `200 null` when signed out (never a 401, so `/login` logs no console error).
+- **Sign in** with `POST /api/auth/sign-in/username` `{username, password}`. It sets `buhtig.session_token` (`__Secure-buhtig.session_token` when secure): `HttpOnly`, `SameSite=Lax`, `Path=/`, 30-day expiry, stored hashed. Sessions require HTTPS when `BUHTIG_TRUST_PROXY=1` or `NODE_ENV=production`; Docker and Fly set `NODE_ENV=production`. Development (`BUHTIG_DEV=1`) and demo mode keep HTTP cookies so local sign-in works. `POST /api/auth/sign-out` ends the session, and `GET /api/auth/get-session` returns the session or `200 null` when signed out (never a 401, so `/login` logs no console error).
 - **Change your own password**: `POST /api/auth/change-password` with `revokeOtherSessions: true`. **See and revoke sessions**: `GET /api/auth/list-sessions`, `POST /api/auth/revoke-session`, `POST /api/auth/revoke-other-sessions`. Both are on `/settings/account`.
 - **Sign in with GitHub** when the operator configured it: `POST /api/auth/sign-in/social` `{provider: "github"}`, callback `/api/auth/callback/github`, and a **Continue with GitHub** button on `/login`. `GET /api/v1/auth/providers` says which methods this instance offers. See *Sign in with GitHub* below.
 - Passwords are scrypt-hashed by Better Auth, minimum 8 characters. **There is no sign-up**: `/api/auth/sign-up/*` answers `EMAIL_PASSWORD_SIGN_UP_DISABLED`, and the only ways to make a user are `buhtig admin create-user` and an admin calling `POST /api/v1/admin/users`. Nobody can register on a public instance.
 - The `/api/v1` API accepts a Bearer token **or** the session cookie. Git endpoints never take the cookie.
 - **CSRF**: a cookie-authenticated `POST`, `PUT`, `PATCH` or `DELETE` to `/api/v1` must carry an `Origin` equal to the request's own origin (or `Sec-Fetch-Site: same-origin`), else `403 {"error":{"code":"csrf",...}}`. Bearer requests are unaffected. Better Auth applies the same same-origin rule to its own routes — except in dev (`BUHTIG_DEV=1`, which `bun run dev` sets), where any origin is trusted so Vite can run on its own port.
-- **Rate limits**: every `/api/auth` route is limited (100/minute per IP, sign-in 10 per 15 minutes), and `/api/v1` writes are limited to 120/minute per caller with `Retry-After`. Client IPs come from the socket unless `BUHTIG_TRUST_PROXY=1`, in which case `X-Forwarded-For` is believed.
+- **Rate limits**: every `/api/auth` route is limited (100/minute per IP, sign-in 10 per 15 minutes), and `/api/v1` writes are limited to 120/minute per caller with `Retry-After`. Git discovery and RPC share a password-check limiter: 10 failed attempts per account and 100 per IP in 15 minutes, checked before hashing. Successful Git password checks refund their reservations; token authentication remains available. Client IPs come from the socket unless `BUHTIG_TRUST_PROXY=1`, in which case `X-Forwarded-For` is believed.
 - **Auth secret**: `$BUHTIG_AUTH_SECRET`, else one generated on first start and kept in the database. Changing it signs everyone out.
 - Reserved names: users and orgs cannot be named `api`, `admin`, `login`, `logout`, `new`, `orgs`, `settings`, `assets`, `internal`, `healthz`, `explore` or `dashboard`.
 
@@ -169,7 +169,7 @@ buhtig --version
 - `serve` starts the HTTP server. It stops cleanly on SIGINT/SIGTERM.
 - Every `admin` subcommand works directly on the data dir, so no server needs to be running. Passwords are hashed by Better Auth (scrypt).
 - `admin delete-user` deletes the user, their sessions, their tokens and the repos they own. What they wrote in other people's repos stays, attributed to a ghost.
-- `admin backup` writes a consistent copy of the database with SQLite's `VACUUM INTO`, safe while the server runs.
+- `admin backup` opens the source database read-only and copies it with SQLite's `VACUUM INTO`, safe while the server runs. It does not run schema, identity or repository storage migrations.
 - `--expires` takes durations like `30d`. Without it the token never expires. Tokens can be revoked with `DELETE /api/v1/user/tokens/:id`.
 - Every `mirror` subcommand also works directly on the data dir. `mirror add` creates the repo if it is missing and does the first sync in the foreground, so the command finishing means the replica is there (see Mirrors and federation).
 - Every `actions` subcommand reads `.github/workflows` from a working tree and needs no server and no data dir (see Actions).
@@ -209,11 +209,15 @@ Data dir layout:
 ```
 buhtig-data/
   buhtig.db                       SQLite (WAL)
-  repos/<owner>/<name>.git        bare repos
+  repos/.by-id/<repo id>.git      bare repos, keyed by immutable database ID
   actions-blobs/<repo id>/        Actions artifacts and caches
 ```
 
-Migrations are embedded in the binary and run at startup. The binary reads nothing from the source tree, so it runs from any directory.
+Migrations are embedded in the binary and run at startup. Existing `repos/<owner>/<name>.git` directories migrate to immutable repository-ID paths when the data directory opens, including standalone mirror and search commands. Migration journals let interrupted moves resume; a process-safe lock serializes moves and publication. Ambiguous ownership, symlinks or conflicting directories stop the upgrade without overwriting files. Back up the full data directory before upgrading. Renames and transfers change metadata without moving repository storage. The binary reads nothing from the source tree, so it runs from any directory.
+
+New repositories and forks prepare Git data in `repos/.by-id/.staging/<UUID>.git` before committing the repository row and publication journal together. Startup resumes interrupted publication. Unreferenced staging directories from interrupted preparation remain available for inspection and are never adopted automatically.
+
+JSON requests are limited to 1 MiB of received bytes, independently of Content-Length. Git packs retain their separate 4 GiB request limit. Release assets stream with a 64 MiB limit; Actions uploads have their own bounded streaming protocol. See [storage and identity](docs/security-storage-auth.md), [Actions limits](docs/security-actions-hardening.md), [workflow metadata](docs/security-reusable-workflows.md), [network boundaries](docs/security-network-hardening.md), and [search and release access](docs/security-search-releases.md).
 
 ## API
 
@@ -263,7 +267,7 @@ Sign-in, sign-out, the current session, password changes and session revocation 
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET, POST | `/user/repos` | List yours / create (visibility `private`, `internal` or `public`) |
-| GET, PATCH, DELETE | `/repos/:owner/:repo` | `PATCH` takes `name` (a rename moves the repo on disk), `description`, `visibility`, `default_branch` |
+| GET, PATCH, DELETE | `/repos/:owner/:repo` | `PATCH` takes `name` (storage keeps its immutable ID), `description`, `visibility`, `default_branch` |
 | POST | `/repos/:owner/:repo/transfer` | `{owner}`: hand the repo to yourself or an org you own. Team grants from the old org are dropped; collaborators stay |
 | GET | `/repos/:owner/:repo/collaborators` | |
 | PUT, DELETE | `/repos/:owner/:repo/collaborators/:username` | |
@@ -306,7 +310,7 @@ Issues and pull requests share one number sequence per repo.
 
 Projects v2 the GitHub way: custom fields (status, text, number, date, single select, iteration), items that are drafts or any issue you can read, and board (kanban) and table views. A new project gets a `Status` field with `Todo / In Progress / Done` and one view of each layout — GitHub's defaults. GitHub exposes this only through GraphQL; buhtig ports the domain model to REST (the design is `docs/projects-spec.md`).
 
-Permissions: a user project is its owner's; an org project is writable by members (admin for owners); a repo project follows the repo's permission. Anything you can't read is a 404. Adding an issue needs read on its repo.
+Permissions: a user project is its owner's; an org project is writable by members (admin for owners); a repo project follows the repo's permission. Anything you can't read is a 404. Adding an issue needs read on its repo. Project reads and mutation responses omit linked issues the viewer cannot currently read, including after repository access is removed. Field options must belong to the project in the URL. Closed projects remain editable; repeated closes preserve their original close time, and reopening clears it.
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -341,7 +345,7 @@ Head and base are branches of the same repo (no forks yet). Mergeability comes f
 | GET | `/repos/:owner/:repo/pulls/:n/merge` | Mergeability check |
 | PUT, POST | `/repos/:owner/:repo/pulls/:n/merge` | `merge_method`: `merge` or `squash` |
 
-| GET, POST | `/repos/:owner/:repo/releases` | `latest` and `tags/:tag` too; a missing tag is created at `target_commitish` |
+| GET, POST | `/repos/:owner/:repo/releases` | `latest` and `tags/:tag` too; a missing tag is created at `target_commitish`. Draft metadata and assets require write access |
 | GET, PATCH, DELETE | `/repos/:owner/:repo/releases/:id` | PATCH publishes a draft with `{draft: false}` |
 | POST | `/repos/:owner/:repo/releases/:id/assets?name=` | Raw body; GET/DELETE `/releases/assets/:id` |
 | GET, PUT | `/repos/:owner/:repo/topics` | PUT `{names: [...]}` replaces; GitHub's topic rules |
@@ -349,8 +353,8 @@ Head and base are branches of the same repo (no forks yet). Mergeability comes f
 | GET, PUT, DELETE | `/user/starred/:owner/:repo` | 204 / 404 answers "have I starred it" |
 | GET | `/user/starred` | Your stars |
 | GET | `/search/repositories`, `/search/issues`, `/search/code`, `/search/users` | `?q=` with GitHub's qualifiers: `repo: type: state: is: label: author: assignee: milestone: path: language: number:` |
-| GET | `/search?q=` | Universal: local groups (`repositories`, `code`, `issues`, `users`) plus GitHub.com results when a `github` remote with a token exists (`src:github` / `src:here` to pick; remote items carry `source` and `html_url`) |
-| GET | `/search/remote?q=` | The GitHub.com pass-through alone |
+| GET | `/search?q=` | Local groups (`repositories`, `code`, `issues`, `users`) always check current permissions, including `repo:` qualifiers. Administrators also receive GitHub.com results when a token-bearing remote exists |
+| GET | `/search/remote?q=` | Administrator-only GitHub.com search using instance credentials |
 | GET | `/admin/search/stats` | Admin: index row counts, code queue, remote rate status |
 
 Search is SQLite FTS5 inside the same database (`docs/search-spec.md`): a trigram index over default-branch code (indexed on push, delta) and a stemmed index over issues, PRs, comments, repos, users, orgs, projects, milestones and labels (indexed in the same transaction as each write). Code search needs 3+ characters and matches identifier substrings; prose matches are prefix matches (`nin` finds `nina`). Results are filtered to the repos the caller can read. When the instance has a GitHub remote, search also queries GitHub itself with that token — results are grouped, never blended, cached 60 s, and skipped when the rate limit is low. `buhtig search reindex [--data dir]` rebuilds both indexes; a schema bump rebuilds automatically on start.
@@ -363,11 +367,13 @@ Search is SQLite FTS5 inside the same database (`docs/search-spec.md`): a trigra
 | GET | `/repos/:owner/:repo/commits/:sha/status(es)` | `status` is the combined worst of the latest per context |
 | GET | `/repos/:owner/:repo/codeowners?ref=` | The parsed rules: `{file, rules: [{pattern, owners}]}` |
 
-Pull requests accept `head: "owner:branch"` — a fork's branch (GitHub's cross-repo format); the fork's objects are fetched into the base repo and re-synced when the fork moves. Branch protection takes `require_codeowners`: changed files then need an approving review from one of their CODEOWNERS owners (`.github/CODEOWNERS`, last match wins, `@user` and `@org/team` owners).
+Pull requests accept `head: "owner:branch"` — a fork's branch (GitHub's cross-repo format); the fork's objects are fetched into the base repo and re-synced when the fork moves. Branch protection takes `require_codeowners`: changed files then need an approving review from one of their CODEOWNERS owners (`.github/CODEOWNERS`, last match wins, `@user` and `@org/team` owners). Merge checks read CODEOWNERS from the PR's base commit, including when its base is not the default branch.
 
 ### Branch protection
 
 Admin on the repo. `pattern` is a branch name or glob. Flags: `block_force_push`, `block_deletion`, `require_pr`, `required_approvals`. Enforced on push by the `pre-receive` hook and on merge.
+
+An approval counts only for the current PR head commit and while its reviewer is unbanned and still has write access. New head commits require fresh approval; removing a reviewer's access removes their approval from the count. This applies to the displayed count, required approvals and code-owner approval.
 
 | Method | Path |
 | --- | --- |
@@ -580,7 +586,7 @@ down a chain rather than widening at each step. A secret is passed by name
 
 ### Concurrency
 
-`concurrency:` is honoured at workflow and job level, with `cancel-in-progress`:
+`concurrency:` is honoured at workflow and job level, with `cancel-in-progress`. Groups are scoped to the repository; equal group names in different repositories neither block nor cancel each other:
 
 ```yaml
 concurrency:
@@ -672,13 +678,13 @@ Run **one** machine only: SQLite and the bare repos share the volume, so a secon
 
 buhtig needs a real filesystem, `git` on `PATH` as a subprocess, and long-lived streaming bodies, so it runs on Fly, a VPS, Railway, Render or any container host with a volume — **not** on Vercel or Cloudflare Workers.
 
-- **Backups.** `buhtig admin backup ./buhtig-backup.db --data ./buhtig-data` copies the database consistently while the server runs. The repos under `<data>/repos` are plain bare git repos: copy or rsync that directory alongside the database.
+- **Backups.** `buhtig admin backup ./buhtig-backup.db --data ./buhtig-data` copies the database consistently while the server runs, without migrating the source database or repository directories. Also back up `<data>/repos` and `<data>/actions-blobs`. Stop writes or use a coordinated volume snapshot when backing up the database and filesystem together.
 - **Behind a proxy.** Set `BUHTIG_TRUST_PROXY=1` and pass `X-Forwarded-Proto` and `X-Forwarded-Host` through: rate limits then key on the real client, and the CSRF and trusted-origin checks compare against the `https://` origin the browser used rather than the plain HTTP the proxy forwards.
 - **Logs.** One line per request on stdout: method, path, status, milliseconds — no query strings, headers or bodies. `BUHTIG_LOG=none` turns it off.
 - **Repacking.** After a push that changed refs, buhtig runs `git gc --auto`, so repos stay packed without a cron job.
 - **Mirrors.** The scheduler refetches each mirror on its `interval_s` (default 900s, at most one repo at a time). `buhtig mirror list` shows the last sync and the last error; `buhtig mirror sync` forces a pass.
 - **Node name.** `BUHTIG_NODE_NAME` sets the name published at `/.well-known/buhtig`; it defaults to the host.
-- **Restore.** Put the database back at `<data>/buhtig.db`, restore `<data>/repos`, start `buhtig serve`. Migrations run at startup.
+- **Restore.** Put the database back at `<data>/buhtig.db`, restore `<data>/repos` and `<data>/actions-blobs`, then start `buhtig serve`. Migrations run at startup. Credentialed mirrors from an older version need an administrator to reapply their configuration before instance credentials are sent again; public upstreams continue to fetch anonymously.
 
 ## Development
 

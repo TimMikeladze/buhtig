@@ -83,7 +83,7 @@ export function repoJson(db: Database, repo: Repo, permission: Permission, user?
 export async function attachMirror(c: Parameters<typeof ctxOf>[0], repo: Repo, input: z.infer<typeof mirrorBody>) {
   requireMirrors(c);
   const { db, dataDir } = ctxOf(c);
-  await setMirror(db, repo.id, input);
+  await setMirror(db, dataDir, repo.id, input, { allowInstanceCredentials: callerOf(c)?.is_admin === true });
   await syncMirror(db, dataDir, repo);
   const mirror = getMirror(db, repo.id);
   return mirror ? mirrorJson(mirror, repo) : null;
@@ -238,8 +238,8 @@ reposRouter.post("/repos/:owner/:repo/forks", async (c) => {
   if (!user) throw unauthorized();
   const { db, dataDir } = ctxOf(c);
   let owner: { kind: "user" | "org"; id: string; name: string } = { kind: "user", id: user.id, name: user.username };
-  const body = await c.req.json().catch(() => undefined) as { organization?: string } | undefined;
-  if (body?.organization) {
+  const body = (await c.req.text()).length === 0 ? {} : await parseBody(c, z.object({ organization: z.string().min(1).max(39).optional() }));
+  if (body.organization) {
     const org = resolveOwner(db, body.organization);
     if (!org || org.kind !== "org") throw notFound(`No org named ${body.organization}`);
     if (getOrgRole(db, org.id, user.id) !== "owner") throw forbidden("You must be an owner of that org to fork into it");

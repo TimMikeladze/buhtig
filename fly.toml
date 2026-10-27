@@ -8,6 +8,7 @@ primary_region = "iad"
 
 [env]
   BUHTIG_DATA = "/data"
+  NODE_ENV = "production"
   PORT = "7070"
   # Fly terminates TLS: rate limits key on the real client, and the origin check
   # sees the public URL rather than the machine's.

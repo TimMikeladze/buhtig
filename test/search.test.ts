@@ -132,3 +132,51 @@ describe("universal and remote", () => {
     expect((await api("nina", "GET", "/admin/search/stats")).status).toBe(403);
   });
 });
+
+describe("search authorization regressions", () => {
+  test("repo qualifiers preserve private issue, repository and code authorization", async () => {
+    const created = await j(await api("olivia", "POST", "/orgs/acme/repos", { name: "confidential", visibility: "private", description: "sentinelprivate" }));
+    await api("olivia", "POST", "/repos/acme/confidential/issues", { title: "sentinelprivate" });
+    const { indexCode } = await import("../src/services/search-index.ts");
+    indexCode(srv.ctx.db, created.id, [{ path: "secret.ts", text: "const sentinelprivate = 'hidden';" }]);
+    const q = encodeURIComponent("sentinelprivate repo:acme/confidential src:here");
+    for (const kind of ["issues", "repositories", "code"]) {
+      expect((await j(await api("olivia", "GET", `/search/${kind}?q=${q}`))).items).toHaveLength(1);
+      for (const who of [null, "nina"]) {
+        expect((await j(await api(who, "GET", `/search/${kind}?q=${q}`))).items).toEqual([]);
+      }
+    }
+    const all = await j(await api("nina", "GET", `/search?q=${q}`));
+    expect(all.repositories).toEqual([]);
+    expect(all.issues).toEqual([]);
+    expect(all.code).toEqual([]);
+  });
+
+  test("removing org membership immediately revokes warm search permissions", async () => {
+    await api("olivia", "POST", "/orgs", { name: "revocable" });
+    const created = await j(await api("olivia", "POST", "/orgs/revocable/repos", { name: "vault", description: "revokesentinel" }));
+    await api("olivia", "POST", "/repos/revocable/vault/issues", { title: "revokesentinel" });
+    const team = await j(await api("olivia", "POST", "/orgs/revocable/teams", { name: "readers" }));
+    await api("olivia", "PUT", `/teams/${team.id}/members/nina`);
+    await api("olivia", "PUT", `/teams/${team.id}/repos/revocable/vault`, { permission: "read" });
+    const { indexCode } = await import("../src/services/search-index.ts");
+    indexCode(srv.ctx.db, created.id, [{ path: "secret.ts", text: "const revokesentinel = 'hidden';" }]);
+    for (const kind of ["issues", "repositories", "code"]) {
+      expect((await j(await api("nina", "GET", `/search/${kind}?q=revokesentinel`))).items).toHaveLength(1);
+    }
+    expect((await api("olivia", "DELETE", "/orgs/revocable/members/nina")).status).toBe(204);
+    for (const kind of ["issues", "repositories", "code"]) {
+      expect((await j(await api("nina", "GET", `/search/${kind}?q=revokesentinel`))).items).toEqual([]);
+    }
+  });
+});
+
+test("stale index rows never authorize deleted private repository contents", async () => {
+  const isolated = await startTestServer();
+  try {
+    const { indexText } = await import("../src/services/search-index.ts");
+    indexText(isolated.ctx.db, { kind: "issue", item_id: "deleted-issue", repo_id: 777, title: "deletedprivatecontents", body: "", number: 1 });
+    const response = await isolated.fetch("/api/v1/search/issues?q=deletedprivatecontents");
+    expect(await response.json()).toMatchObject({ total_count: 0, items: [] });
+  } finally { await isolated.cleanup(); }
+});

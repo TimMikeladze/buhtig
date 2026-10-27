@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import type { Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { authConfigFromEnv, type Auth } from "./auth/better-auth.ts";
 import { loadConfig } from "./config.ts";
 import { openData } from "./db/index.ts";
@@ -205,13 +205,16 @@ async function backupCommand(argv: string[], output: Output): Promise<void> {
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { ...COMMON } });
   const [target] = positionals;
   if (!target || positionals.length > 1) throw new Error("usage: buhtig admin backup <file.db> [--data <dir>]");
-  const h = await open(values.data);
+  const config = loadConfig({ data: values.data });
+  // Backing up must work before an upgrade or repair, without changing schema, journals or Git paths.
+  const db = new Database(join(config.dataDir, "buhtig.db"), { readonly: true, strict: true });
   try {
     const path = target.startsWith("/") ? target : join(process.cwd(), target);
-    h.db.query("VACUUM INTO ?").run(path);
+    db.run("PRAGMA busy_timeout = 5000");
+    db.query("VACUUM INTO ?").run(path);
     output.out(path);
-    output.err(`copied the database to ${path}; the repos live in ${join(h.dataDir, "repos")} and are plain bare git repos`);
+    output.err(`copied the database to ${path}; also back up ${join(config.dataDir, "repos")} and ${join(config.dataDir, "actions-blobs")}`);
   } finally {
-    h.close();
+    db.close();
   }
 }

@@ -5,6 +5,7 @@ import { RefMovedError, updateRef } from "../src/git/merge.ts";
 import { events, type DomainEvent } from "../src/services/events.ts";
 import { onPush, type PushEvent } from "../src/services/pushes.ts";
 import { createToken } from "../src/services/tokens.ts";
+import { getRepo, repoDir } from "../src/services/repos.ts";
 import { createUser } from "../src/services/users.ts";
 import { runGit, startTestServer, type TestServer } from "./helpers.ts";
 
@@ -15,7 +16,7 @@ const seen: DomainEvent[] = [];
 const pushes: PushEvent[] = [];
 let unsubscribe: () => void;
 let stopPushes: () => void;
-const bare = () => join(srv.dataDir, "repos/acme/widgets.git");
+const bare = () => repoDir(srv.dataDir, getRepo(srv.ctx.db, "acme", "widgets")!);
 
 async function api(who: string | null, method: string, path: string, body?: unknown): Promise<Response> {
   return srv.fetch(`/api/v1${path}`, {

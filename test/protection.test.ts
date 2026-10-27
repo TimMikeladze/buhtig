@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { globToRegExp, matchesBranch } from "../src/services/protections.ts";
 import { events, type DomainEvent } from "../src/services/events.ts";
 import { createToken } from "../src/services/tokens.ts";
+import { getRepo, repoDir } from "../src/services/repos.ts";
 import { createUser } from "../src/services/users.ts";
 import { runGit, startTestServer, type TestServer } from "./helpers.ts";
 
@@ -42,7 +43,7 @@ async function commit(file: string, content: string): Promise<string> {
   await ok(["commit", "--quiet", "-m", `edit ${file}`]);
   return ok(["rev-parse", "HEAD"]);
 }
-const bare = () => join(srv.dataDir, "repos/acme/widgets.git");
+const bare = () => repoDir(srv.dataDir, getRepo(srv.ctx.db, "acme", "widgets")!);
 const serverRef = async (ref: string): Promise<string> => (await runGit(["--git-dir", bare(), "rev-parse", ref])).stdout.trim();
 const protect = async (body: Record<string, unknown>) => {
   const r = await api("olivia", "POST", "/repos/acme/widgets/branch-protections", body);

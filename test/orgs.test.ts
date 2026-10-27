@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createToken } from "../src/services/tokens.ts";
 import { createUser } from "../src/services/users.ts";
+import { getRepo, repoDir } from "../src/services/repos.ts";
 import { startTestServer, type TestServer } from "./helpers.ts";
 
 let srv: TestServer;
@@ -43,7 +44,7 @@ describe("org owner, team member, outsider", () => {
     const repo = await api("olivia", "POST", "/orgs/acme/repos", { name: "widgets" });
     expect(repo.status).toBe(201);
     expect(await j(repo)).toMatchObject({ full_name: "acme/widgets", visibility: "private", default_branch: "main", permission: "admin" });
-    expect(existsSync(join(srv.dataDir, "repos", "acme", "widgets.git", "HEAD"))).toBe(true);
+    expect(existsSync(join(repoDir(srv.dataDir, getRepo(srv.ctx.db, "acme", "widgets")!), "HEAD"))).toBe(true);
 
     expect((await api("olivia", "PUT", `/teams/${teamId}/members/tara`)).status).toBe(200);
     const grant = await api("olivia", "PUT", `/teams/${teamId}/repos/acme/widgets`, { permission: "read" });
@@ -168,13 +169,13 @@ describe("repos: create, update, delete", () => {
     expect((await api("olivia", "POST", "/user/repos", { name: "ok", visibility: "secret" })).status).toBe(400);
     expect((await api("olivia", "POST", "/user/repos", { name: "ok", default_branch: "bad..branch" })).status).toBe(400);
     expect((await api(null, "POST", "/user/repos", { name: "anon" })).status).toBe(401);
-    expect(existsSync(join(srv.dataDir, "repos", "olivia", "ok.git"))).toBe(false);
+    expect(getRepo(srv.ctx.db, "olivia", "ok")).toBe(null);
   });
 
   test("a custom default branch sets HEAD; updating the default branch moves it", async () => {
     const res = await api("olivia", "POST", "/user/repos", { name: "trunk", default_branch: "trunk" });
     expect((await j(res)).default_branch).toBe("trunk");
-    const head = () => Bun.file(join(srv.dataDir, "repos", "olivia", "trunk.git", "HEAD")).text();
+    const head = () => Bun.file(join(repoDir(srv.dataDir, getRepo(srv.ctx.db, "olivia", "trunk")!), "HEAD")).text();
     expect(await head()).toContain("refs/heads/trunk");
     const upd = await api("olivia", "PATCH", "/repos/olivia/trunk", { default_branch: "develop" });
     expect((await j(upd)).default_branch).toBe("develop");
@@ -183,7 +184,7 @@ describe("repos: create, update, delete", () => {
 
   test("deleting a repo removes the row and the directory", async () => {
     await api("olivia", "POST", "/user/repos", { name: "tmp" });
-    const dir = join(srv.dataDir, "repos", "olivia", "tmp.git");
+    const dir = repoDir(srv.dataDir, getRepo(srv.ctx.db, "olivia", "tmp")!);
     expect(existsSync(dir)).toBe(true);
     expect((await api("olivia", "DELETE", "/repos/olivia/tmp")).status).toBe(204);
     expect(existsSync(dir)).toBe(false);
@@ -237,8 +238,9 @@ describe("orgs and members", () => {
   });
 
   test("deleting an org removes its teams, repos and directories", async () => {
+    const dir = repoDir(srv.dataDir, getRepo(srv.ctx.db, "acme", "widgets")!);
     expect((await api("sam", "DELETE", "/orgs/acme")).status).toBe(204);
-    expect(existsSync(join(srv.dataDir, "repos", "acme"))).toBe(false);
+    expect(existsSync(dir)).toBe(false);
     expect((await api("sam", "GET", "/orgs/acme")).status).toBe(404);
     expect((await api("olivia", "GET", "/repos/acme/widgets")).status).toBe(404);
     expect(srv.ctx.db.query("SELECT COUNT(*) AS n FROM team WHERE organizationId NOT IN (SELECT id FROM organization)").get()).toEqual({ n: 0 });

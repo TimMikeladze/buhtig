@@ -1,6 +1,6 @@
-import { request as httpRequest, type IncomingMessage } from "node:http";
+import { request as httpRequest, type ClientRequest, type IncomingMessage } from "node:http";
 import { lookup } from "node:dns/promises";
-import { connect as tcpConnect, type Socket } from "node:net";
+import { connect as tcpConnect, isIP, type Socket } from "node:net";
 import { connect as tlsConnect } from "node:tls";
 import { ServiceError } from "./errors.ts";
 
@@ -59,6 +59,11 @@ export function isPrivateAddress(address: string): boolean {
   if (host.startsWith("fe80") || host.startsWith("fc") || host.startsWith("fd")) return true; // link-local, unique-local
   const groups = ipv6Groups(host);
   if (groups) {
+    if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+      return isPrivateAddress([groups[6]! >> 8, groups[6]! & 0xff, groups[7]! >> 8, groups[7]! & 0xff].join("."));
+    }
+    if (groups.slice(0, 7).every((g) => g === 0) && groups[7]! <= 1) return true;
+    if ((groups[0]! & 0xffc0) === 0xfe80 || (groups[0]! & 0xfe00) === 0xfc00 || (groups[0]! & 0xff00) === 0xff00) return true;
     if (groups[0] === 0x2001 && groups[1] === 0) return true; // Teredo
     if (groups[0] === 0x2002) {
       // 6to4 carries a public IPv4 in groups 1-2; judge it by the v4 rules above
@@ -148,54 +153,97 @@ export async function checkWebhookUrl(raw: string): Promise<string> {
  * exact IP — never re-resolving the name. TLS still verifies the certificate against the original
  * hostname (`servername`), and redirects are not followed.
  */
+export interface PinnedRequestOptions {
+  timeoutMs: number;
+  signal?: AbortSignal;
+  method?: "POST" | "GET";
+  maxResponseBytes?: number;
+  connect?: typeof tcpConnect;
+}
+
 export async function deliverPinned(
   target: WebhookTarget,
   headers: Record<string, string>,
   body: string,
-  opts: { timeoutMs: number; signal?: AbortSignal },
+  opts: PinnedRequestOptions,
 ): Promise<Response> {
   const { url, ip, family } = target;
+  const maxResponseBytes = opts.maxResponseBytes ?? 1024 * 1024;
+  if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 0) throw new RangeError("maxResponseBytes must be a nonnegative integer");
   const port = Number(url.port) || (url.protocol === "https:" ? 443 : 80);
-  const socket = await new Promise<Socket>((resolve, reject) => {
-    const s = tcpConnect({ host: ip, family, port }, () => resolve(s));
-    s.once("error", reject);
-  });
-  const conn = url.protocol === "https:" ? tlsConnect({ socket, servername: url.hostname }) : socket;
-  const req = httpRequest({
-    createConnection: () => conn,
-    method: "POST",
-    path: `${url.pathname}${url.search}`,
-    headers: { ...headers, host: url.host, connection: "close" },
-  });
+  let socket: Socket | undefined;
+  let conn: Socket | undefined;
+  let req: ClientRequest | undefined;
+  let response: IncomingMessage | undefined;
+  let failure: Error | undefined;
+  let rejectPending: ((error: Error) => void) | undefined;
   const fail = (message: string, name: string) => {
+    if (failure) return;
     const err = new Error(message);
     err.name = name;
-    req.destroy(err);
-    socket.destroy();
+    failure = err;
+    rejectPending?.(err);
+    response?.destroy();
+    req?.destroy();
+    conn?.destroy();
+    socket?.destroy();
   };
   const timer = setTimeout(() => fail(`timed out after ${opts.timeoutMs}ms`, "TimeoutError"), opts.timeoutMs);
   const onAbort = () => fail("cancelled", "AbortError");
   opts.signal?.addEventListener("abort", onAbort, { once: true });
-  const cleanup = () => {
-    clearTimeout(timer);
-    opts.signal?.removeEventListener("abort", onAbort);
-    socket.destroy();
-  };
   try {
-    const res = await new Promise<IncomingMessage>((resolve, reject) => {
-      req.once("response", resolve);
-      req.once("error", reject);
-      req.end(body);
+    if (opts.signal?.aborted) onAbort();
+    if (failure) throw failure;
+    const connected = await new Promise<Socket>((resolve, reject) => {
+      rejectPending = reject;
+      const s = (opts.connect ?? tcpConnect)({ host: ip, family, port }, () => resolve(s));
+      socket = s;
+      s.once("error", reject);
     });
+    rejectPending = undefined;
+    if (failure) throw failure;
+    const host = url.hostname.replace(/^\[|\]$/g, "");
+    const connection = url.protocol === "https:" ? tlsConnect({ socket: connected, host, ...(isIP(host) ? {} : { servername: host }) }) : connected;
+    conn = connection;
+    const request = httpRequest({
+      createConnection: () => connection,
+      method: opts.method ?? "POST",
+      path: `${url.pathname}${url.search}`,
+      headers: { ...headers, host: url.host, connection: "close" },
+    });
+    req = request;
+    const res = await new Promise<IncomingMessage>((resolve, reject) => {
+      rejectPending = reject;
+      request.once("response", resolve);
+      request.once("error", reject);
+      request.end(body);
+    });
+    rejectPending = undefined;
+    response = res;
     const chunks: Buffer[] = [];
-    for await (const chunk of res) chunks.push(Buffer.from(chunk));
+    let responseBytes = 0;
+    for await (const chunk of res) {
+      responseBytes += chunk.byteLength;
+      if (responseBytes > maxResponseBytes) {
+        res.destroy();
+        throw new Error(`response exceeds ${maxResponseBytes} bytes`);
+      }
+      chunks.push(Buffer.from(chunk));
+    }
     const outHeaders: Record<string, string> = {};
     for (const [key, value] of Object.entries(res.headers)) {
       if (value !== undefined) outHeaders[key] = Array.isArray(value) ? value.join(", ") : String(value);
     }
     return new Response(new Uint8Array(Buffer.concat(chunks)), { status: res.statusCode ?? 502, headers: outHeaders });
+  } catch (err) {
+    throw failure ?? err;
   } finally {
-    cleanup();
+    clearTimeout(timer);
+    opts.signal?.removeEventListener("abort", onAbort);
+    response?.destroy();
+    req?.destroy();
+    conn?.destroy();
+    socket?.destroy();
   }
 }
 

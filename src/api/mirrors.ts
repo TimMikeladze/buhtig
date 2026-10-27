@@ -110,14 +110,15 @@ mirrorsRouter.get("/repos/:owner/:repo/mirror", (c) => {
 mirrorsRouter.put("/repos/:owner/:repo/mirror", async (c) => {
   const { repo } = requireRepo(c, c.req.param("owner"), c.req.param("repo"), "admin");
   const body = await parseBody(c, mirrorBody);
-  const { db } = ctxOf(c);
-  const mirror = await setMirror(db, repo.id, body);
+  const { db, dataDir } = ctxOf(c);
+  const mirror = await setMirror(db, dataDir, repo.id, body, { allowInstanceCredentials: callerOf(c)?.is_admin === true });
   return c.json(mirrorJson(mirror, repo));
 });
 
-mirrorsRouter.delete("/repos/:owner/:repo/mirror", (c) => {
+mirrorsRouter.delete("/repos/:owner/:repo/mirror", async (c) => {
   const { repo } = requireRepo(c, c.req.param("owner"), c.req.param("repo"), "admin");
-  deleteMirror(ctxOf(c).db, repo.id);
+  const { db, dataDir } = ctxOf(c);
+  await deleteMirror(db, dataDir, repo.id);
   return c.body(null, 204);
 });
 

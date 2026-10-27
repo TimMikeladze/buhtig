@@ -7,8 +7,9 @@ import { paginate, pageParams, setPageLinks } from "./paginate.ts";
 
 type C = Context<AppEnv>;
 
-function load(c: C) {
+async function load(c: C) {
   const { repo } = requireRepo(c, c.req.param("owner"), c.req.param("repo"), "read");
+  if (ctxOf(c).features.mirrors) await ctxOf(c).mirrors.prepareForFetch(repo);
   return { repo, dataDir: ctxOf(c).dataDir };
 }
 
@@ -26,17 +27,17 @@ function restOf(c: C): string[] {
 export const browseRouter = new Hono<AppEnv>();
 
 browseRouter.get("/repos/:owner/:repo/branches", async (c) => {
-  const { repo, dataDir } = load(c);
+  const { repo, dataDir } = await load(c);
   return c.json(paginate(c, await browse.listBranches(dataDir, repo)));
 });
 
 browseRouter.get("/repos/:owner/:repo/tags", async (c) => {
-  const { repo, dataDir } = load(c);
+  const { repo, dataDir } = await load(c);
   return c.json(paginate(c, await browse.listTags(dataDir, repo)));
 });
 
 browseRouter.get("/repos/:owner/:repo/commits", async (c) => {
-  const { repo, dataDir } = load(c);
+  const { repo, dataDir } = await load(c);
   const { page, perPage } = pageParams(c);
   const result = await browse.listCommits(dataDir, repo, {
     ref: c.req.query("sha") || undefined,
@@ -49,22 +50,22 @@ browseRouter.get("/repos/:owner/:repo/commits", async (c) => {
 });
 
 browseRouter.get("/repos/:owner/:repo/commits/:sha", async (c) => {
-  const { repo, dataDir } = load(c);
+  const { repo, dataDir } = await load(c);
   return c.json(await browse.getCommit(dataDir, repo, c.req.param("sha")));
 });
 
 browseRouter.get("/repos/:owner/:repo/tree/*", async (c) => {
-  const { repo, dataDir } = load(c);
+  const { repo, dataDir } = await load(c);
   return c.json(await browse.getTree(dataDir, repo, restOf(c)));
 });
 
 browseRouter.get("/repos/:owner/:repo/paths/*", async (c) => {
-  const { repo, dataDir } = load(c);
+  const { repo, dataDir } = await load(c);
   return c.json(await browse.getPaths(dataDir, repo, restOf(c)));
 });
 
 browseRouter.get("/repos/:owner/:repo/raw/*", async (c) => {
-  const { repo, dataDir } = load(c);
+  const { repo, dataDir } = await load(c);
   const file = await browse.getRaw(dataDir, repo, restOf(c));
   const headers: Record<string, string> = {
     "Content-Type": file.contentType,
@@ -83,7 +84,7 @@ browseRouter.get("/repos/:owner/:repo/raw/*", async (c) => {
 });
 
 browseRouter.get("/repos/:owner/:repo/compare/*", async (c) => {
-  const { repo, dataDir } = load(c);
+  const { repo, dataDir } = await load(c);
   const spec = restOf(c).join("/");
   const at = spec.indexOf("...");
   const [base, head] = at === -1 ? ["", ""] : [spec.slice(0, at), spec.slice(at + 3)];

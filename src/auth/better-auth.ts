@@ -124,6 +124,9 @@ export function authOptions(db: Database, cfg: AuthConfig = {}) {
     session: { expiresIn: SESSION_DAYS * 24 * 60 * 60, updateAge: 24 * 60 * 60 },
     advanced: {
       cookiePrefix: "buhtig",
+      // A TLS proxy forwards HTTP; its session cookies must still require HTTPS.
+      useSecureCookies: cfg.dev ? false : cfg.trustProxy || Bun.env.NODE_ENV === "production" ? true : undefined,
+      trustedProxyHeaders: cfg.trustProxy === true,
       ipAddress: { ipAddressHeaders: cfg.trustProxy ? ["x-forwarded-for"] : [] },
     },
     rateLimit: {
@@ -137,6 +140,14 @@ export function authOptions(db: Database, cfg: AuthConfig = {}) {
     },
     databaseHooks: {
       user: {
+        update: {
+          before: async (user: Record<string, unknown>, context) => {
+            if (context?.path === "/update-user" && ("username" in user || "displayUsername" in user)) {
+              throw new APIError("BAD_REQUEST", { message: "Usernames and display usernames cannot be changed", code: "IMMUTABLE_USERNAME" });
+            }
+            return { data: user };
+          },
+        },
         create: {
           // Defence in depth: every user is a repo owner, so no row may reach the table without a usable username.
           before: async (user: Record<string, unknown>) => {
@@ -158,10 +169,12 @@ export function authOptions(db: Database, cfg: AuthConfig = {}) {
     },
     plugins: [
       usernamePlugin({
+        immutableUsername: true,
         minUsernameLength: 1,
         maxUsernameLength: 39,
-        // Usernames are repo owners: they end up in `repos/<owner>/…` and in URLs.
+        // Usernames share the URL namespace with organizations.
         usernameValidator: (name) => isValidOwner(name) && !isReservedName(name),
+        displayUsernameValidator: (name) => isValidOwner(name) && !isReservedName(name),
       }),
       admin({ defaultRole: "user", adminRoles: ["admin"] }),
       organization({

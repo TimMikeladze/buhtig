@@ -14,9 +14,15 @@
  * into a URL for a different blob.
  */
 import { Hono } from "hono";
-import { open as openFile } from "node:fs/promises";
+import { readdir, rm, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { HTTPException } from "hono/http-exception";
+import { boundedText, combineFiles, streamToFile, withUploadLock, writeFileRange } from "./upload.ts";
 import { join } from "node:path";
 import {
+  BLOB_URL_TTL_MS,
+  blobByteLimit,
+  cacheReservation,
   cacheScope,
   cacheScopes,
   createArtifact,
@@ -34,7 +40,7 @@ import {
   type CacheRow,
 } from "../services/artifacts.ts";
 import { jobByToken } from "../services/runners.ts";
-import { getRun, type JobRow, type RunRow } from "../services/runs.ts";
+import { getJob, getRun, type JobRow, type RunRow } from "../services/runs.ts";
 import { getRepoById, type Repo } from "../services/repos.ts";
 import type { AppEnv } from "../server.ts";
 import { ctxOf } from "./access.ts";
@@ -60,8 +66,21 @@ function requireJob(c: C, forWrite = true): JobScope {
   const run = job ? getRun(db, job.run_id) : null;
   const repo = run ? getRepoById(db, run.repo_id) : null;
   if (!job || !run || !repo) throw unauthorized("Invalid job token");
-  if (forWrite && job.status !== "in_progress") throw new ApiError(403, "forbidden", "This job is no longer running");
+  if (forWrite && (job.status !== "in_progress" || !job.lease_expires_at || Date.parse(job.lease_expires_at) <= Date.now())) throw new ApiError(403, "forbidden", "This job is no longer running");
   return { job, run, repo };
+}
+
+async function protocolBody(c: C): Promise<Record<string, unknown>> {
+  try {
+    const text = await c.req.text();
+    if (!text.trim()) return {};
+    const value: unknown = JSON.parse(text);
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new ApiError(400, "invalid_json", "Request body must be a JSON object");
+    return value as Record<string, unknown>;
+  } catch (error) {
+    if (error instanceof ApiError || error instanceof HTTPException) throw error;
+    throw new ApiError(400, "invalid_json", "Request body must be valid JSON");
+  }
 }
 
 /** A run id as the protocols carry it: a string, and sometimes namespaced. */
@@ -71,10 +90,23 @@ function runIdOf(value: unknown, fallback: number): number {
   return digits ? Number(digits[1]) : fallback;
 }
 
+function reservation(scope: JobScope): string { return `${scope.job.id}:${scope.job.token_hash}`; }
+
+function assertCacheWrite(c: C, entry: CacheRow, scope: JobScope): void {
+  if (entry.repo_id !== scope.repo.id || entry.scope !== scope.run.ref || cacheReservation(ctxOf(c).db, entry.id) !== reservation(scope)) {
+    throw new ApiError(403, "forbidden", "This cache reservation does not belong to this job");
+  }
+  if (entry.finalized) throw new ApiError(409, "conflict", "This cache entry is finalized");
+}
+
 function blobUrl(c: C, kind: "artifacts" | "caches", id: number, action: "upload" | "download"): string {
   const ctx = ctxOf(c);
-  const subject = `${action}:${kind}:${id}`;
-  return `${ctx.url}/api/v1/actions-results/blobs/${kind}/${id}?action=${action}&sig=${signBlobUrl(ctx.db, subject)}`;
+  const row = kind === "artifacts" ? getArtifact(ctx.db, id)! : getCache(ctx.db, id)!;
+  const job = action === "upload" ? requireJob(c).job : null;
+  const expires = Date.now() + BLOB_URL_TTL_MS;
+  const jobId = job?.id ?? 0;
+  const subject = `${action}:${kind}:${id}:${expires}:${jobId}:${job?.token_hash ?? ""}:${row.path}`;
+  return `${ctx.url}/api/v1/actions-results/blobs/${kind}/${id}?action=${action}&expires=${expires}&job=${jobId}&sig=${signBlobUrl(ctx.db, subject)}`;
 }
 
 /* ------------------------------------------------------------------ twirp */
@@ -84,7 +116,8 @@ const CACHE_SERVICE = "github.actions.results.api.v1.CacheService";
 
 actionsResultsRouter.post(`/twirp/${ARTIFACT_SERVICE}/:method`, async (c) => {
   const method = c.req.param("method");
-  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  requireJob(c, !["ListArtifacts", "GetSignedArtifactURL", "GetCacheEntryDownloadURL"].includes(method));
+  const body = await protocolBody(c);
   const ctx = ctxOf(c);
 
   if (method === "CreateArtifact") {
@@ -102,7 +135,7 @@ actionsResultsRouter.post(`/twirp/${ARTIFACT_SERVICE}/:method`, async (c) => {
     const scope = requireJob(c);
     const artifact = getArtifactByName(ctx.db, scope.run.id, String(body.name ?? ""));
     if (!artifact) throw new ApiError(404, "not_found", "Artifact not found");
-    const finalized = await finalizeArtifact(ctx.db, artifact, hashOf(body.hash));
+    const finalized = await withUploadLock(artifact.path, async () => finalizeArtifact(ctx.db, getArtifact(ctx.db, artifact.id)!, hashOf(body.hash)));
     return c.json({ ok: true, artifact_id: String(finalized.id) });
   }
 
@@ -134,7 +167,8 @@ actionsResultsRouter.post(`/twirp/${ARTIFACT_SERVICE}/:method`, async (c) => {
 
 actionsResultsRouter.post(`/twirp/${CACHE_SERVICE}/:method`, async (c) => {
   const method = c.req.param("method");
-  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  requireJob(c, !["ListArtifacts", "GetSignedArtifactURL", "GetCacheEntryDownloadURL"].includes(method));
+  const body = await protocolBody(c);
   const ctx = ctxOf(c);
 
   if (method === "CreateCacheEntry") {
@@ -144,6 +178,7 @@ actionsResultsRouter.post(`/twirp/${CACHE_SERVICE}/:method`, async (c) => {
       scope: cacheScope(scope.run.ref),
       key: String(body.key ?? ""),
       version: String(body.version ?? ""),
+      reservation: reservation(scope),
     });
     // An entry that already exists is not replaced: the action skips the upload, as it does on GitHub.
     if (entry.finalized) return c.json({ ok: false, signed_upload_url: "" });
@@ -156,7 +191,11 @@ actionsResultsRouter.post(`/twirp/${CACHE_SERVICE}/:method`, async (c) => {
       .query<CacheRow, [number, string, string, string]>("SELECT * FROM actions_caches WHERE repo_id = ? AND scope = ? AND key = ? AND version = ?")
       .get(scope.repo.id, cacheScope(scope.run.ref), String(body.key ?? ""), String(body.version ?? ""));
     if (!entry) throw new ApiError(404, "not_found", "Cache entry not found");
-    const done = await finalizeCache(ctx.db, entry);
+    const done = await withUploadLock(entry.path, async () => {
+      const current = getCache(ctx.db, entry.id)!;
+      assertCacheWrite(c, current, scope);
+      return finalizeCache(ctx.db, current);
+    });
     return c.json({ ok: true, entry_id: String(done.id) });
   }
 
@@ -198,52 +237,70 @@ function hashOf(value: unknown): string | undefined {
 
 /** The signed URL both halves of a transfer use. The signature says which blob, and which direction. */
 function signedBlob(c: C): { kind: "artifacts" | "caches"; row: ArtifactRow | CacheRow } {
-  const kind = c.req.param("kind") === "caches" ? ("caches" as const) : ("artifacts" as const);
+  const kind = c.req.param("kind");
   const id = Number(c.req.param("id"));
-  const action = c.req.query("action") === "upload" ? "upload" : "download";
-  const signature = c.req.query("sig") ?? "";
+  const action = c.req.query("action");
+  const expires = Number(c.req.query("expires"));
+  const jobId = Number(c.req.query("job"));
   const { db } = ctxOf(c);
-  if (!Number.isSafeInteger(id) || !verifyBlobUrl(db, `${action}:${kind}:${id}`, signature)) {
-    throw new ApiError(403, "forbidden", "This upload or download URL is not valid");
-  }
+  const invalid = () => new ApiError(403, "forbidden", "This upload or download URL is not valid");
+  if ((kind !== "caches" && kind !== "artifacts") || !Number.isSafeInteger(id) || !Number.isSafeInteger(expires) || expires <= Date.now() || !Number.isSafeInteger(jobId) || action !== (c.req.method === "PUT" ? "upload" : "download")) throw invalid();
   const row = kind === "artifacts" ? getArtifact(db, id) : getCache(db, id);
-  if (!row) throw new ApiError(404, "not_found", "Blob not found");
+  const job = action === "upload" ? getJob(db, jobId) : null;
+  if (!row || (action === "upload" && (!job || job.status !== "in_progress" || !job.lease_expires_at || Date.parse(job.lease_expires_at) <= Date.now()))) throw invalid();
+  const subject = `${action}:${kind}:${id}:${expires}:${jobId}:${job?.token_hash ?? ""}:${row.path}`;
+  if (!verifyBlobUrl(db, subject, c.req.query("sig") ?? "")) throw invalid();
+  if (action === "upload") {
+    if (kind === "caches" && cacheReservation(db, id) !== `${job!.id}:${job!.token_hash}`) throw invalid();
+    if (row.finalized) throw new ApiError(409, "conflict", "This blob is finalized");
+  } else if (!row.finalized) throw new ApiError(404, "not_found", "Blob is not finalized");
   return { kind, row };
 }
 
-/** Azure block ids are base64; they name files, so they are reduced to something a path can hold. */
 function blockName(id: string): string {
-  return Buffer.from(id, "utf8").toString("hex").slice(0, 120);
+  if (!id || id.length > 1024) throw new ApiError(400, "invalid", "Invalid block ID");
+  return createHash("sha256").update(id).digest("hex");
 }
 
 function blockListIds(xml: string): string[] {
   return [...xml.matchAll(/<(?:Latest|Committed|Uncommitted)>([^<]*)<\/(?:Latest|Committed|Uncommitted)>/g)].map((m) => m[1] ?? "");
 }
 
-/**
- * The upload half. The Azure SDK the runner uses may send the whole blob in one PUT, or stage
- * blocks and then commit a block list; both arrive here.
- */
-actionsResultsRouter.put("/blobs/:kind/:id", async (c) => {
-  const { row } = signedBlob(c);
-  const comp = c.req.query("comp");
-  const body = await c.req.arrayBuffer();
+async function blocksSize(path: string, except?: string): Promise<number> {
+  const names = await readdir(path).catch(() => [] as string[]);
+  if (names.length >= 50_000 && (!except || !names.includes(except))) throw new HTTPException(413, { message: "Too many upload blocks" });
+  let size = 0;
+  for (const name of names) if (name !== except) size += (await stat(join(path, name))).size;
+  return size;
+}
 
-  if (comp === "block") {
-    const id = c.req.query("blockid") ?? "";
-    await Bun.write(join(`${row.path}.blocks`, blockName(id)), body);
+actionsResultsRouter.put("/blobs/:kind/:id", async (c) => {
+  const initial = signedBlob(c);
+  return withUploadLock(initial.row.path, async () => {
+    const { row } = signedBlob(c);
+    const comp = c.req.query("comp");
+    const limit = blobByteLimit();
+    const blocks = `${row.path}.blocks`;
+    if (comp === "block") {
+      const name = blockName(c.req.query("blockid") ?? "");
+      const remaining = limit - await blocksSize(blocks, name);
+      await streamToFile(c.req.raw.body, join(blocks, name), remaining);
+    } else if (comp === "blocklist") {
+      const ids = blockListIds(await boundedText(c.req.raw.body, 1024 * 1024));
+      if (ids.length > 50_000) throw new HTTPException(413, { message: "Too many upload blocks" });
+      const paths = ids.map((id) => join(blocks, blockName(id)));
+      let size = 0;
+      for (const path of paths) {
+        const part = await stat(path).catch(() => { throw new ApiError(400, "invalid", "Upload block not found"); });
+        size += part.size;
+        if (size > limit) throw new HTTPException(413, { message: "Upload exceeds the byte limit" });
+      }
+      await combineFiles(paths, row.path, limit);
+      await rm(blocks, { recursive: true, force: true });
+    } else if (!comp) await streamToFile(c.req.raw.body, row.path, limit);
+    else throw new ApiError(400, "invalid", "Unknown blob operation");
     return c.body(null, 201);
-  }
-  if (comp === "blocklist") {
-    const ids = blockListIds(new TextDecoder().decode(body));
-    const writer = Bun.file(row.path).writer();
-    for (const id of ids) writer.write(await Bun.file(join(`${row.path}.blocks`, blockName(id))).arrayBuffer());
-    await writer.end();
-    await Bun.$`rm -rf ${`${row.path}.blocks`}`.quiet().nothrow();
-    return c.body(null, 201);
-  }
-  await Bun.write(row.path, body);
-  return c.body(null, 201);
+  });
 });
 
 actionsResultsRouter.get("/blobs/:kind/:id", async (c) => {
@@ -268,12 +325,13 @@ actionsCacheRouter.get("/_apis/artifactcache/cache", (c) => {
 actionsCacheRouter.post("/_apis/artifactcache/caches", async (c) => {
   const scope = requireJob(c);
   const ctx = ctxOf(c);
-  const body = (await c.req.json().catch(() => ({}))) as { key?: string; version?: string };
+  const body = await protocolBody(c);
   const entry = await reserveCache(ctx.db, ctx.dataDir, {
     repoId: scope.repo.id,
     scope: cacheScope(scope.run.ref),
     key: String(body.key ?? ""),
     version: String(body.version ?? ""),
+    reservation: reservation(scope),
   });
   if (entry.finalized) throw new ApiError(409, "conflict", "A cache entry with that key and version already exists");
   return c.json({ cacheId: entry.id });
@@ -281,26 +339,33 @@ actionsCacheRouter.post("/_apis/artifactcache/caches", async (c) => {
 
 /** v3 uploads in ranges, so the bytes are written where the `Content-Range` says they belong. */
 actionsCacheRouter.patch("/_apis/artifactcache/caches/:id", async (c) => {
-  requireJob(c);
+  const scope = requireJob(c);
   const entry = getCache(ctxOf(c).db, Number(c.req.param("id")));
   if (!entry) throw new ApiError(404, "not_found", "Cache entry not found");
-  const range = /bytes (\d+)-(\d+)/.exec(c.req.header("content-range") ?? "");
-  const offset = range ? Number(range[1]) : 0;
-  const body = Buffer.from(await c.req.arrayBuffer());
-  const handle = await openFile(entry.path, offset === 0 ? "w+" : "r+").catch(async () => openFile(entry.path, "w+"));
-  try {
-    await handle.write(body, 0, body.length, offset);
-  } finally {
-    await handle.close();
-  }
-  return c.body(null, 204);
+  assertCacheWrite(c, entry, scope);
+  return withUploadLock(entry.path, async () => {
+    assertCacheWrite(c, getCache(ctxOf(c).db, entry.id)!, requireJob(c));
+    const range = /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(c.req.header("content-range") ?? "");
+    if (!range) throw new ApiError(400, "invalid", "A valid Content-Range is required");
+    const offset = Number(range[1]), end = Number(range[2]);
+    const total = range[3] === "*" ? end + 1 : Number(range[3]);
+    if (![offset, end, total].every(Number.isSafeInteger) || offset < 0 || end < offset || total <= end) throw new ApiError(400, "invalid", "Invalid Content-Range");
+    if (end >= blobByteLimit() || total > blobByteLimit()) throw new HTTPException(413, { message: "Upload exceeds the byte limit" });
+    await writeFileRange(c.req.raw.body, entry.path, offset, end - offset + 1, blobByteLimit());
+    return c.body(null, 204);
+  });
 });
 
 actionsCacheRouter.post("/_apis/artifactcache/caches/:id", async (c) => {
-  requireJob(c);
+  const scope = requireJob(c);
   const { db } = ctxOf(c);
   const entry = getCache(db, Number(c.req.param("id")));
   if (!entry) throw new ApiError(404, "not_found", "Cache entry not found");
-  await finalizeCache(db, entry);
+  assertCacheWrite(c, entry, scope);
+  await withUploadLock(entry.path, async () => {
+    const current = getCache(db, entry.id)!;
+    assertCacheWrite(c, current, requireJob(c));
+    await finalizeCache(db, current);
+  });
   return c.body(null, 204);
 });

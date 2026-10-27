@@ -121,7 +121,7 @@ export async function codeownersGate(
   standingApprovers: Set<string>,
 ): Promise<string | null> {
   const dir = repoDir(dataDir, repo);
-  const found = await readCodeowners(dir, `refs/heads/${repo.default_branch}`);
+  const found = await readCodeowners(dir, baseSha);
   if (!found) return null;
   const rules = parseRules(found.content);
   if (rules.length === 0) return null;
@@ -136,8 +136,9 @@ export async function codeownersGate(
     const group = groups.get(key) ?? { sample: f.filename, owners };
     groups.set(key, group);
   }
+  const approvers = new Set([...standingApprovers].map((name) => name.toLowerCase()));
   for (const { sample, owners } of groups.values()) {
-    if (![...owners].some((o) => standingApprovers.has(o))) {
+    if (![...owners].some((o) => approvers.has(o.toLowerCase()))) {
       return `code owners approval required for ${sample} (from ${[...owners].join(", ")})`;
     }
   }

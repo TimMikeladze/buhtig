@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createToken } from "../src/services/tokens.ts";
+import { getRepo, repoDir } from "../src/services/repos.ts";
 import { createUser } from "../src/services/users.ts";
 import { runGit, startTestServer, type TestServer } from "./helpers.ts";
 
@@ -68,7 +69,7 @@ describe("releases", () => {
     const rel = await j(created);
     expect(rel).toMatchObject({ tag_name: "v1.0.0", name: "First", draft: false, prerelease: false, creator: "wes", published_at: expect.any(String) });
     // The tag now exists in the repo.
-    expect((await runGit(["--git-dir", join(srv.dataDir, "repos/acme/widgets.git"), "rev-parse", "refs/tags/v1.0.0"])).code).toBe(0);
+    expect((await runGit(["--git-dir", repoDir(srv.dataDir, getRepo(srv.ctx.db, "acme", "widgets")!), "rev-parse", "refs/tags/v1.0.0"])).code).toBe(0);
 
     expect((await api("rita", "POST", "/repos/acme/widgets/releases", { tag_name: "v1.1.0" })).status).toBe(403);
     expect((await api("wes", "POST", "/repos/acme/widgets/releases", { tag_name: "v1.0.0" })).status).toBe(409);

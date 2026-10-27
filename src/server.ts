@@ -23,6 +23,8 @@ import { teamsRouter } from "./api/teams.ts";
 import { usersRouter } from "./api/users.ts";
 import { invitationsRouter } from "./api/invitations.ts";
 import { rateLimit } from "./api/ratelimit.ts";
+import { limitRequestBody } from "./api/body-limit.ts";
+import { protectIdentityRoutes } from "./auth/routes.ts";
 import { actionsRouter } from "./api/actions.ts";
 import { runnersRouter } from "./api/runners.ts";
 import { actionsCacheRouter, actionsResultsRouter } from "./api/actions-results.ts";
@@ -101,6 +103,7 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
     c.set("ctx", ctx);
     await next();
   });
+  app.use("*", limitRequestBody());
 
   const health = (c: { json: (v: unknown) => Response }) => c.json({ status: "ok", version: VERSION });
   app.get("/healthz", health);
@@ -130,7 +133,8 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   app.route("/", gitRouter);
   app.route("/internal", internalRouter);
 
-  // Better Auth owns everything under /api/auth: sign-in, sessions, password changes, user admin, orgs.
+  // Profile, session and account flows stay here; repository-aware lifecycle writes use /api/v1.
+  app.use("/api/auth/*", protectIdentityRoutes);
   app.on(["GET", "POST"], "/api/auth/*", (c) => ctx.auth.handler(c.req.raw));
 
   const api = new Hono<AppEnv>();

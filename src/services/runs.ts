@@ -11,7 +11,7 @@
  * `job_key` and matrix. Serializing the parser's token tree would not survive JSON; re-parsing does.
  */
 import type { Database, SQLQueryBindings } from "bun:sqlite";
-import { fetchRepoAtRef } from "../actions/actions.ts";
+import { fetchRepoAtRef, parseUses, readCommitMetadata } from "../actions/actions.ts";
 import { matchesTrigger, type TriggerEvent } from "../actions/events.ts";
 import { callSpec, dispatchInputs, declaresEvent } from "../actions/model.ts";
 import { concurrencyOf, expandWorkflow, resolveInputs, type ExpandedJob, type WorkflowResolver } from "../actions/reusable.ts";
@@ -21,7 +21,7 @@ import { git, gitOk } from "../git/exec.ts";
 import type { AppContext } from "../server.ts";
 import { ServiceError } from "./errors.ts";
 import { events, type DomainEvent } from "./events.ts";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { repoDir, type Repo } from "./repos.ts";
 import { listVariables } from "./secrets.ts";
 
@@ -220,28 +220,21 @@ function workflowResolver(ctx: AppContext, gitDir: string, sha: string): Workflo
   return async (uses: string) => {
     if (uses.startsWith("./")) {
       const path = uses.slice(2);
-      const content = await gitOk(["cat-file", "blob", `${sha}:${path}`], { cwd: gitDir }).catch(() => {
-        throw new Error(`${path} is not in this commit`);
-      });
+      const content = await readCommitMetadata(gitDir, sha, path);
       return { path, content };
     }
-    const at = uses.lastIndexOf("@");
-    const parts = (at > 0 ? uses.slice(0, at) : uses).split("/");
-    const ref = at > 0 ? uses.slice(at + 1) : "";
-    if (parts.length < 3 || !ref) {
-      throw new Error(`\`uses: ${uses}\` must be ./path/to/workflow.yml or owner/repo/path/to/workflow.yml@ref`);
+    const parsed = parseUses(uses);
+    if (!parsed?.subdir) {
+      throw new Error(`unsupported \`uses: ${uses}\`: expected ./path/to/workflow.yml or owner/repo/path/to/workflow.yml@ref`);
     }
-    const [owner, repo] = parts as [string, string];
-    const path = parts.slice(2).join("/");
+    const { owner, repo, ref, subdir: path } = parsed;
     const dir = await fetchRepoAtRef(owner, repo, ref, {
       workspace: gitDir,
       cacheDir: join(ctx.dataDir, "actions-cache"),
       registry: Bun.env.BUHTIG_ACTIONS_REGISTRY,
       allow: Bun.env.BUHTIG_ACTIONS_ALLOW?.split(",").map((s) => s.trim()).filter(Boolean),
     });
-    const file = Bun.file(join(dir, path));
-    if (!(await file.exists())) throw new Error(`${path} is not in ${owner}/${repo}@${ref}`);
-    return { path: `${owner}/${repo}/${path}@${ref}`, content: await file.text() };
+    return { path: `${owner}/${repo}/${path}@${ref}`, content: await readCommitMetadata(dir, basename(dir), path) };
   };
 }
 

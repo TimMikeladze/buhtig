@@ -13,7 +13,7 @@ import { requiredApprovals, requiresCodeowners } from "./protections.ts";
 import { recordPush } from "./pushes.ts";
 import { getRepoById, permissionFor, repoDir, type Repo } from "./repos.ts";
 import { indexIssueRow } from "./search-index.ts";
-import { getUserByUsername, type User } from "./users.ts";
+import { getUserById, getUserByUsername, type User } from "./users.ts";
 
 export type MergeMethod = "merge" | "squash";
 export type MergeableState = "clean" | "conflict" | "unknown";
@@ -31,8 +31,9 @@ export interface PullRequest extends Omit<Issue, "kind"> {
   merged_by: UserRef | null;
   merge_method: MergeMethod | null;
   merge_commit_sha: string | null;
-  /** Reviewers whose latest approving / change-requesting review still stands. */
+  /** Current-head approvals from existing, unbanned reviewers with write access. */
   approvals: number;
+  /** Reviewers whose latest change-requesting review still stands. */
   changes_requested: number;
   /** Only set when mergeability was computed (single-PR reads), and only for open PRs; null while unknown. */
   mergeable?: boolean | null;
@@ -118,8 +119,8 @@ function checkBody(body: string): string {
 // ---- reviews ----
 
 /** Each reviewer's latest approve / request-changes review decides; comments never change a reviewer's standing. */
-function standing(db: Database, issueId: number): { approvals: number; changes_requested: number } {
-  const rows = standingRows(db, issueId);
+function standing(db: Database, repo: Repo, row: PullRow): { approvals: number; changes_requested: number } {
+  const rows = standingRows(db, repo, row);
   return { approvals: rows.filter((r) => r.state === "APPROVED").length, changes_requested: rows.filter((r) => r.state === "CHANGES_REQUESTED").length };
 }
 
@@ -129,20 +130,26 @@ interface StandingRow {
 }
 
 /** The standing reviews with reviewer usernames (the CODEOWNERS gate matches on those). */
-function standingRows(db: Database, issueId: number): StandingRow[] {
+function standingRows(db: Database, repo: Repo, row: PullRow): StandingRow[] {
   return db
-    .query<StandingRow, [number]>(
-      `SELECT r.state, COALESCE(u.displayUsername, u.username) AS author FROM pull_reviews r
-        LEFT JOIN user u ON u.id = r.author_id
+    .query<{ state: ReviewState; author_id: string | null; commit_sha: string }, [number]>(
+      `SELECT r.state, r.author_id, r.commit_sha FROM pull_reviews r
        WHERE r.issue_id = ? AND r.state != 'COMMENTED'
          AND r.id = (SELECT MAX(id) FROM pull_reviews x WHERE x.issue_id = r.issue_id AND x.author_id = r.author_id AND x.state != 'COMMENTED')`,
     )
-    .all(issueId);
+    .all(row.id)
+    .flatMap((review): StandingRow[] => {
+      if (review.state !== "APPROVED") return [{ state: review.state, author: null }];
+      if (review.commit_sha !== row.head_sha || !review.author_id) return [];
+      const user = getUserById(db, review.author_id);
+      if (!user || user.banned || !atLeast(permissionFor(db, user, repo), "write")) return [];
+      return [{ state: review.state, author: user.username }];
+    });
 }
 
 /** Number of reviewers whose current standing is an approval (used by merge gates). */
 export function countApprovals(db: Database, repo: Repo, number: number): number {
-  return standing(db, pullRow(db, repo, number).id).approvals;
+  return standing(db, repo, pullRow(db, repo, number)).approvals;
 }
 
 // ---- review requests ----
@@ -207,7 +214,8 @@ async function syncCrossRepoHead(db: Database, dataDir: string, repo: Repo, row:
   const tip = await gb.resolveCommit(repoDir(dataDir, fork), `refs/heads/${row.head_ref}`);
   if (!tip) return row;
   if (tip !== row.head_sha) {
-    await git(["fetch", "--quiet", "--force", repoDir(dataDir, fork), `refs/heads/${row.head_ref}:refs/pull/${row.number}/head`], { cwd: repoDir(dataDir, repo) });
+    const fetched = await git(["fetch", "--quiet", "--force", repoDir(dataDir, fork), `${tip}:refs/pull/${row.number}/head`], { cwd: repoDir(dataDir, repo) });
+    if (fetched.code !== 0) throw new ServiceError("conflict", "fetching the current head from the fork failed; try again");
     db.query("UPDATE pulls SET head_sha = ? WHERE issue_id = ?").run(tip, row.id);
     return { ...row, head_sha: tip };
   }
@@ -246,7 +254,7 @@ function toPull(db: Database, repo: Repo, row: PullRow, extra: Mergeability | nu
     merged_by: row.merged_by === null ? null : userRef(db, row.merged_by),
     merge_method: row.merge_method,
     merge_commit_sha: row.merge_commit_sha,
-    ...standing(db, row.id),
+    ...standing(db, repo, row),
   };
   if (extra) {
     pr.mergeable = extra.state === "clean" ? true : extra.state === "conflict" ? false : null;
@@ -395,7 +403,7 @@ export async function createPull(db: Database, dataDir: string, repo: Repo, acto
   if (head.repoId !== null) {
     // Fetch the fork's objects into this repo under a temp ref; it becomes refs/pull/<n>/head once n exists.
     const fork = getRepoById(db, head.repoId) as Repo;
-    const res = await git(["fetch", "--quiet", "--force", repoDir(dataDir, fork), `refs/heads/${headRef}:refs/buhtig/new-pr`], { cwd: dir });
+    const res = await git(["fetch", "--quiet", "--force", repoDir(dataDir, fork), `${head.sha}:refs/buhtig/new-pr`], { cwd: dir });
     if (res.code !== 0) throw new ServiceError("invalid", `fetching head from the fork failed: ${res.stderr.trim()}`);
   }
   if ((await gb.countRevs(dir, `${baseSha}..${head.sha}`)) === 0) throw new ServiceError("invalid", `no commits between ${input.head} and ${baseRef}`);
@@ -503,7 +511,7 @@ export function listReviews(db: Database, repo: Repo, number: number): Review[] 
 export async function createReview(db: Database, dataDir: string, repo: Repo, actor: Actor, number: number, input: { event: ReviewEvent; body?: string }): Promise<Review> {
   need(actor, input.event === "COMMENT" ? "read" : "write", input.event === "COMMENT" ? "review" : "approve or request changes");
   const dir = repoDir(dataDir, repo);
-  const row = follow(db, pullRow(db, repo, number), await branchTips(dir));
+  const row = follow(db, await syncCrossRepoHead(db, dataDir, repo, pullRow(db, repo, number)), await branchTips(dir));
   const body = checkBody(input.body ?? "");
   if (input.event !== "APPROVE" && !body.trim()) throw new ServiceError("invalid", "body is required");
   if (input.event !== "COMMENT") {
@@ -579,7 +587,7 @@ export async function mergePull(ctx: AppContext, repo: Repo, actor: Actor, numbe
   if (await gm.isAncestor(dir, row.head_sha, row.base_sha)) throw new ServiceError("conflict", "there is nothing to merge: the base branch already contains the head");
 
   const required = requiredApprovals(db, repo.id, row.base_ref);
-  const standingNow = standingRows(db, row.id);
+  const standingNow = standingRows(db, repo, row);
   const approvals = standingNow.filter((r) => r.state === "APPROVED").length;
   if (approvals < required) {
     throw new ServiceError("conflict", `branch ${row.base_ref} is protected: ${required} approving review${required === 1 ? "" : "s"} required, ${approvals} given`);

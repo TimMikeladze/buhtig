@@ -56,7 +56,7 @@ export async function signIn(srv: TestServer, username: string, password: string
 export async function runGit(args: string[], opts: { cwd?: string; env?: Record<string, string>; stdin?: string } = {}): Promise<GitResult> {
   const proc = Bun.spawn(["git", "-c", "credential.helper=", ...args], {
     cwd: opts.cwd,
-    env: gitEnv(opts.env),
+    env: gitEnv(opts.env, true),
     stdin: opts.stdin === undefined ? "ignore" : new Blob([opts.stdin]),
     stdout: "pipe",
     stderr: "pipe",

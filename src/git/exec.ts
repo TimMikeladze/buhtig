@@ -27,7 +27,7 @@ export function repoPath(dataDir: string, owner: string, repo: string): string {
 }
 
 /** Env for every git child: the host's system/global config, prompts and identity never leak in. */
-export function gitEnv(extra: Record<string, string> = {}): Record<string, string> {
+export function gitEnv(extra: Record<string, string> = {}, network = false): Record<string, string> {
   const env: Record<string, string> = {
     PATH: Bun.env.PATH ?? "/usr/bin:/bin:/usr/local/bin",
     HOME: Bun.env.HOME ?? "/",
@@ -41,7 +41,7 @@ export function gitEnv(extra: Record<string, string> = {}): Record<string, strin
     GIT_COMMITTER_NAME: SERVER_IDENTITY.name,
     GIT_COMMITTER_EMAIL: SERVER_IDENTITY.email,
   };
-  return { ...env, ...extra };
+  return { ...env, ...extra, GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: network ? "file:http:https" : "file" };
 }
 
 export interface GitOptions {
@@ -51,6 +51,8 @@ export interface GitOptions {
   env?: Record<string, string>;
   /** Kill the child after this many milliseconds (network fetches, which can hang on a dead upstream). */
   timeoutMs?: number;
+  /** Only explicit network operations may fetch HTTP remotes; ordinary reads cannot lazily fetch. */
+  network?: boolean;
 }
 
 export interface GitResult {
@@ -63,7 +65,7 @@ export interface GitResult {
 export async function git(args: string[], opts: GitOptions = {}): Promise<GitResult> {
   const proc = Bun.spawn(["git", ...args], {
     cwd: opts.cwd,
-    env: gitEnv(opts.env),
+    env: gitEnv(opts.env, opts.network),
     stdin: opts.stdin === undefined ? "ignore" : new Blob([opts.stdin]),
     stdout: "pipe",
     stderr: "pipe",

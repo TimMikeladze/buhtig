@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { git, repoPath } from "../src/git/exec.ts";
+import { git } from "../src/git/exec.ts";
+import { repoDir } from "../src/services/repos.ts";
 import { seedDemo, type DemoData } from "../src/services/demo.ts";
 import { loadDistDir } from "../src/web/assets.ts";
 import { demoCookie } from "../src/web/demo.ts";
@@ -65,7 +66,7 @@ describe("demo seed", () => {
   });
 
   test("hello has history, branches and an annotated tag", async () => {
-    const dir = repoPath(srv.dataDir, "acme", "hello");
+    const dir = repoDir(srv.dataDir, data.hello);
     const log = (await git(["log", "--format=%s", "main"], { cwd: dir })).stdout.trim().split("\n");
     expect(log).toEqual(["Document usage in the README", "Add package.json and a version constant", "Add a greet helper", "Initial commit"]);
     const refs = (await git(["for-each-ref", "--format=%(refname:short) %(objecttype)"], { cwd: dir })).stdout.trim().split("\n");

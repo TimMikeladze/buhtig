@@ -1,8 +1,9 @@
 import type { Context } from "hono";
+import { HTTPException } from "hono/http-exception";
 import type { ZodType, z } from "zod";
 import { ServiceError, STATUS_BY_CODE } from "../services/errors.ts";
 
-type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 422;
+type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 422 | 429;
 
 /** An error the API reports as `{ "error": { "code", "message" } }`. */
 export class ApiError extends Error {
@@ -28,6 +29,7 @@ export function errorBody(code: string, message: string): { error: { code: strin
 
 /** Hono `onError` handler: known errors keep their status, everything else is a logged 500 with no detail. */
 export function handleError(err: Error, c: Context): Response {
+  if (err instanceof HTTPException) return err.getResponse();
   if (err instanceof ApiError) return c.json(errorBody(err.code, err.message), err.status, err.headers);
   if (err instanceof ServiceError) return c.json(errorBody(err.code, err.message), STATUS_BY_CODE[err.code]);
   console.error(err);

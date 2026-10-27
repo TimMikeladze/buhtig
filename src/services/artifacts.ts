@@ -14,12 +14,25 @@ import type { Database } from "bun:sqlite";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { ServiceError } from "./errors.ts";
+import { withUploadLock } from "../api/upload.ts";
 import { secretKey } from "./secrets.ts";
 
 export const DEFAULT_RETENTION_DAYS = 90;
 export const CACHE_IDLE_DAYS = 7;
 /** A single artifact or cache entry is capped, so one workflow cannot fill the disk by itself. */
 export const MAX_BLOB_BYTES = 10 * 1024 * 1024 * 1024;
+
+export const BLOB_URL_TTL_MS = 60 * 60_000;
+
+export function blobByteLimit(): number {
+  const configured = Number(Bun.env.BUHTIG_MAX_BLOB_BYTES);
+  return Number.isSafeInteger(configured) && configured > 0 ? Math.min(configured, MAX_BLOB_BYTES) : MAX_BLOB_BYTES;
+}
+
+export function cacheReservation(db: Database, id: number): string | null {
+  return db.query<{ value: string }, [string]>("SELECT value FROM settings WHERE key = ?").get(`actions_cache_owner:${id}`)?.value ?? null;
+}
 
 export interface ArtifactRow {
   id: number;
@@ -79,8 +92,8 @@ export async function createArtifact(
   const id = crypto.randomUUID();
   const path = blobPath(dataDir, input.repoId, "artifacts", id);
   await mkdir(join(path, ".."), { recursive: true });
-  // Re-uploading a name replaces it: a re-run should not fail on its own previous attempt.
-  db.query("DELETE FROM actions_artifacts WHERE run_id = ? AND name = ?").run(input.runId, input.name);
+  const existing = getArtifactByName(db, input.runId, input.name);
+  if (existing) throw new ServiceError("conflict", "An artifact with that name already exists in this run");
   return db
     .query<ArtifactRow, [number, number, string, string, string]>(
       "INSERT INTO actions_artifacts (run_id, repo_id, name, path, expires_at) VALUES (?, ?, ?, ?, ?) RETURNING *",
@@ -117,7 +130,7 @@ export async function finalizeArtifact(db: Database, artifact: ArtifactRow, dige
 
 export async function deleteArtifact(db: Database, artifact: ArtifactRow): Promise<void> {
   db.query("DELETE FROM actions_artifacts WHERE id = ?").run(artifact.id);
-  await rm(artifact.path, { force: true }).catch(() => undefined);
+  await Promise.all([rm(artifact.path, { force: true }), rm(`${artifact.path}.blocks`, { recursive: true, force: true })]).catch(() => undefined);
 }
 
 /** A run writes cache entries on its own ref only. */
@@ -134,26 +147,46 @@ export function cacheScopes(ref: string, defaultBranch: string): string[] {
 export async function reserveCache(
   db: Database,
   dataDir: string,
-  input: { repoId: number; scope: string; key: string; version: string },
+  input: { repoId: number; scope: string; key: string; version: string; reservation: string },
 ): Promise<CacheRow> {
-  const existing = db
-    .query<CacheRow, [number, string, string, string]>("SELECT * FROM actions_caches WHERE repo_id = ? AND scope = ? AND key = ? AND version = ?")
+  const find = () => db.query<CacheRow, [number, string, string, string]>("SELECT * FROM actions_caches WHERE repo_id = ? AND scope = ? AND key = ? AND version = ?")
     .get(input.repoId, input.scope, input.key, input.version);
-  // An entry that already exists is immutable, as on GitHub: the upload is refused, not replaced.
-  if (existing?.finalized) return existing;
-  if (existing) await rm(existing.path, { force: true }).catch(() => undefined);
-
-  const id = crypto.randomUUID();
-  const path = blobPath(dataDir, input.repoId, "caches", id);
+  const reuse = (existing: CacheRow) => withUploadLock(existing.path, async () => {
+    const current = getCache(db, existing.id);
+    if (!current) throw new ServiceError("not_found", "Cache reservation no longer exists");
+    if (current.finalized) return current;
+    const owner = cacheReservation(db, current.id);
+    if (owner === input.reservation) return current;
+    const match = owner && /^(\d+):(.+)$/.exec(owner);
+    const previousJob = match && db.query<{ status: string; token_hash: string | null; lease_expires_at: string | null }, [number]>(
+      "SELECT status, token_hash, lease_expires_at FROM workflow_jobs WHERE id = ?",
+    ).get(Number(match[1]));
+    if (!match || (previousJob && previousJob.token_hash === match[2] && previousJob.status === "in_progress" && Date.parse(previousJob.lease_expires_at ?? "") > Date.now())) {
+      throw new ServiceError("conflict", "This cache entry is reserved by another job");
+    }
+    const path = blobPath(dataDir, input.repoId, "caches", crypto.randomUUID());
+    const reclaimed = db.transaction(() => {
+      const row = db.query<CacheRow, [string, number]>("UPDATE actions_caches SET path = ?, size = 0 WHERE id = ? AND finalized = 0 RETURNING *").get(path, current.id) as CacheRow;
+      db.query("UPDATE settings SET value = ? WHERE key = ?").run(input.reservation, `actions_cache_owner:${current.id}`);
+      return row;
+    })();
+    await Promise.all([rm(current.path, { force: true }), rm(`${current.path}.blocks`, { recursive: true, force: true })]);
+    return reclaimed;
+  });
+  const existing = find();
+  if (existing) return reuse(existing);
+  const path = blobPath(dataDir, input.repoId, "caches", crypto.randomUUID());
   await mkdir(join(path, ".."), { recursive: true });
-  if (existing) {
-    return db.query<CacheRow, [string, number]>("UPDATE actions_caches SET path = ?, size = 0 WHERE id = ? RETURNING *").get(path, existing.id) as CacheRow;
-  }
-  return db
-    .query<CacheRow, [number, string, string, string, string]>(
+  const entry = db.transaction(() => {
+    const concurrent = find();
+    if (concurrent) return concurrent;
+    const row = db.query<CacheRow, [number, string, string, string, string]>(
       "INSERT INTO actions_caches (repo_id, scope, key, version, path) VALUES (?, ?, ?, ?, ?) RETURNING *",
-    )
-    .get(input.repoId, input.scope, input.key, input.version, path) as CacheRow;
+    ).get(input.repoId, input.scope, input.key, input.version, path) as CacheRow;
+    db.query("INSERT INTO settings (key, value) VALUES (?, ?)").run(`actions_cache_owner:${row.id}`, input.reservation);
+    return row;
+  })();
+  return entry.path === path ? entry : reuse(entry);
 }
 
 export function getCache(db: Database, id: number): CacheRow | null {
@@ -204,7 +237,8 @@ export function listCaches(db: Database, repoId: number, limit = 30, offset = 0)
 
 export async function deleteCache(db: Database, entry: CacheRow): Promise<void> {
   db.query("DELETE FROM actions_caches WHERE id = ?").run(entry.id);
-  await rm(entry.path, { force: true }).catch(() => undefined);
+  db.query("DELETE FROM settings WHERE key = ?").run(`actions_cache_owner:${entry.id}`);
+  await Promise.all([rm(entry.path, { force: true }), rm(`${entry.path}.blocks`, { recursive: true, force: true })]).catch(() => undefined);
 }
 
 /** Drops expired artifacts, caches nobody has read for a week, and uploads that were never finished. */

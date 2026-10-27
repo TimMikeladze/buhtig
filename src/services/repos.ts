@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
-import { mkdir, rename, rm } from "node:fs/promises";
-import { dirname } from "node:path";
-import { git, isValidRepoName, repoPath } from "../git/exec.ts";
+import { rm } from "node:fs/promises";
+import { git, isValidRepoName } from "../git/exec.ts";
+import { allocateRepoStaging, recordRepoPublication, publishRepoStorage, repoStoragePath } from "../git/storage.ts";
 import { ensurePreReceiveHook } from "../git/hooks.ts";
 import { repoPermission, type Grant, type Permission, type PermActor, type PermFacts, type Visibility } from "../perm.ts";
 import { ServiceError } from "./errors.ts";
@@ -56,9 +56,9 @@ export function isValidBranchName(name: string): boolean {
   );
 }
 
-/** Absolute path of the repo on disk, built from the canonical stored names. */
-export function repoDir(dataDir: string, repo: Pick<Repo, "owner" | "name">): string {
-  return repoPath(dataDir, repo.owner, repo.name);
+/** Repository names and owners can change without changing the storage identity. */
+export function repoDir(dataDir: string, repo: Pick<Repo, "id">): string {
+  return repoStoragePath(dataDir, repo.id);
 }
 
 export function getRepo(db: Database, owner: string, name: string): Repo | null {
@@ -128,7 +128,7 @@ export interface NewRepo {
   default_branch?: string;
 }
 
-/** Creates the row and the bare repo under `repos/<owner>/<name>.git`; rolls the row back if git fails. */
+/** Prepare Git data, then commit the row and its recoverable publication journal together. */
 export async function createRepo(db: Database, dataDir: string, owner: Owner, input: NewRepo): Promise<Repo> {
   if (!isValidRepoName(input.name)) {
     throw new ServiceError("invalid", "repo name must be 1-100 characters: letters, digits, '.', '-' and '_', and not end in .git");
@@ -142,23 +142,26 @@ export async function createRepo(db: Database, dataDir: string, owner: Owner, in
     .get(input.name, userId, orgId);
   if (clash) throw new ServiceError("conflict", `${owner.name}/${input.name} already exists`);
 
-  const row = db
-    .query<{ id: number }, [string | null, string | null, string, string, string, string]>(
-      "INSERT INTO repos (owner_user_id, owner_org_id, name, description, visibility, default_branch) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-    )
-    .get(userId, orgId, input.name, input.description ?? "", visibility, branch) as { id: number };
-  const repo = getRepoById(db, row.id) as Repo;
-  const dir = repoDir(dataDir, repo);
+  const staging = await allocateRepoStaging(dataDir);
+  let repo: Repo;
   try {
-    await mkdir(dirname(dir), { recursive: true });
-    const res = await git(["init", "--bare", "--quiet", "--template=", `--initial-branch=${branch}`, dir]);
+    const res = await git(["init", "--bare", "--quiet", "--template=", `--initial-branch=${branch}`, staging.path]);
     if (res.code !== 0) throw new Error(`git init failed: ${res.stderr.trim()}`);
-    await ensurePreReceiveHook(dir);
+    await ensurePreReceiveHook(staging.path);
+    repo = db.transaction(() => {
+      const row = db
+        .query<{ id: number }, [string | null, string | null, string, string, string, string]>(
+          "INSERT INTO repos (owner_user_id, owner_org_id, name, description, visibility, default_branch) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+        )
+        .get(userId, orgId, input.name, input.description ?? "", visibility, branch) as { id: number };
+      recordRepoPublication(db, row.id, staging.stage);
+      return getRepoById(db, row.id) as Repo;
+    })();
   } catch (err) {
-    db.query("DELETE FROM repos WHERE id = ?").run(repo.id);
-    await rm(dir, { recursive: true, force: true });
+    await rm(staging.path, { recursive: true, force: true });
     throw err;
   }
+  await publishRepoStorage(db, dataDir, repo.id);
   indexText(db, { kind: "repo", item_id: String(repo.id), repo_id: repo.id, title: repo.name, body: repo.description, updated_at: repo.created_at });
   invalidateReadableCache();
   return repo;
@@ -194,16 +197,6 @@ export function setRepoTopics(db: Database, repoId: number, topics: string[]): s
   return repoTopics(db, repoId);
 }
 
-/** Moves the bare repo on disk, creating the new owner's directory and cleaning up the old one when it empties. */
-async function moveRepoDir(dataDir: string, from: Pick<Repo, "owner" | "name">, to: Pick<Repo, "owner" | "name">): Promise<void> {
-  const fromDir = repoPath(dataDir, from.owner, from.name);
-  const toDir = repoPath(dataDir, to.owner, to.name);
-  if (fromDir === toDir) return;
-  await mkdir(dirname(toDir), { recursive: true });
-  await rename(fromDir, toDir);
-  await rm(dirname(fromDir), { recursive: false, force: true }).catch(() => {});
-}
-
 export async function updateRepo(db: Database, dataDir: string, repo: Repo, patch: RepoPatch): Promise<Repo> {
   if (patch.name !== undefined && patch.name !== repo.name) {
     if (!isValidRepoName(patch.name)) {
@@ -213,7 +206,6 @@ export async function updateRepo(db: Database, dataDir: string, repo: Repo, patc
       .query("SELECT 1 FROM repos WHERE name = ? COLLATE NOCASE AND id <> ? AND (owner_user_id IS ? AND owner_org_id IS ?)")
       .get(patch.name, repo.id, repo.owner_user_id, repo.owner_org_id);
     if (clash) throw new ServiceError("conflict", `${repo.owner}/${patch.name} already exists`);
-    await moveRepoDir(dataDir, repo, { owner: repo.owner, name: patch.name });
     db.query("UPDATE repos SET name = ? WHERE id = ?").run(patch.name, repo.id);
     repo = getRepoById(db, repo.id) as Repo;
   }
@@ -255,7 +247,6 @@ export async function transferRepo(db: Database, dataDir: string, repo: Repo, to
     .query("SELECT 1 FROM repos WHERE name = ? COLLATE NOCASE AND (owner_user_id IS ? AND owner_org_id IS ?)")
     .get(repo.name, userId, orgId);
   if (clash) throw new ServiceError("conflict", `${to.name}/${repo.name} already exists`);
-  await moveRepoDir(dataDir, repo, { owner: to.name, name: repo.name });
   db.transaction(() => {
     db.query("DELETE FROM team_repos WHERE repo_id = ?").run(repo.id);
     db.query("UPDATE repos SET owner_user_id = ?, owner_org_id = ? WHERE id = ?").run(userId, orgId, repo.id);
@@ -266,6 +257,7 @@ export async function transferRepo(db: Database, dataDir: string, repo: Repo, to
 export async function deleteRepo(db: Database, dataDir: string, repo: Repo): Promise<void> {
   db.query("DELETE FROM repos WHERE id = ?").run(repo.id);
   await rm(repoDir(dataDir, repo), { recursive: true, force: true });
+  db.query("DELETE FROM settings WHERE key = ?").run(`repo_storage:${repo.id}`);
   unindexRepo(db, repo.id);
   invalidateReadableCache();
 }
@@ -297,25 +289,28 @@ export async function createFork(db: Database, dataDir: string, source: Repo, ow
   const clash = db.query("SELECT 1 FROM repos WHERE name = ? AND (owner_user_id IS ? AND owner_org_id IS ?)").get(source.name, userId, orgId);
   if (clash) throw new ServiceError("conflict", `${owner.name}/${source.name} already exists`);
 
-  const row = db
-    .query<{ id: number }, [string | null, string | null, string, string, string, string, number]>(
-      "INSERT INTO repos (owner_user_id, owner_org_id, name, description, visibility, default_branch, forked_from_id) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
-    )
-    .get(userId, orgId, source.name, source.description, source.visibility, source.default_branch, source.id) as { id: number };
-  const fork = getRepoById(db, row.id) as Repo;
+  const staging = await allocateRepoStaging(dataDir);
   const from = repoDir(dataDir, source);
-  const to = repoDir(dataDir, fork);
+  let fork: Repo;
   try {
-    await mkdir(dirname(to), { recursive: true });
-    const res = await git(["clone", "--bare", "--quiet", "--template=", from, to]);
+    const res = await git(["clone", "--bare", "--quiet", "--template=", from, staging.path]);
     if (res.code !== 0) throw new Error(`git clone failed: ${res.stderr.trim()}`);
-    await git(["remote", "remove", "origin"], { cwd: to }).catch(() => undefined);
-    await ensurePreReceiveHook(to);
+    await git(["remote", "remove", "origin"], { cwd: staging.path }).catch(() => undefined);
+    await ensurePreReceiveHook(staging.path);
+    fork = db.transaction(() => {
+      const row = db
+        .query<{ id: number }, [string | null, string | null, string, string, string, string, number]>(
+          "INSERT INTO repos (owner_user_id, owner_org_id, name, description, visibility, default_branch, forked_from_id) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        )
+        .get(userId, orgId, source.name, source.description, source.visibility, source.default_branch, source.id) as { id: number };
+      recordRepoPublication(db, row.id, staging.stage);
+      return getRepoById(db, row.id) as Repo;
+    })();
   } catch (err) {
-    db.query("DELETE FROM repos WHERE id = ?").run(fork.id);
-    await rm(to, { recursive: true, force: true });
+    await rm(staging.path, { recursive: true, force: true });
     throw err;
   }
+  await publishRepoStorage(db, dataDir, fork.id);
   indexText(db, { kind: "repo", item_id: String(fork.id), repo_id: fork.id, title: fork.name, body: fork.description, updated_at: fork.created_at });
   invalidateReadableCache();
   return fork;

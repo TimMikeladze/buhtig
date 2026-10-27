@@ -5,6 +5,7 @@ import { parsePushCommands, protocolEnv, protocolVersion } from "../src/git/http
 import { onPush, type PushEvent } from "../src/services/pushes.ts";
 import { createToken } from "../src/services/tokens.ts";
 import { createUser } from "../src/services/users.ts";
+import { getRepo, repoDir } from "../src/services/repos.ts";
 import { runGit, startTestServer, type TestServer } from "./helpers.ts";
 
 let srv: TestServer;
@@ -77,7 +78,7 @@ describe("push and clone over smart HTTP", () => {
       pusher: { username: "olivia" },
       updates: [{ ref: "refs/heads/main", old: null, new: head }],
     });
-    const server = await ok(["--git-dir", join(srv.dataDir, "repos/acme/widgets.git"), "rev-parse", "refs/heads/main"], srv.tmp);
+    const server = await ok(["--git-dir", repoDir(srv.dataDir, getRepo(srv.ctx.db, "acme", "widgets")!), "rev-parse", "refs/heads/main"], srv.tmp);
     expect(server).toBe(head);
   });
 

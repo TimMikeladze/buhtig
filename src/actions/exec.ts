@@ -9,12 +9,16 @@
  */
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { arch, platform, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { type ActionDefinition, type CompositeStep, ActionError, nodeRuntime, resolveAction } from "./actions.ts";
 import { type Backend, HostBackend, buildActionImage, spawnDockerAction } from "./backend.ts";
 import { type Contexts, type Json, type RunStatus, evaluateCondition, evaluateEnv, evaluateExpression, evaluateString, evaluateToken } from "./expr.ts";
 import type { StepModel } from "./model.ts";
 import type { PlannedJob } from "./plan.ts";
+import { readConfinedText } from "./files.ts";
+
+const MAX_RUNTIME_BYTES = 1024 * 1024;
+const CONTAINER_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 export type Conclusion = "success" | "failure" | "cancelled" | "skipped";
 
@@ -322,7 +326,7 @@ async function runProcess(rt: Runtime, command: string[], options: ProcOptions):
     const pathPrefix = rt.path.length > 0 ? `${rt.path.join(":")}:` : "";
     return rt.backend.spawn(command, {
       cwd: options.cwd,
-      env: { ...options.env, ...fileEnv, PATH: `${pathPrefix}${options.env.PATH ?? process.env.PATH ?? ""}` },
+      env: { ...options.env, ...fileEnv, PATH: `${pathPrefix}${options.env.PATH ?? (rt.backend.kind === "docker" ? CONTAINER_PATH : process.env.PATH ?? "")}` },
     });
   });
 }
@@ -349,9 +353,17 @@ async function runProcessWith(
 
   const proc = await spawn(fileEnv);
   const timeoutMs = (options.timeoutMinutes ?? rt.opts.timeoutMinutes ?? 360) * 60_000;
-  const timer = setTimeout(() => proc.kill("SIGKILL"), timeoutMs);
-  const abort = () => proc.kill("SIGKILL");
+  let interrupted = false;
+  let stopped: Promise<void> | undefined;
+  const interrupt = () => {
+    interrupted = true;
+    proc.kill("SIGKILL");
+    if (rt.backend.kind === "docker") stopped ??= rt.backend.stop();
+  };
+  const timer = setTimeout(interrupt, timeoutMs);
+  const abort = interrupt;
   rt.opts.signal?.addEventListener("abort", abort, { once: true });
+  if (rt.opts.signal?.aborted) abort();
   const outputs: Record<string, string> = {};
   const pump = async (stream: ReadableStream<Uint8Array>, which: "stdout" | "stderr") => {
     for await (const line of readLines(stream)) {
@@ -362,16 +374,23 @@ async function runProcessWith(
       rt.opts.onLog?.(rt.masker.mask(line), which);
     }
   };
-  await Promise.all([pump(proc.stdout, "stdout"), pump(proc.stderr, "stderr")]);
-  const code = await proc.exited;
-  clearTimeout(timer);
-  rt.opts.signal?.removeEventListener("abort", abort);
+  let code: number;
+  try {
+    await Promise.all([pump(proc.stdout, "stdout"), pump(proc.stderr, "stderr")]);
+    code = await proc.exited;
+  } finally {
+    clearTimeout(timer);
+    rt.opts.signal?.removeEventListener("abort", abort);
+    if (stopped) await stopped;
+  }
 
-  Object.assign(outputs, parseEnvFile(await Bun.file(files.GITHUB_OUTPUT).text()));
-  Object.assign(rt.env, parseEnvFile(await Bun.file(files.GITHUB_ENV).text()));
-  const extraPath = (await Bun.file(files.GITHUB_PATH).text()).split("\n").map((l) => l.trim()).filter(Boolean);
+  const read = (path: string) => readConfinedText(rt.tempDir, basename(path), MAX_RUNTIME_BYTES);
+  const [output, environment, path] = await Promise.all([read(files.GITHUB_OUTPUT), read(files.GITHUB_ENV), read(files.GITHUB_PATH), read(files.GITHUB_STATE), read(files.GITHUB_STEP_SUMMARY)]);
+  Object.assign(outputs, parseEnvFile(output));
+  Object.assign(rt.env, parseEnvFile(environment));
+  const extraPath = path.split("\n").map((l) => l.trim()).filter(Boolean);
   rt.path.unshift(...extraPath);
-  return { code, outputs };
+  return { code: interrupted ? 1 : code, outputs };
 }
 
 /** Handles a workflow command. Returns true when the line should not also be logged. */
@@ -488,7 +507,7 @@ async function runDockerAction(
   const declared = action.runs.image ?? "";
   const image = declared.startsWith("docker://")
     ? declared.slice("docker://".length)
-    : await buildActionImage(action.dir, declared || "Dockerfile", `buhtig-action-${crypto.randomUUID().slice(0, 12)}`);
+    : await buildActionImage(action, declared || "Dockerfile", `buhtig-action-${crypto.randomUUID().slice(0, 12)}`);
   // GitHub takes `args:` and `entrypoint:` from the action, and lets the step's `with:` override them.
   const args = step.with.args !== undefined ? splitArgs(step.with.args) : (action.runs.args ?? []).map((arg) => interpolateString(String(arg), {}, "success"));
   const entrypoint = step.with.entrypoint ?? action.runs.entrypoint;
@@ -612,8 +631,6 @@ function evaluateEnvLike(token: StepModel["env"], contexts: Contexts): Record<st
 /** Runs one planned job to completion and returns its conclusion, step results and outputs. */
 export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<JobResult> {
   const tempDir = await mkdtemp(join(tmpdir(), "buhtig-job-"));
-  await mkdir(opts.workspace, { recursive: true });
-  await mkdir(opts.cacheDir, { recursive: true });
   const masker = new Masker();
   // Every secret is registered before the first step, so a secret echoed by a step is *** in storage.
   for (const value of Object.values((opts.contexts.secrets ?? {}) as Record<string, string>)) masker.add(String(value));
@@ -624,6 +641,8 @@ export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<
   let failed = false;
 
   try {
+    await mkdir(opts.workspace, { recursive: true });
+    await mkdir(opts.cacheDir, { recursive: true });
     // The toolkit reads the event payload off disk, and `runner.tool_cache` must exist to be used.
     const eventPath = join(tempDir, "event.json");
     await writeFile(eventPath, JSON.stringify(((opts.contexts.github ?? {}) as Record<string, Json>).event ?? {}));
@@ -651,7 +670,7 @@ export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<
       }
 
       const env = {
-        ...(process.env as Record<string, string>),
+        ...(backend.kind === "host" ? process.env as Record<string, string> : { PATH: CONTAINER_PATH }),
         ...standardEnv(rt, planned, eventPath),
         ...opts.env,
         ...opts.workflowEnv,
@@ -689,6 +708,7 @@ export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<
     if (opts.signal?.aborted) return { conclusion: "cancelled", steps: results, outputs };
     return { conclusion: failed ? "failure" : "success", steps: results, outputs };
   } finally {
-    await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+    try { await backend.stop(); }
+    finally { await rm(tempDir, { recursive: true, force: true }).catch(() => undefined); }
   }
 }

@@ -1,11 +1,14 @@
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { withDataLock } from "../db/lock.ts";
 import { git } from "../git/exec.ts";
+import { pinnedGitHttpArgs } from "../git/network.ts";
 import { open, seal } from "./crypto.ts";
 import { ServiceError } from "./errors.ts";
 import { getRepoById, repoDir, type Repo } from "./repos.ts";
 import { secretKey } from "./secrets.ts";
-import { checkOutboundUrl } from "./webhook-url.ts";
+import { checkOutboundUrl, resolveWebhookTarget } from "./webhook-url.ts";
 
 export const MIRROR_MODES = ["full", "minimal", "proxy"] as const;
 export type MirrorMode = (typeof MIRROR_MODES)[number];
@@ -33,7 +36,7 @@ export interface Mirror {
   ttl_s: number;
   last_sync_at: string | null;
   last_error: string | null;
-  /** When the blobs a partial mirror skipped were backfilled; null while it is still blobless. */
+  /** When all reachable objects were verified locally; null before that check. */
   hydrated_at: string | null;
   created_at: string;
 }
@@ -122,8 +125,35 @@ export function isMirror(db: Database, repoId: number): boolean {
   return db.query("SELECT 1 FROM mirrors WHERE repo_id = ?").get(repoId) !== null;
 }
 
-export function deleteMirror(db: Database, repoId: number): void {
-  db.query("DELETE FROM mirrors WHERE repo_id = ?").run(repoId);
+export async function deleteMirror(db: Database, dataDir: string, repoId: number): Promise<void> {
+  await withDataLock(dataDir, `mirror-${repoId}`, async () => {
+    const mirror = getMirror(db, repoId);
+    if (!mirror) return;
+    const repo = getRepoById(db, repoId);
+    if (!repo) throw new ServiceError("not_found", "repository not found");
+    const dir = repoDir(dataDir, repo);
+    if ((mirror.mode !== "full" && !mirror.hydrated_at) || await hasMissingObjects(dir)) {
+      const result = await runHydration(db, dataDir, repo, true);
+      if (!result.ok) throw new ServiceError("conflict", `mirror removal requires its missing objects: ${result.error}`);
+    }
+    if (await hasMissingObjects(dir)) throw new ServiceError("conflict", "mirror still has missing objects; its configuration was retained");
+    const upstream = await git(["config", "--get", "remote.upstream.url"], { cwd: dir });
+    if (upstream.code === 0) {
+      const removed = await git(["remote", "remove", "upstream"], { cwd: dir });
+      if (removed.code !== 0) throw new Error(`could not remove mirror upstream: ${removed.stderr.trim()}`);
+    }
+    await git(["config", "--unset", "extensions.partialclone"], { cwd: dir });
+    db.transaction(() => {
+      db.query("DELETE FROM mirrors WHERE repo_id = ?").run(repoId);
+      db.query("DELETE FROM settings WHERE key = ?").run(`mirror-credential:${repoId}`);
+    })();
+  });
+}
+
+async function hasMissingObjects(dir: string): Promise<boolean> {
+  const result = await git(["rev-list", "--objects", "--missing=print", "--all", "--quiet"], { cwd: dir });
+  if (result.code !== 0) throw new Error(`could not verify mirror objects: ${result.stderr.trim()}`);
+  return result.stdout.split("\n").some((line) => line.startsWith("?"));
 }
 
 export interface MirrorInput {
@@ -138,41 +168,94 @@ export interface MirrorInput {
   ttl_s?: number;
 }
 
-/** Resolves `{url}` or `{remote, source}` into an upstream URL plus the remote row that carries the token. */
-export async function resolveUpstream(db: Database, input: MirrorInput): Promise<{ url: string; remote: Remote | null }> {
+export interface MirrorAuthorization {
+  allowInstanceCredentials: boolean;
+}
+
+function parsedUpstream(raw: string): URL {
+  let url: URL;
+  try { url = new URL(raw); } catch { throw new ServiceError("invalid", "invalid upstream URL"); }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.hash || url.search) {
+    throw new ServiceError("invalid", "upstream must be an http(s) URL without credentials, query or fragment");
+  }
+  if (!url.hostname.startsWith("[") && (!/^[a-z0-9_.-]+$/i.test(url.hostname) || url.hostname.startsWith("-"))) {
+    throw new ServiceError("invalid", "invalid upstream hostname");
+  }
+  // Encoded separators and dot segments can acquire different meanings at a proxy or upstream.
+  if (/%(?:2f|5c|2e|00)/i.test(url.pathname)) throw new ServiceError("invalid", "encoded separators and dot segments are not supported in upstream paths");
+  return url;
+}
+
+function remoteCovers(remote: Remote, url: URL): boolean {
+  const base = parsedUpstream(remote.base_url);
+  const path = base.pathname.replace(/\/+$/, "");
+  return url.origin === base.origin && (url.pathname === path || url.pathname.startsWith(`${path}/`));
+}
+
+function credentialApproval(remote: Remote, url: string): string {
+  return JSON.stringify({ remote: remote.id, base: parsedUpstream(remote.base_url).href, url: parsedUpstream(url).href });
+}
+
+function approvedRemote(db: Database, mirror: Mirror): Remote | null {
+  const remote = remoteById(db, mirror.remote_id);
+  if (!remote?.token) return remote;
+  const approval = db.query<{ value: string }, [string]>("SELECT value FROM settings WHERE key = ?").get(`mirror-credential:${mirror.repo_id}`);
+  return approval?.value === credentialApproval(remote, mirror.url) ? remote : { ...remote, token: null };
+}
+
+/** Resolves an upstream, adding an instance credential only after explicit authorization and URL matching. */
+export async function resolveUpstream(db: Database, input: MirrorInput, authorization: MirrorAuthorization = { allowInstanceCredentials: false }): Promise<{ url: string; remote: Remote | null }> {
   let remote: Remote | null = null;
   if (input.remote) {
     remote = getRemote(db, input.remote);
     if (!remote) throw new ServiceError("not_found", `no remote named ${input.remote}`);
+    if (remote.token && !authorization.allowInstanceCredentials) throw new ServiceError("forbidden", "Admin access required to use instance remote credentials");
   }
   let url = input.url;
   if (!url) {
     if (!remote || !input.source) throw new ServiceError("invalid", "a mirror needs a url, or a remote and a source like owner/repo");
     if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(input.source)) throw new ServiceError("invalid", "source must look like owner/repo");
     url = `${remote.base_url}/${input.source}.git`;
-  } else if (!remote) {
+  }
+  const parsed = parsedUpstream(url);
+  if (remote && !remoteCovers(remote, parsed)) throw new ServiceError("invalid", "upstream URL is outside the configured remote origin or path");
+  if (!remote && authorization.allowInstanceCredentials) {
     // An unnamed URL still picks up a token when a configured remote covers that host.
-    remote = listRemotes(db).find((r) => url!.toLowerCase().startsWith(`${r.base_url.toLowerCase()}/`)) ?? null;
+    remote = listRemotes(db).find((r) => remoteCovers(r, parsed)) ?? null;
   }
   if (url.length > 2000) throw new ServiceError("invalid", "url is too long");
-  await checkOutboundUrl(url);
-  return { url, remote };
+  await checkOutboundUrl(parsed.href);
+  return { url: parsed.href, remote };
 }
 
 /** Attaches (or reconfigures) the mirror on an existing repo. Does not sync. */
-export async function setMirror(db: Database, repoId: number, input: MirrorInput): Promise<Mirror> {
-  const { url, remote } = await resolveUpstream(db, input);
+export async function setMirror(db: Database, dataDir: string, repoId: number, input: MirrorInput, authorization: MirrorAuthorization = { allowInstanceCredentials: false }): Promise<Mirror> {
+  return withDataLock(dataDir, `mirror-${repoId}`, () => configureMirror(db, repoId, input, authorization));
+}
+
+async function configureMirror(db: Database, repoId: number, input: MirrorInput, authorization: MirrorAuthorization): Promise<Mirror> {
+  const previous = getMirror(db, repoId);
+  const { url, remote } = await resolveUpstream(db, input, authorization);
   const mode = input.mode ?? "full";
   if (!MIRROR_MODES.includes(mode)) throw new ServiceError("invalid", `mode must be one of ${MIRROR_MODES.join(", ")}`);
   const branch = input.branch ?? null;
   if (branch !== null && !/^[A-Za-z0-9._\/-]{1,200}$/.test(branch)) throw new ServiceError("invalid", "branch is not a valid branch name");
   const interval = clamp(input.interval_s ?? 900, 30, 86_400);
   const ttl = clamp(input.ttl_s ?? 60, 0, 86_400);
-  db.query(
-    `INSERT INTO mirrors (repo_id, remote_id, url, mode, branch, interval_s, ttl_s) VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (repo_id) DO UPDATE SET remote_id = excluded.remote_id, url = excluded.url, mode = excluded.mode,
-       branch = excluded.branch, interval_s = excluded.interval_s, ttl_s = excluded.ttl_s`,
-  ).run(repoId, remote?.id ?? null, url, mode, branch, interval, ttl);
+  db.transaction(() => {
+    db.query(
+      `INSERT INTO mirrors (repo_id, remote_id, url, mode, branch, interval_s, ttl_s) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (repo_id) DO UPDATE SET remote_id = excluded.remote_id, url = excluded.url, mode = excluded.mode,
+         branch = excluded.branch, interval_s = excluded.interval_s, ttl_s = excluded.ttl_s`,
+    ).run(repoId, remote?.id ?? null, url, mode, branch, interval, ttl);
+    if (previous && (previous.url !== url || previous.branch !== branch)) {
+      db.query("UPDATE mirrors SET last_sync_at = NULL, hydrated_at = NULL WHERE repo_id = ?").run(repoId);
+    }
+    if (remote?.token && authorization.allowInstanceCredentials) {
+      db.query("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+        .run(`mirror-credential:${repoId}`, credentialApproval(remote, url));
+    } else db.query("DELETE FROM settings WHERE key = ?").run(`mirror-credential:${repoId}`);
+  })();
   return getMirror(db, repoId) as Mirror;
 }
 
@@ -185,15 +268,21 @@ function clamp(n: number, lo: number, hi: number): number {
  * `-c` config for one git child: the upstream credential as an Authorization header, so the token
  * never lands in git config or in a URL on disk (or in `ps` beyond this one process).
  */
-function credentialArgs(remote: Remote | null): string[] {
+function credentialArgs(remote: Remote | null, url: string): string[] {
   if (!remote?.token) return [];
+  if (!remoteCovers(remote, parsedUpstream(url))) throw new ServiceError("invalid", "upstream URL is outside the configured remote origin or path");
   // buhtig takes its own tokens as Bearer; GitHub (and git hosts generally) want basic auth.
   // A `git` remote may store "user:password" when the host needs a real username.
   const header =
     remote.kind === "buhtig"
       ? `Bearer ${remote.token}`
       : `Basic ${Buffer.from(remote.token.includes(":") ? remote.token : `x-access-token:${remote.token}`).toString("base64")}`;
-  return ["-c", `http.extraHeader=Authorization: ${header}`];
+  return ["-c", `http.${parsedUpstream(remote.base_url).href}.extraHeader=Authorization: ${header}`];
+}
+
+async function networkArgs(url: string): Promise<string[]> {
+  const target = await resolveWebhookTarget(parsedUpstream(url).href);
+  return pinnedGitHttpArgs(target);
 }
 
 function refspecs(mirror: Mirror): string[] {
@@ -210,40 +299,44 @@ export interface SyncResult {
 
 /**
  * Fetches the upstream into the bare repo. `minimal` and `proxy` fetch with `--filter=blob:none`
- * and leave the upstream configured as a promisor remote, so a blob is only downloaded when
- * something actually reads it — a huge repo replicates in seconds and stays usable.
+ * and hydrate through the checked network path before clone or browse serves their blobs.
+ * Ordinary Git reads cannot fetch missing objects from the promisor remote themselves.
  */
-export async function syncMirror(db: Database, dataDir: string, repo: Repo, mirror?: Mirror): Promise<SyncResult> {
-  // One fetch per repo at a time: the scheduler, a pull-through clone and a manual sync can all land together.
-  const running = inflightSyncs.get(repo.id);
+export async function syncMirror(db: Database, dataDir: string, repo: Repo): Promise<SyncResult> {
+  const key = `${resolve(dataDir)}:${repo.id}`;
+  const running = inflightSyncs.get(key);
   if (running) return running;
-  const started = runSync(db, dataDir, repo, mirror).finally(() => inflightSyncs.delete(repo.id));
-  inflightSyncs.set(repo.id, started);
+  const started = withDataLock(dataDir, `mirror-${repo.id}`, () => runSync(db, dataDir, repo))
+    .finally(() => inflightSyncs.delete(key));
+  inflightSyncs.set(key, started);
   return started;
 }
 
-const inflightSyncs = new Map<number, Promise<SyncResult>>();
+const inflightSyncs = new Map<string, Promise<SyncResult>>();
 
-async function runSync(db: Database, dataDir: string, repo: Repo, mirror?: Mirror): Promise<SyncResult> {
-  const m = mirror ?? getMirror(db, repo.id);
+async function runSync(db: Database, dataDir: string, repo: Repo): Promise<SyncResult> {
+  const m = getMirror(db, repo.id);
   if (!m) throw new ServiceError("not_found", `${repo.owner}/${repo.name} is not a mirror`);
-  const remote = remoteById(db, m.remote_id);
+  const remote = approvedRemote(db, m);
   const dir = repoDir(dataDir, repo);
   if (!existsSync(dir)) throw new ServiceError("not_found", `the bare repo for ${repo.owner}/${repo.name} is missing from disk`);
   // A hydrated mirror has all its blobs and must keep them: filtering again would strip new commits bare.
   const partial = m.mode !== "full" && !m.hydrated_at;
+  const refetch = !partial && !m.hydrated_at && await hasMissingObjects(dir);
+  const timeoutMs = refetch ? HYDRATE_TIMEOUT_MS : SYNC_TIMEOUT_MS;
   const started = Date.now();
 
   // Re-checked on every sync, not just when the mirror was created: the name may resolve somewhere else now.
+  let transport: string[];
   try {
-    await checkOutboundUrl(m.url);
+    transport = [...await networkArgs(m.url), ...credentialArgs(remote, m.url)];
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
     db.query("UPDATE mirrors SET last_error = ? WHERE repo_id = ?").run(error.slice(0, 2000), repo.id);
     return { ok: false, duration_ms: 0, error };
   }
 
-  // The URL is stored on the remote so lazy promisor fetches (partial clone) can find it later.
+  // The checked URL is stored for later syncs; ordinary reads cannot fetch missing objects.
   await git(["remote", "remove", "upstream"], { cwd: dir });
   await git(["remote", "add", "upstream", m.url], { cwd: dir });
   if (partial) {
@@ -252,36 +345,42 @@ async function runSync(db: Database, dataDir: string, repo: Repo, mirror?: Mirro
   }
 
   const args = [
-    ...credentialArgs(remote),
+    ...transport,
     "fetch",
     "--prune",
     "--quiet",
-    ...(partial ? ["--filter=blob:none"] : []),
+    ...(partial ? ["--filter=blob:none"] : ["--no-filter"]),
+    ...(refetch ? ["--refetch"] : []),
     "upstream",
     ...refspecs(m),
   ];
-  const res = await git(args, { cwd: dir, timeoutMs: SYNC_TIMEOUT_MS });
+  const res = await git(args, { cwd: dir, timeoutMs, network: true });
   const duration_ms = Date.now() - started;
-  if (res.code !== 0) {
-    const timedOut = duration_ms >= SYNC_TIMEOUT_MS;
-    const error = (timedOut ? `fetch timed out after ${SYNC_TIMEOUT_MS}ms` : scrub(res.stderr.trim(), remote)) || "fetch failed";
-    db.query("UPDATE mirrors SET last_error = ? WHERE repo_id = ?").run(error.slice(0, 2000), repo.id);
+  const incomplete = res.code === 0 && !partial && await hasMissingObjects(dir);
+  if (res.code !== 0 || incomplete) {
+    const timedOut = duration_ms >= timeoutMs;
+    const error = incomplete ? "upstream fetch left missing repository objects" :
+      (timedOut ? `fetch timed out after ${timeoutMs}ms` : scrub(res.stderr.trim(), remote)) || "fetch failed";
+    db.query("UPDATE mirrors SET last_error = ?, hydrated_at = CASE WHEN ? THEN NULL ELSE hydrated_at END WHERE repo_id = ?")
+      .run(error.slice(0, 2000), incomplete ? 1 : 0, repo.id);
     return { ok: false, duration_ms, error };
   }
 
-  await adoptDefaultBranch(db, dir, repo, m);
+  await adoptDefaultBranch(db, dir, repo, m, remote);
+  if (!partial) await markHydrated(db, dir, repo.id);
   db.query("UPDATE mirrors SET last_sync_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), last_error = NULL WHERE repo_id = ?").run(repo.id);
   return { ok: true, duration_ms };
 }
 
 /** Points HEAD at the upstream's default branch (or the single mirrored branch) when it exists locally. */
-async function adoptDefaultBranch(db: Database, dir: string, repo: Repo, mirror: Mirror): Promise<void> {
+async function adoptDefaultBranch(db: Database, dir: string, repo: Repo, mirror: Mirror, remote: Remote | null): Promise<void> {
   let branch = mirror.branch;
   if (!branch) {
-    // Ask the upstream what its HEAD is, then read it back off the remote-tracking ref (git's own message varies).
-    await git(["remote", "set-head", "upstream", "--auto"], { cwd: dir });
-    const head = await git(["symbolic-ref", "--quiet", "refs/remotes/upstream/HEAD"], { cwd: dir });
-    branch = head.code === 0 ? (head.stdout.trim().replace(/^refs\/remotes\/upstream\//, "") || null) : null;
+    const head = await git([
+      ...await networkArgs(mirror.url), ...credentialArgs(remote, mirror.url),
+      "ls-remote", "--symref", mirror.url, "HEAD",
+    ], { cwd: dir, timeoutMs: SYNC_TIMEOUT_MS, network: true });
+    branch = head.code === 0 ? /^ref: refs\/heads\/([^\t\r\n]+)\tHEAD$/m.exec(head.stdout)?.[1] ?? null : null;
   }
   if (!branch) return;
   const exists = await git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], { cwd: dir });
@@ -305,34 +404,46 @@ function scrub(text: string, remote: Remote | null): string {
  * pack. So the cheap fetch is what replication costs, and the first clone pays for the blobs — once.
  * After this the mirror is complete and every later sync is unfiltered.
  */
-export async function hydrateMirror(db: Database, dataDir: string, repo: Repo, mirror?: Mirror): Promise<SyncResult> {
-  const m = mirror ?? getMirror(db, repo.id);
+export async function hydrateMirror(db: Database, dataDir: string, repo: Repo): Promise<SyncResult> {
+  return withDataLock(dataDir, `mirror-${repo.id}`, () => runHydration(db, dataDir, repo));
+}
+
+async function runHydration(db: Database, dataDir: string, repo: Repo, force = false): Promise<SyncResult> {
+  const m = getMirror(db, repo.id);
   if (!m) throw new ServiceError("not_found", `${repo.owner}/${repo.name} is not a mirror`);
-  if (m.hydrated_at || m.mode === "full") return { ok: true, duration_ms: 0 };
+  if (!force && m.hydrated_at) return { ok: true, duration_ms: 0 };
   const dir = repoDir(dataDir, repo);
   if (!existsSync(dir)) throw new ServiceError("not_found", `the bare repo for ${repo.owner}/${repo.name} is missing from disk`);
-  const remote = remoteById(db, m.remote_id);
+  if (!force && m.mode === "full" && !await hasMissingObjects(dir)) {
+    await markHydrated(db, dir, repo.id);
+    return { ok: true, duration_ms: 0 };
+  }
+  const remote = approvedRemote(db, m);
   const started = Date.now();
 
-  // The filter has to come off the remote first, or --refetch just reapplies it.
-  await git(["config", "--unset", "remote.upstream.partialclonefilter"], { cwd: dir });
-  await git(["config", "--unset", "remote.upstream.promisor"], { cwd: dir });
-  const res = await git([...credentialArgs(remote), "fetch", "--refetch", "--quiet", "upstream", ...refspecs(m)], {
+  const transport = [...await networkArgs(m.url), ...credentialArgs(remote, m.url)];
+  const res = await git([...transport, "fetch", "--refetch", "--no-filter", "--quiet", m.url, ...refspecs(m)], {
     cwd: dir,
     timeoutMs: HYDRATE_TIMEOUT_MS,
+    network: true,
   });
   const duration_ms = Date.now() - started;
-  if (res.code !== 0) {
-    // Put the repo back the way it was: a half-hydrated mirror still serves nothing.
-    await git(["config", "remote.upstream.promisor", "true"], { cwd: dir });
-    await git(["config", "remote.upstream.partialclonefilter", "blob:none"], { cwd: dir });
-    const error = scrub(res.stderr.trim(), remote) || "hydration fetch failed";
+  const incomplete = res.code === 0 && await hasMissingObjects(dir);
+  if (res.code !== 0 || incomplete) {
+    const error = incomplete ? "upstream fetch left missing repository objects" : scrub(res.stderr.trim(), remote) || "hydration fetch failed";
     db.query("UPDATE mirrors SET last_error = ? WHERE repo_id = ?").run(error.slice(0, 2000), repo.id);
     return { ok: false, duration_ms, error };
   }
-  await git(["config", "--unset", "extensions.partialclone"], { cwd: dir });
-  db.query("UPDATE mirrors SET hydrated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), last_error = NULL WHERE repo_id = ?").run(repo.id);
+  await markHydrated(db, dir, repo.id);
+  db.query("UPDATE mirrors SET last_error = NULL WHERE repo_id = ?").run(repo.id);
   return { ok: true, duration_ms };
+}
+
+async function markHydrated(db: Database, dir: string, repoId: number): Promise<void> {
+  await git(["config", "--unset", "remote.upstream.partialclonefilter"], { cwd: dir });
+  await git(["config", "--unset", "remote.upstream.promisor"], { cwd: dir });
+  await git(["config", "--unset", "extensions.partialclone"], { cwd: dir });
+  db.query("UPDATE mirrors SET hydrated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE repo_id = ?").run(repoId);
 }
 
 export function mirrorJson(mirror: Mirror, repo: Pick<Repo, "owner" | "name">) {
@@ -385,27 +496,30 @@ export class MirrorCache {
   async prepareForFetch(repo: Repo): Promise<void> {
     const mirror = getMirror(this.db, repo.id);
     if (!mirror) return;
-    const needsHydration = mirror.mode !== "full" && !mirror.hydrated_at;
+    const needsHydration = !mirror.hydrated_at;
     const stale = mirror.mode === "proxy" && ageSeconds(mirror.last_sync_at) >= mirror.ttl_s;
     if (!needsHydration && !stale) return;
     let pending = this.inflight.get(repo.id);
     if (!pending) {
-      pending = this.run(repo, mirror, needsHydration, stale).finally(() => this.inflight.delete(repo.id));
+      pending = withDataLock(this.dataDir, `mirror-${repo.id}`, () => this.run(repo)).finally(() => this.inflight.delete(repo.id));
       this.inflight.set(repo.id, pending);
     }
     await pending;
   }
 
-  private async run(repo: Repo, mirror: Mirror, needsHydration: boolean, stale: boolean): Promise<void> {
+  private async run(repo: Repo): Promise<void> {
+    const mirror = getMirror(this.db, repo.id);
+    if (!mirror) return;
+    const needsHydration = !mirror.hydrated_at;
+    const stale = mirror.mode === "proxy" && ageSeconds(mirror.last_sync_at) >= mirror.ttl_s;
     if (stale) await this.refresh(repo, mirror);
     if (!needsHydration) return;
-    const hydrated = await hydrateMirror(this.db, this.dataDir, repo, getMirror(this.db, repo.id) ?? mirror);
-    // Serving a blobless repo hands the client a corrupt pack, so this failure is not survivable.
+    const hydrated = await runHydration(this.db, this.dataDir, repo);
     if (!hydrated.ok) throw new Error(`could not fetch the blobs of ${repo.owner}/${repo.name} from ${mirror.url}: ${hydrated.error}`);
   }
 
   private async refresh(repo: Repo, mirror: Mirror): Promise<void> {
-    const result = await syncMirror(this.db, this.dataDir, repo, mirror).catch((err) => ({
+    const result = await runSync(this.db, this.dataDir, repo).catch((err) => ({
       ok: false,
       duration_ms: 0,
       error: err instanceof Error ? err.message : String(err),
@@ -445,8 +559,8 @@ export class MirrorScheduler {
     this.running = true;
     let done = 0;
     try {
-      for (const { repo, mirror } of dueMirrors(this.db)) {
-        const res = await syncMirror(this.db, this.dataDir, repo, mirror).catch((err) => ({
+      for (const { repo } of dueMirrors(this.db)) {
+        const res = await syncMirror(this.db, this.dataDir, repo).catch((err) => ({
           ok: false,
           duration_ms: 0,
           error: err instanceof Error ? err.message : String(err),

@@ -2,7 +2,8 @@ import type { Database } from "bun:sqlite";
 import { rm } from "node:fs/promises";
 import type { Auth } from "../auth/better-auth.ts";
 import { MIN_PASSWORD_LENGTH } from "../auth/better-auth.ts";
-import { isValidOwner, repoPath } from "../git/exec.ts";
+import { isValidOwner } from "../git/exec.ts";
+import { repoStoragePath } from "../git/storage.ts";
 import { ServiceError } from "./errors.ts";
 import { isReservedName } from "./names.ts";
 import { indexText } from "./search-index.ts";
@@ -141,10 +142,13 @@ export function setBanned(db: Database, user: User, banned: boolean, reason?: st
 
 /** Deletes the user, their sessions and the repos they own (on disk too). Issues and comments stay, authored by a ghost. */
 export async function deleteUser(auth: Auth, db: Database, dataDir: string, user: User): Promise<void> {
-  const owned = db.query<{ name: string }, [string]>("SELECT name FROM repos WHERE owner_user_id = ?").all(user.id);
+  const owned = db.query<{ id: number }, [string]>("SELECT id FROM repos WHERE owner_user_id = ?").all(user.id);
   const ctx = await authContext(auth);
   await ctx.internalAdapter.deleteUser(user.id);
-  for (const repo of owned) await rm(repoPath(dataDir, user.username, repo.name), { recursive: true, force: true });
+  for (const repo of owned) {
+    await rm(repoStoragePath(dataDir, repo.id), { recursive: true, force: true });
+    db.query("DELETE FROM settings WHERE key = ?").run(`repo_storage:${repo.id}`);
+  }
 }
 
 /** Checks a username/password pair against Better Auth's credential account; null when unknown or wrong. */

@@ -208,23 +208,25 @@ function viewsOf(db: Database, projectId: number): ProjectView[] {
     });
 }
 
-function itemsOf(db: Database, projectId: number): ProjectItem[] {
+function readableIssue(db: Database, viewer: User | null, issueId: number): ProjectItemIssue | null {
+  const found = db
+    .query<{ repo_id: number; number: number; kind: "issue" | "pull"; title: string; state: "open" | "closed" }, [number]>(
+      "SELECT repo_id, number, kind, title, state FROM issues WHERE id = ?",
+    )
+    .get(issueId);
+  if (!found) return null;
+  const repo = getRepoById(db, found.repo_id);
+  if (!repo || !atLeast(permissionFor(db, viewer, repo), "read")) return null;
+  return { repo: `${repo.owner}/${repo.name}`, number: found.number, kind: found.kind, title: found.title, state: found.state };
+}
+
+function itemsOf(db: Database, projectId: number, viewer: User | null): ProjectItem[] {
   return db
     .query<ItemRow, [number]>("SELECT * FROM project_items WHERE project_id = ? ORDER BY id DESC")
     .all(projectId)
-    .map((row) => {
-      let issue: ProjectItemIssue | null = null;
-      if (row.issue_id !== null) {
-        const found = db
-          .query<{ repo_id: number; number: number; kind: "issue" | "pull"; title: string; state: "open" | "closed" }, [number]>(
-            "SELECT repo_id, number, kind, title, state FROM issues WHERE id = ?",
-          )
-          .get(row.issue_id);
-        if (found) {
-          const repo = getRepoById(db, found.repo_id);
-          issue = repo ? { repo: `${repo.owner}/${repo.name}`, number: found.number, kind: found.kind, title: found.title, state: found.state } : null;
-        }
-      }
+    .flatMap((row) => {
+      const issue = row.issue_id === null ? null : readableIssue(db, viewer, row.issue_id);
+      if (row.issue_id !== null && issue === null) return [];
       const values: ProjectItem["values"] = {};
       for (const v of db.query<{ field_id: number; option_id: number | null; value_text: string | null; value_number: number | null; value_date: string | null }, [number]>(
         "SELECT field_id, option_id, value_text, value_number, value_date FROM project_field_values WHERE item_id = ?",
@@ -240,7 +242,7 @@ function itemsOf(db: Database, projectId: number): ProjectItem[] {
                   ? { date: v.value_date }
                   : null;
       }
-      return {
+      return [{
         id: row.id,
         archived: row.archived === 1,
         issue,
@@ -249,14 +251,14 @@ function itemsOf(db: Database, projectId: number): ProjectItem[] {
         values,
         created_at: row.created_at,
         updated_at: row.updated_at,
-      };
+      }];
     });
 }
 
-export function getProject(db: Database, id: number): ProjectDetail | null {
+export function getProject(db: Database, id: number, viewer: User | null): ProjectDetail | null {
   const row = db.query<ProjectRow, [number]>("SELECT * FROM projects WHERE id = ?").get(id);
   if (!row) return null;
-  return { ...toProject(db, row), fields: fieldsOf(db, id), views: viewsOf(db, id), items: itemsOf(db, id) };
+  return { ...toProject(db, row), fields: fieldsOf(db, id), views: viewsOf(db, id), items: itemsOf(db, id, viewer) };
 }
 
 // ---- create / update / delete ----
@@ -294,7 +296,7 @@ export function createProject(db: Database, scope: ProjectScope, creator: User, 
     return projectId;
   })();
   const repoId = db.query<{ repo_id: number | null }, [number]>("SELECT repo_id FROM projects WHERE id = ?").get(id)?.repo_id ?? null;
-  const created = getProject(db, id) as ProjectDetail;
+  const created = getProject(db, id, creator) as ProjectDetail;
   indexText(db, { kind: "project", item_id: String(id), repo_id: repoId, title: created.title, body: created.short_description });
   return created;
 }
@@ -306,21 +308,21 @@ export interface ProjectUpdate {
   state?: "open" | "closed";
 }
 
-export function updateProject(db: Database, projectId: number, input: ProjectUpdate): ProjectDetail {
+export function updateProject(db: Database, projectId: number, viewer: User, input: ProjectUpdate): ProjectDetail {
   const row = db.query<ProjectRow, [number]>("SELECT * FROM projects WHERE id = ?").get(projectId);
   if (!row) throw new ServiceError("not_found", "Project not found");
   const title = input.title === undefined ? row.title : checkTitle(input.title);
   const state = input.state ?? row.state;
   db.query(
-    `UPDATE projects SET title = ?, short_description = ?, readme = ?, state = ?, closed_at = ${state === "closed" ? (row.closed_at ?? NOW) : "NULL"}, updated_at = ${NOW} WHERE id = ?`,
-  ).run(title, input.short_description ?? row.short_description, input.readme ?? row.readme, state, projectId);
-  const fresh = getProject(db, projectId) as ProjectDetail;
+    `UPDATE projects SET title = ?, short_description = ?, readme = ?, state = ?, closed_at = CASE WHEN ? = 'closed' THEN COALESCE(?, ${NOW}) ELSE NULL END, updated_at = ${NOW} WHERE id = ?`,
+  ).run(title, input.short_description ?? row.short_description, input.readme ?? row.readme, state, state, row.closed_at, projectId);
+  const fresh = getProject(db, projectId, viewer) as ProjectDetail;
   indexText(db, { kind: "project", item_id: String(projectId), repo_id: row.repo_id, title, body: fresh.short_description });
   return fresh;
 }
 
-export const closeProject = (db: Database, id: number): ProjectDetail => updateProject(db, id, { state: "closed" });
-export const reopenProject = (db: Database, id: number): ProjectDetail => updateProject(db, id, { state: "open" });
+export const closeProject = (db: Database, id: number, viewer: User): ProjectDetail => updateProject(db, id, viewer, { state: "closed" });
+export const reopenProject = (db: Database, id: number, viewer: User): ProjectDetail => updateProject(db, id, viewer, { state: "open" });
 
 export function deleteProject(db: Database, projectId: number): void {
   if (!db.query("SELECT id FROM projects WHERE id = ?").get(projectId)) throw new ServiceError("not_found", "Project not found");
@@ -403,6 +405,7 @@ export function createOption(db: Database, projectId: number, fieldId: number, i
 }
 
 export function updateOption(db: Database, projectId: number, fieldId: number, optionId: number, input: Partial<NewOption>): ProjectFieldOption {
+  fieldRow(db, projectId, fieldId);
   optionRow(db, fieldId, optionId);
   const name = input.name?.trim();
   if (input.name !== undefined && (!name || name.length > 64)) throw new ServiceError("invalid", "option name must be 1-64 characters");
@@ -417,6 +420,7 @@ export function updateOption(db: Database, projectId: number, fieldId: number, o
 }
 
 export function deleteOption(db: Database, projectId: number, fieldId: number, optionId: number): void {
+  fieldRow(db, projectId, fieldId);
   db.query("DELETE FROM project_field_options WHERE id = ?").run(optionRow(db, fieldId, optionId).id);
 }
 
@@ -467,9 +471,9 @@ export function deleteView(db: Database, projectId: number, viewId: number): voi
 
 // ---- items ----
 
-function itemRow(db: Database, projectId: number, itemId: number): ItemRow {
+function itemRow(db: Database, projectId: number, itemId: number, viewer: User): ItemRow {
   const row = db.query<ItemRow, [number, number]>("SELECT * FROM project_items WHERE project_id = ? AND id = ?").get(projectId, itemId);
-  if (!row) throw new ServiceError("not_found", "Item not found");
+  if (!row || (row.issue_id !== null && !readableIssue(db, viewer, row.issue_id))) throw new ServiceError("not_found", "Item not found");
   return row;
 }
 
@@ -492,11 +496,11 @@ export function addItem(db: Database, projectId: number, creator: User, input: N
       .run(projectId, issueId, title, input.type === "draft" ? (input.body ?? "") : "", creator.id);
     return Number(res.lastInsertRowid);
   })();
-  return itemsOf(db, projectId).find((i) => i.id === id) as ProjectItem;
+  return itemsOf(db, projectId, creator).find((i) => i.id === id) as ProjectItem;
 }
 
-export function updateItem(db: Database, projectId: number, itemId: number, input: { title?: string; body?: string; archived?: boolean }): ProjectItem {
-  const row = itemRow(db, projectId, itemId);
+export function updateItem(db: Database, projectId: number, itemId: number, viewer: User, input: { title?: string; body?: string; archived?: boolean }): ProjectItem {
+  const row = itemRow(db, projectId, itemId, viewer);
   const title = input.title === undefined ? row.draft_title : input.title.trim();
   if (input.title !== undefined && !title) throw new ServiceError("invalid", "title is required");
   db.query(`UPDATE project_items SET draft_title = ?, draft_body = ?, archived = ?, updated_at = ${NOW} WHERE id = ?`).run(
@@ -505,11 +509,11 @@ export function updateItem(db: Database, projectId: number, itemId: number, inpu
     input.archived === undefined ? row.archived : input.archived ? 1 : 0,
     itemId,
   );
-  return itemsOf(db, projectId).find((i) => i.id === itemId) as ProjectItem;
+  return itemsOf(db, projectId, viewer).find((i) => i.id === itemId) as ProjectItem;
 }
 
-export function removeItem(db: Database, projectId: number, itemId: number): void {
-  db.query("DELETE FROM project_items WHERE id = ?").run(itemRow(db, projectId, itemId).id);
+export function removeItem(db: Database, projectId: number, itemId: number, viewer: User): void {
+  db.query("DELETE FROM project_items WHERE id = ?").run(itemRow(db, projectId, itemId, viewer).id);
 }
 
 /** Sets one field on one item. The value shape follows the field's type; `{}` clears it. */
@@ -518,10 +522,11 @@ export function setFieldValue(
   projectId: number,
   itemId: number,
   fieldId: number,
+  viewer: User,
   value: { option_id?: number; text?: string; number?: number; date?: string } | null,
 ): ProjectItem {
   const field = fieldRow(db, projectId, fieldId);
-  itemRow(db, projectId, itemId);
+  itemRow(db, projectId, itemId, viewer);
   db.transaction(() => {
     db.query("DELETE FROM project_field_values WHERE item_id = ? AND field_id = ?").run(itemId, fieldId);
     if (value === null) return;
@@ -541,5 +546,5 @@ export function setFieldValue(
     }
     db.query(`UPDATE project_items SET updated_at = ${NOW} WHERE id = ?`).run(itemId);
   })();
-  return itemsOf(db, projectId).find((i) => i.id === itemId) as ProjectItem;
+  return itemsOf(db, projectId, viewer).find((i) => i.id === itemId) as ProjectItem;
 }

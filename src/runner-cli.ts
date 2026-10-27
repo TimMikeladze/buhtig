@@ -144,7 +144,7 @@ async function checkout(assignment: Assignment, workspace: string): Promise<void
     ["checkout", "--quiet", "--force", "FETCH_HEAD"],
   ];
   for (const args of steps) {
-    const res = await git(args, { cwd: workspace });
+    const res = await git(args, { cwd: workspace, network: true });
     if (res.code !== 0) throw new Error(`git ${args[0]} failed: ${res.stderr.trim() || res.stdout.trim()}`);
   }
 }
@@ -217,7 +217,6 @@ async function runAssignment(opts: Options, assignment: Assignment): Promise<voi
       backend,
     });
     steps = result.steps;
-    await backend.stop();
     await post(`${base}/complete`, opts.token, { conclusion: result.conclusion, outputs: result.outputs, steps: stepsJson(steps) });
   } catch (err) {
     log(`##[error]${(err as Error).message}`, "stderr");

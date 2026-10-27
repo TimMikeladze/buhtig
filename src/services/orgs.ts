@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { rm } from "node:fs/promises";
-import { dirname } from "node:path";
-import { isValidOwner, repoPath } from "../git/exec.ts";
+import { isValidOwner } from "../git/exec.ts";
+import { repoStoragePath } from "../git/storage.ts";
 import type { OrgRole } from "../perm.ts";
 import { ServiceError } from "./errors.ts";
 import { newId } from "./ids.ts";
@@ -12,7 +12,7 @@ import { getUserByUsername, type User } from "./users.ts";
 /**
  * Orgs are Better Auth's `organization` plugin: `organization`, `member`, `team`, `teamMember` and `invitation`.
  * buhtig reads and writes those tables directly (one source of truth), and the plugin's own routes see the same rows.
- * `organization.slug` is the name in URLs and on disk; `organization.name` is kept equal to it.
+ * `organization.slug` is the name in URLs; storage uses repository IDs. `organization.name` is kept equal to the slug.
  */
 export interface Org {
   id: string;
@@ -41,7 +41,7 @@ function toOrg(row: OrgRow): Org {
   return { id: row.id, name: row.slug, description: row.description ?? "", created_at: row.createdAt };
 }
 
-/** Users and orgs share one namespace (`repos/<owner>/...`), matched case-insensitively. */
+/** Users and orgs share one URL namespace, matched case-insensitively. */
 export interface Owner {
   kind: "user" | "org";
   id: string;
@@ -121,7 +121,7 @@ export function updateOrg(db: Database, org: Org, patch: { description?: string 
 
 /** Deletes the org with its teams, memberships, invitations and repos, including the repos on disk. */
 export async function deleteOrg(db: Database, dataDir: string, org: Org): Promise<void> {
-  const names = db.query<{ name: string }, [string]>("SELECT name FROM repos WHERE owner_org_id = ?").all(org.id).map((r) => r.name);
+  const owned = db.query<{ id: number }, [string]>("SELECT id FROM repos WHERE owner_org_id = ?").all(org.id);
   db.transaction(() => {
     db.query("DELETE FROM teamMember WHERE teamId IN (SELECT id FROM team WHERE organizationId = ?)").run(org.id);
     db.query("DELETE FROM team WHERE organizationId = ?").run(org.id);
@@ -129,8 +129,10 @@ export async function deleteOrg(db: Database, dataDir: string, org: Org): Promis
     db.query("DELETE FROM member WHERE organizationId = ?").run(org.id);
     db.query("DELETE FROM organization WHERE id = ?").run(org.id);
   })();
-  for (const name of names) await rm(repoPath(dataDir, org.name, name), { recursive: true, force: true });
-  if (names.length) await rm(dirname(repoPath(dataDir, org.name, names[0] as string)), { recursive: true, force: true });
+  for (const repo of owned) {
+    await rm(repoStoragePath(dataDir, repo.id), { recursive: true, force: true });
+    db.query("DELETE FROM settings WHERE key = ?").run(`repo_storage:${repo.id}`);
+  }
 }
 
 export function listMembers(db: Database, orgId: string): OrgMember[] {

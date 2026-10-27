@@ -1,6 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { getRemote } from "./mirrors.ts";
 import type { ParsedQuery } from "./search.ts";
+import { ServiceError } from "./errors.ts";
+import { deliverPinned, resolveWebhookTarget } from "./webhook-url.ts";
 
 /**
  * The GitHub.com side of search (design: docs/search-spec.md): buhtig as a GitHub client.
@@ -71,7 +73,8 @@ async function ghSearch<T>(remote: RemoteRow, kind: string, q: string): Promise<
   const url = `${remote.base_url.replace(/\/$/, "")}/search/${kind}?${new URLSearchParams({ q, per_page: "10" })}`;
   try {
     // GitHub requires a User-Agent; "buhtig" says nothing about who is asking beyond the token.
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${remote.token}`, Accept: "application/vnd.github+json", "User-Agent": "buhtig" } });
+    const target = await resolveWebhookTarget(url);
+    const res = await deliverPinned(target, { Authorization: `Bearer ${remote.token}`, Accept: "application/vnd.github+json", "User-Agent": "buhtig" }, "", { method: "GET", timeoutMs: 10_000 });
     const remaining = Number(res.headers.get("x-ratelimit-remaining"));
     if (Number.isFinite(remaining)) rateRemaining = remaining;
     if (!res.ok) return { items: [], ok: false, error: `GitHub /search/${kind} failed (${res.status})` };
@@ -87,8 +90,9 @@ function ghQueryString(parsed: ParsedQuery, extra: string[]): string {
   return [...parsed.match.replace(/"/g, "").split(/\s+/).filter(Boolean), ...extra].join(" ");
 }
 
-/** Runs the query against GitHub.com, cached 60 s per query. Never throws. */
-export async function remoteSearch(db: Database, raw: string, parsed: ParsedQuery): Promise<RemoteResults> {
+/** Authorized instance search, cached 60 s per query; network failures are returned with the results. */
+export async function remoteSearch(db: Database, raw: string, parsed: ParsedQuery, allowInstanceCredentials = false): Promise<RemoteResults> {
+  if (!allowInstanceCredentials) throw new ServiceError("forbidden", "Admin access required to search with instance credentials");
   const remote = githubRemote(db);
   if (!remote) return { repositories: [], issues: [], code: [], users: [], limited: false, available: false, error: "no github remote" };
   const key = `v1:${raw}`;

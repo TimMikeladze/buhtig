@@ -13,7 +13,7 @@ RUN apt-get update \
 COPY --from=build /src/dist/buhtig /usr/local/bin/buhtig
 # The data dir holds buhtig.db and repos/; mount a volume here.
 VOLUME ["/data"]
-ENV BUHTIG_DATA=/data PORT=7070
+ENV BUHTIG_DATA=/data PORT=7070 NODE_ENV=production
 EXPOSE 7070
 # Behind a TLS-terminating proxy, also set BUHTIG_TRUST_PROXY=1 and pass X-Forwarded-Proto through.
 ENTRYPOINT ["buhtig"]

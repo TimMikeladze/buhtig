@@ -18,9 +18,12 @@
  * scripts on the host as it always did, and hands the process the path those files have *inside*
  * the job.
  */
-import { join } from "node:path";
 import { evaluateToken, type Contexts, type Json } from "./expr.ts";
 import type { PlannedJob } from "./plan.ts";
+import { readConfinedBytes, snapshotConfinedTree } from "./files.ts";
+import { mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 
 export type BackendChoice = "host" | "docker";
 
@@ -33,6 +36,8 @@ export interface Backend {
   readonly kind: BackendChoice;
   /** The docker network services and docker actions share, when there is one. */
   readonly network?: string;
+  /** Owner label used to clean up sibling Docker actions after cancellation. */
+  readonly actionOwner?: string;
   /** Called once the job's temp directory exists, before the first step. */
   prepare(paths: JobPaths): Promise<void>;
   spawn(command: string[], opts: SpawnOptions): Bun.Subprocess<"ignore", "pipe", "pipe">;
@@ -74,7 +79,7 @@ export class HostBackend implements Backend {
   async stop(): Promise<void> {}
 }
 
-async function docker(args: string[], stdin?: string): Promise<{ code: number; stdout: string; stderr: string }> {
+async function docker(args: string[], stdin?: string | Uint8Array): Promise<{ code: number; stdout: string; stderr: string }> {
   const proc = Bun.spawn(["docker", ...args], { stdin: stdin === undefined ? "ignore" : new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, code] = await Promise.all([proc.stdout.text(), proc.stderr.text(), proc.exited]);
   return { code, stdout, stderr };
@@ -88,6 +93,77 @@ export interface ServiceSpec {
   options: string[];
   credentials?: { username?: string; password?: string };
 }
+
+const DOCKER_VALUE_OPTIONS = new Set([
+  "--cpus", "--cpu-shares", "--memory", "--memory-reservation", "--memory-swap", "--pids-limit", "--shm-size",
+  "--health-cmd", "--health-interval", "--health-timeout", "--health-start-period", "--health-start-interval", "--health-retries",
+]);
+
+function optionWords(value: string): string[] {
+  const words: string[] = [];
+  let word = "", quote = "", escaped = false, started = false;
+  for (const char of value) {
+    if (escaped) { word += char; escaped = false; started = true; }
+    else if (char === "\\" && quote !== "'") escaped = true;
+    else if (quote) { if (char === quote) quote = ""; else word += char; }
+    else if (char === "'" || char === '"') { quote = char; started = true; }
+    else if (/\s/.test(char)) { if (started) { words.push(word); word = ""; started = false; } }
+    else { word += char; started = true; }
+  }
+  if (escaped || quote) throw new Error("Unterminated Docker option quote or escape");
+  if (started) words.push(word);
+  return words;
+}
+
+interface ResourceLimits { cpus: number; memory: number; pids: number }
+
+function resourceLimits(): ResourceLimits {
+  const read = (key: string, fallback: number, integer = false): number => {
+    const raw = Bun.env[key];
+    const value = raw === undefined ? fallback : Number(raw);
+    if (!Number.isFinite(value) || value <= 0 || (integer && !Number.isSafeInteger(value))) throw new Error(`${key} must be a positive ${integer ? "integer" : "number"}`);
+    return value;
+  };
+  return { cpus: read("BUHTIG_RUNNER_MAX_CPUS", 2), memory: read("BUHTIG_RUNNER_MAX_MEMORY_BYTES", 2 * 1024 ** 3, true), pids: read("BUHTIG_RUNNER_MAX_PIDS", 256, true) };
+}
+
+function memoryBytes(raw: string): number {
+  const match = /^(\d+(?:\.\d+)?)([bkmgt]?)(?:b)?$/i.exec(raw.replace(/ /g, ""));
+  if (!match) return NaN;
+  const unit = (match[2] ?? "").toLowerCase();
+  return Number(match[1]) * 1024 ** (unit ? "bkmgt".indexOf(unit) : 0);
+}
+
+function isolationArgs(limits: ResourceLimits): string[] {
+  return ["--cap-drop", "ALL", "--cap-add", "DAC_OVERRIDE", "--security-opt", "no-new-privileges", "--cpus", String(limits.cpus), "--memory", String(limits.memory), "--memory-swap", String(limits.memory), "--pids-limit", String(limits.pids)];
+}
+
+function assertImageReference(image: string): void {
+  const component = "[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*";
+  const registry = "(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\\[[A-Fa-f0-9:]+\\])(?::[0-9]+)?";
+  const reference = new RegExp(`^(?:${registry}/)?${component}(?:/${component})*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@[A-Za-z][A-Za-z0-9+._-]*:[A-Fa-f0-9]{32,})?$`);
+  if (image.length > 1024 || !reference.test(image)) throw new Error("Invalid Docker image reference");
+}
+
+function safeOptions(options: string[], limits = resourceLimits()): string[] {
+  for (let i = 0; i < options.length; i++) {
+    const option = options[i]!;
+    if (option === "--no-healthcheck") continue;
+    const equals = option.indexOf("=");
+    const name = equals < 0 ? option : option.slice(0, equals);
+    if (!DOCKER_VALUE_OPTIONS.has(name)) throw new Error(`Unsupported Docker option: ${name}`);
+    const value = equals < 0 ? options[++i] : option.slice(equals + 1);
+    if (!value || value.startsWith("--")) throw new Error(`Docker option ${name} requires a value`);
+    let resource: number | undefined, ceiling: number | undefined;
+    if (name === "--cpus") { resource = Number(value); ceiling = limits.cpus; }
+    else if (name === "--pids-limit") { resource = /^\d+$/.test(value) ? Number(value) : NaN; ceiling = limits.pids; }
+    else if (name === "--cpu-shares") { resource = /^\d+$/.test(value) ? Number(value) : NaN; ceiling = 262144; }
+    else if (["--memory", "--memory-reservation", "--memory-swap", "--shm-size"].includes(name)) { resource = memoryBytes(value); ceiling = limits.memory; }
+    if (resource !== undefined && (!Number.isFinite(resource) || resource <= 0 || resource > ceiling!)) throw new Error(`Docker resource ${name} must be positive and within the runner ceiling (${ceiling})`);
+  }
+  return options;
+}
+
 
 export interface DockerOptions {
   image: string;
@@ -105,23 +181,41 @@ export interface DockerOptions {
 export class DockerBackend implements Backend {
   readonly kind = "docker" as const;
   readonly network: string;
+  readonly actionOwner = crypto.randomUUID();
   private container?: string;
   private serviceIds = new Map<string, string>();
   private paths?: JobPaths;
+  private limits: ResourceLimits;
+  private networkCreated = false;
+  private stopping?: Promise<void>;
 
   constructor(private opts: DockerOptions) {
+    this.limits = resourceLimits();
+    assertImageReference(opts.image);
+    safeOptions(opts.options ?? [], this.limits);
+    for (const service of opts.services ?? []) {
+      assertImageReference(service.image);
+      safeOptions(service.options, this.limits);
+    }
     this.network = `${opts.name}-net`;
   }
 
   async prepare(paths: JobPaths): Promise<void> {
+    try { await this.prepareContainers(paths); }
+    catch (error) { await this.stop(); throw error; }
+  }
+
+  private async prepareContainers(paths: JobPaths): Promise<void> {
     this.paths = paths;
     const log = this.opts.onLog ?? (() => {});
-    await docker(["network", "create", this.network]);
+    const network = await docker(["network", "create", this.network]);
+    if (network.code !== 0) throw new Error(`creating the job network failed: ${network.stderr.trim()}`);
+    this.networkCreated = true;
     for (const service of this.opts.services ?? []) {
-      const args = ["run", "-d", "--network", this.network, "--network-alias", service.id, "--name", `${this.opts.name}-${service.id}`];
+      const args = ["run", "-d", ...isolationArgs(this.limits), "--cap-add", "CHOWN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--network", this.network, "--network-alias", service.id, "--name", `${this.opts.name}-${service.id}`, "--label", `buhtig.action-owner=${this.actionOwner}`];
       for (const [key, value] of Object.entries(service.env)) args.push("-e", `${key}=${value}`);
       for (const port of service.ports) args.push("-p", port);
-      args.push(...service.options, service.image);
+      args.push(...service.options, "--", service.image);
       const res = await docker(args);
       if (res.code !== 0) throw new Error(`starting service ${service.id} (${service.image}) failed: ${res.stderr.trim()}`);
       this.serviceIds.set(service.id, res.stdout.trim());
@@ -135,17 +229,11 @@ export class DockerBackend implements Backend {
       "-d",
       "--name",
       this.opts.name,
+      "--label",
+      `buhtig.action-owner=${this.actionOwner}`,
       "--network",
       this.network,
-      "--cap-drop",
-      "ALL",
-      // The one capability added back: the bind-mounted workspace, temp and cache are owned by the
-      // user running the runner, and a container root with no DAC_OVERRIDE cannot read the step
-      // script or write `$GITHUB_OUTPUT`. It grants nothing outside this job's own filesystem.
-      "--cap-add",
-      "DAC_OVERRIDE",
-      "--security-opt",
-      "no-new-privileges",
+      ...isolationArgs(this.limits),
       "-v",
       `${paths.workspace}:${CONTAINER_WORKSPACE}`,
       "-v",
@@ -161,7 +249,7 @@ export class DockerBackend implements Backend {
     if (!this.opts.writableRoot) args.splice(args.indexOf("--entrypoint"), 0, "--read-only", "--tmpfs", "/tmp:exec", "--tmpfs", "/home:exec", "--tmpfs", "/var/tmp:exec");
     for (const [key, value] of Object.entries(this.opts.env ?? {})) args.splice(args.indexOf("--entrypoint"), 0, "-e", `${key}=${value}`);
     args.splice(args.indexOf("--entrypoint"), 0, ...(this.opts.options ?? []));
-    args.push(this.opts.image, "-f", "/dev/null");
+    args.push("--", this.opts.image, "-f", "/dev/null");
 
     const res = await docker(args);
     if (res.code !== 0) {
@@ -204,11 +292,21 @@ export class DockerBackend implements Backend {
   }
 
   async stop(): Promise<void> {
+    if (this.stopping) return this.stopping;
+    this.stopping = this.stopContainers();
+    try { await this.stopping; } finally { this.stopping = undefined; }
+  }
+
+  private async stopContainers(): Promise<void> {
+    const actions = await docker(["ps", "-aq", "--filter", `label=buhtig.action-owner=${this.actionOwner}`]);
+    const actionIds = actions.stdout.trim().split(/\s+/).filter(Boolean);
+    if (actionIds.length) await docker(["rm", "-f", ...actionIds]);
     if (this.container) await docker(["rm", "-f", this.container]);
     for (const id of this.serviceIds.values()) await docker(["rm", "-f", id]);
     this.container = undefined;
     this.serviceIds.clear();
-    await docker(["network", "rm", this.network]);
+    if (this.networkCreated) await docker(["network", "rm", this.network]);
+    this.networkCreated = false;
   }
 }
 
@@ -221,15 +319,11 @@ export async function spawnDockerAction(
   backend: Backend,
   spec: { image: string; args?: string[]; entrypoint?: string; env: Record<string, string>; workspace: string; tempDir: string },
 ): Promise<Bun.Subprocess<"ignore", "pipe", "pipe">> {
+  assertImageReference(spec.image);
   const args = [
-    "run",
+    "create",
     "--rm",
-    "--cap-drop",
-    "ALL",
-    "--cap-add",
-    "DAC_OVERRIDE",
-    "--security-opt",
-    "no-new-privileges",
+    ...isolationArgs(resourceLimits()),
     "-v",
     `${spec.workspace}:${CONTAINER_WORKSPACE}`,
     "-v",
@@ -238,17 +332,29 @@ export async function spawnDockerAction(
     CONTAINER_WORKSPACE,
   ];
   if (backend.network) args.push("--network", backend.network);
+  if (backend.actionOwner) args.push("--label", `buhtig.action-owner=${backend.actionOwner}`);
   for (const [key, value] of Object.entries(spec.env)) args.push("-e", `${key}=${value}`);
   if (spec.entrypoint) args.push("--entrypoint", spec.entrypoint);
-  args.push(spec.image, ...(spec.args ?? []));
-  return Bun.spawn(["docker", ...args], { stdout: "pipe", stderr: "pipe" });
+  args.push("--", spec.image, ...(spec.args ?? []));
+  // Creation finishes before cancellation can remove the container, so a pending daemon
+  // create request cannot publish a sibling after the cleanup scan has already finished.
+  const created = await docker(args);
+  if (created.code !== 0) throw new Error(`creating the Docker action failed: ${created.stderr.trim()}`);
+  return Bun.spawn(["docker", "start", "--attach", created.stdout.trim()], { stdout: "pipe", stderr: "pipe" });
 }
 
 /** Builds an action's `image: Dockerfile` and returns the tag. */
-export async function buildActionImage(dir: string, dockerfile: string, tag: string): Promise<string> {
-  const res = await docker(["build", "-t", tag, "-f", join(dir, dockerfile), dir]);
-  if (res.code !== 0) throw new Error(`building ${dockerfile}: ${res.stderr.trim().slice(0, 2000)}`);
-  return tag;
+export async function buildActionImage(source: { fileRoot: string; relativeDir: string }, dockerfile: string, tag: string): Promise<string> {
+  const relativeFile = dockerfile.replace(/^(?:\.\/)+/, "");
+  const path = source.relativeDir ? `${source.relativeDir}/${relativeFile}` : relativeFile;
+  const contents = await readConfinedBytes(source.fileRoot, path, 1024 * 1024);
+  const snapshot = await mkdtemp(join(tmpdir(), "buhtig-build-context-"));
+  try {
+    await snapshotConfinedTree(source.fileRoot, source.relativeDir, snapshot);
+    const res = await docker(["build", "-t", tag, "--file", "-", "--", snapshot], contents);
+    if (res.code !== 0) throw new Error(`building the action image: ${res.stderr.trim().slice(0, 2000)}`);
+    return tag;
+  } finally { await rm(snapshot, { recursive: true, force: true }); }
 }
 
 function stringMap(value: Json | null): Record<string, string> {
@@ -273,7 +379,7 @@ export function serviceSpecs(job: PlannedJob, contexts: Contexts): ServiceSpec[]
       image: String(spec.image ?? ""),
       env: stringMap(spec.env ?? null),
       ports: stringList(spec.ports),
-      options: String(spec.options ?? "").split(" ").filter(Boolean),
+      options: safeOptions(optionWords(String(spec.options ?? ""))),
     };
   });
 }
@@ -285,7 +391,7 @@ export function containerSpec(job: PlannedJob, contexts: Contexts): { image: str
   if (typeof value === "string") return { image: value, env: {}, options: [] };
   if (typeof value !== "object" || Array.isArray(value)) return null;
   const spec = value as Record<string, Json>;
-  return { image: String(spec.image ?? ""), env: stringMap(spec.env ?? null), options: String(spec.options ?? "").split(" ").filter(Boolean) };
+  return { image: String(spec.image ?? ""), env: stringMap(spec.env ?? null), options: safeOptions(optionWords(String(spec.options ?? ""))) };
 }
 
 export interface BackendRequest {

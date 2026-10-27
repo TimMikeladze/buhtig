@@ -1,7 +1,10 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { openDb } from "./db/index.ts";
+import { openData } from "./db/index.ts";
+import { authConfigFromEnv } from "./auth/better-auth.ts";
+import { ensureSearch, reindexAll } from "./services/search-index.ts";
+import type { Database } from "bun:sqlite";
 import { loadConfig } from "./config.ts";
 import { ServiceError } from "./services/errors.ts";
 import {
@@ -28,7 +31,7 @@ export const MIRROR_USAGE = `usage: buhtig mirror <command>
   remove <owner>/<name> [--data <dir>]      (keeps the repo; it becomes writable)
 
 Modes: full replicates everything; minimal fetches commits and trees only
-(--filter=blob:none, blobs lazily); proxy is minimal plus a pull-through cache
+(--filter=blob:none, hydrated before serving); proxy is minimal plus a pull-through cache
 refreshed on clone. A mirrored repo is read-only over git.`;
 
 const consoleOutput: Output = { out: (l) => console.log(l), err: (l) => console.error(l) };
@@ -43,11 +46,12 @@ const OPTIONS = {
   ttl: { type: "string" },
 } as const;
 
-function open(dataFlag: string | undefined) {
+async function open(dataFlag: string | undefined) {
   const config = loadConfig({ data: dataFlag });
   if (!config.features.mirrors) throw new Error("mirroring is disabled on this server (BUHTIG_MIRRORS is off)");
   mkdirSync(join(config.dataDir, "repos"), { recursive: true });
-  const db = openDb(join(config.dataDir, "buhtig.db"));
+  const { db } = await openData(join(config.dataDir, "buhtig.db"), authConfigFromEnv());
+  if (ensureSearch(db)) await reindexAll(db, config.dataDir);
   return { db, dataDir: config.dataDir, close: () => db.close() };
 }
 
@@ -57,7 +61,7 @@ function splitTarget(raw: string | undefined): [string, string] {
   return [parts[0], parts[1]];
 }
 
-function mustRepo(db: ReturnType<typeof open>["db"], owner: string, name: string): Repo {
+function mustRepo(db: Database, owner: string, name: string): Repo {
   const repo = getRepo(db, owner, name);
   if (!repo) throw new ServiceError("not_found", `no such repo: ${owner}/${name}`);
   return repo;
@@ -88,7 +92,7 @@ async function add(values: Values, positionals: string[], output: Output): Promi
   if (!values.from) throw new Error("--from <url> is required");
   const mode = (values.mode ?? "full") as MirrorMode;
   if (!MIRROR_MODES.includes(mode)) throw new Error(`--mode must be one of ${MIRROR_MODES.join(", ")}`);
-  const { db, dataDir, close } = open(values.data);
+  const { db, dataDir, close } = await open(values.data);
   try {
     let repo = getRepo(db, owner, name);
     if (!repo) {
@@ -107,14 +111,14 @@ async function add(values: Values, positionals: string[], output: Output): Promi
       if (existing) db.query("UPDATE remotes SET token = ?, base_url = ? WHERE id = ?").run(values.token, base, existing.id);
       else createRemote(db, { name: remoteName, kind: host === "github.com" ? "github" : "git", base_url: base, token: values.token });
     }
-    await setMirror(db, repo.id, {
+    await setMirror(db, dataDir, repo.id, {
       url: values.from,
       remote: remoteName,
       mode,
       branch: values.branch ?? null,
       interval_s: values.interval ? Number(values.interval) : undefined,
       ttl_s: values.ttl ? Number(values.ttl) : undefined,
-    });
+    }, { allowInstanceCredentials: true });
     const result = await syncMirror(db, dataDir, repo);
     if (!result.ok) throw new Error(`first sync failed: ${result.error}`);
     output.out(`mirrored ${owner}/${name} from ${values.from} (${mode}) in ${result.duration_ms}ms`);
@@ -123,8 +127,8 @@ async function add(values: Values, positionals: string[], output: Output): Promi
   }
 }
 
-function list(values: Values, output: Output): void {
-  const { db, close } = open(values.data);
+async function list(values: Values, output: Output): Promise<void> {
+  const { db, close } = await open(values.data);
   try {
     const rows = db
       .query<{ owner: string; name: string; url: string; mode: string; last_sync_at: string | null; last_error: string | null }, []>(
@@ -145,7 +149,7 @@ function list(values: Values, output: Output): void {
 }
 
 async function sync(values: Values, positionals: string[], output: Output): Promise<void> {
-  const { db, dataDir, close } = open(values.data);
+  const { db, dataDir, close } = await open(values.data);
   try {
     if (positionals[0]) {
       const [owner, name] = splitTarget(positionals[0]);
@@ -162,13 +166,13 @@ async function sync(values: Values, positionals: string[], output: Output): Prom
   }
 }
 
-function remove(values: Values, positionals: string[], output: Output): void {
+async function remove(values: Values, positionals: string[], output: Output): Promise<void> {
   const [owner, name] = splitTarget(positionals[0]);
-  const { db, close } = open(values.data);
+  const { db, dataDir, close } = await open(values.data);
   try {
     const repo = mustRepo(db, owner, name);
     if (!getMirror(db, repo.id)) throw new ServiceError("not_found", `${owner}/${name} is not a mirror`);
-    deleteMirror(db, repo.id);
+    await deleteMirror(db, dataDir, repo.id);
     output.out(`${owner}/${name} is no longer a mirror; it is writable and keeps what was replicated`);
   } finally {
     close();

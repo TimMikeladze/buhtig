@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { Database } from "bun:sqlite";
-import { openDb } from "./db/index.ts";
+import { openData } from "./db/index.ts";
+import { authConfigFromEnv } from "./auth/better-auth.ts";
 import { ensureSearch, reindexAll, searchStats } from "./services/search-index.ts";
 
 const USAGE = `buhtig search <command> [--data <dir>]
@@ -14,7 +15,7 @@ export async function runSearch(argv: string[]): Promise<void> {
   const dataIdx = argv.indexOf("--data");
   const dataDir = dataIdx >= 0 ? (argv[dataIdx + 1] as string) : "./buhtig-data";
   const [cmd] = argv;
-  const db: Database = openDb(join(dataDir, "buhtig.db"));
+  const { db }: { db: Database } = await openData(join(dataDir, "buhtig.db"), authConfigFromEnv());
   try {
     ensureSearch(db);
     if (cmd === "reindex") {

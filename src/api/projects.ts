@@ -99,13 +99,13 @@ projectsRouter.post("/repos/:owner/:repo/projects", async (c) => {
 // ---- one project ----
 
 projectsRouter.get("/projects/:id", (c) => {
-  const { db } = load(c, projectId(c), "read");
-  return c.json(projects.getProject(db, projectId(c)));
+  const { db, user } = load(c, projectId(c), "read");
+  return c.json(projects.getProject(db, projectId(c), user));
 });
 
 projectsRouter.patch("/projects/:id", async (c) => {
-  const { db } = load(c, projectId(c), "write");
-  return c.json(projects.updateProject(db, projectId(c), await parseBody(c, projectPatchBody)));
+  const { db, user } = load(c, projectId(c), "write");
+  return c.json(projects.updateProject(db, projectId(c), user, await parseBody(c, projectPatchBody)));
 });
 
 projectsRouter.delete("/projects/:id", (c) => {
@@ -115,20 +115,20 @@ projectsRouter.delete("/projects/:id", (c) => {
 });
 
 projectsRouter.post("/projects/:id/close", (c) => {
-  const { db } = load(c, projectId(c), "write");
-  return c.json(projects.closeProject(db, projectId(c)));
+  const { db, user } = load(c, projectId(c), "write");
+  return c.json(projects.closeProject(db, projectId(c), user));
 });
 
 projectsRouter.post("/projects/:id/reopen", (c) => {
-  const { db } = load(c, projectId(c), "write");
-  return c.json(projects.reopenProject(db, projectId(c)));
+  const { db, user } = load(c, projectId(c), "write");
+  return c.json(projects.reopenProject(db, projectId(c), user));
 });
 
 // ---- fields ----
 
 projectsRouter.get("/projects/:id/fields", (c) => {
-  const { db } = load(c, projectId(c), "read");
-  return c.json((projects.getProject(db, projectId(c)) as projects.ProjectDetail).fields);
+  const { db, user } = load(c, projectId(c), "read");
+  return c.json((projects.getProject(db, projectId(c), user) as projects.ProjectDetail).fields);
 });
 
 projectsRouter.post("/projects/:id/fields", async (c) => {
@@ -168,8 +168,8 @@ projectsRouter.delete("/projects/:id/fields/:fid/options/:oid", (c) => {
 // ---- views ----
 
 projectsRouter.get("/projects/:id/views", (c) => {
-  const { db } = load(c, projectId(c), "read");
-  return c.json((projects.getProject(db, projectId(c)) as projects.ProjectDetail).views);
+  const { db, user } = load(c, projectId(c), "read");
+  return c.json((projects.getProject(db, projectId(c), user) as projects.ProjectDetail).views);
 });
 
 projectsRouter.post("/projects/:id/views", async (c) => {
@@ -191,8 +191,8 @@ projectsRouter.delete("/projects/:id/views/:vid", (c) => {
 // ---- items ----
 
 projectsRouter.get("/projects/:id/items", (c) => {
-  const { db } = load(c, projectId(c), "read");
-  return c.json(paginate(c, (projects.getProject(db, projectId(c)) as projects.ProjectDetail).items));
+  const { db, user } = load(c, projectId(c), "read");
+  return c.json(paginate(c, (projects.getProject(db, projectId(c), user) as projects.ProjectDetail).items));
 });
 
 projectsRouter.post("/projects/:id/items", async (c) => {
@@ -209,17 +209,17 @@ projectsRouter.post("/projects/:id/items", async (c) => {
 });
 
 projectsRouter.patch("/projects/:id/items/:iid", async (c) => {
-  const { db } = load(c, projectId(c), "write");
-  return c.json(projects.updateItem(db, projectId(c), nestedId(c, "iid"), await parseBody(c, itemPatchBody)));
+  const { db, user } = load(c, projectId(c), "write");
+  return c.json(projects.updateItem(db, projectId(c), nestedId(c, "iid"), user, await parseBody(c, itemPatchBody)));
 });
 
 projectsRouter.delete("/projects/:id/items/:iid", (c) => {
-  const { db } = load(c, projectId(c), "write");
-  projects.removeItem(db, projectId(c), nestedId(c, "iid"));
+  const { db, user } = load(c, projectId(c), "write");
+  projects.removeItem(db, projectId(c), nestedId(c, "iid"), user);
   return c.body(null, 204);
 });
 
 projectsRouter.put("/projects/:id/items/:iid/fields/:fid", async (c) => {
-  const { db } = load(c, projectId(c), "write");
-  return c.json(projects.setFieldValue(db, projectId(c), nestedId(c, "iid"), nestedId(c, "fid"), await parseBody(c, valueBody)));
+  const { db, user } = load(c, projectId(c), "write");
+  return c.json(projects.setFieldValue(db, projectId(c), nestedId(c, "iid"), nestedId(c, "fid"), user, await parseBody(c, valueBody)));
 });

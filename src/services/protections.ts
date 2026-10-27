@@ -190,6 +190,10 @@ export async function checkPush(ctx: AppContext, repo: Repo, updates: RefUpdate[
   const dir = repoDir(ctx.dataDir, repo);
   const rejections: Rejection[] = [];
   for (const u of updates) {
+    if (!u.ref.startsWith("refs/heads/") && !u.ref.startsWith("refs/tags/")) {
+      rejections.push({ ref: u.ref, message: "only branch and tag refs may be pushed; this ref is reserved for the server" });
+      continue;
+    }
     if (!u.ref.startsWith("refs/heads/")) continue;
     const branch = u.ref.slice("refs/heads/".length);
     const rules = rulesFor(ctx.db, repo.id, branch);

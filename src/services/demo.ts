@@ -1,5 +1,5 @@
-import { git, repoPath } from "../git/exec.ts";
-import { createRepo, getRepo, permissionFor, type Repo } from "./repos.ts";
+import { git } from "../git/exec.ts";
+import { createRepo, getRepo, permissionFor, repoDir, type Repo } from "./repos.ts";
 import { indexRepoCode } from "./search-index.ts";
 import { createOrg, setMember, type Org } from "./orgs.ts";
 import { createTeam, addTeamMember, grantTeamRepo } from "./teams.ts";
@@ -153,7 +153,7 @@ export async function seedDemo(ctx: AppContext): Promise<DemoData> {
   const hello = await createRepo(db, dataDir, { kind: "org", id: acme.id, name: acme.name }, { name: "hello", description: "A tiny greeting library", visibility: "public" });
   grantTeamRepo(db, devs, acme, hello, "write");
   await createRepo(db, dataDir, { kind: "user", id: demo.id, name: demo.username }, { name: "notes", description: "Private scratch notes", visibility: "private" });
-  await seedHistory(repoPath(dataDir, hello.owner, hello.name));
+  await seedHistory(repoDir(dataDir, hello));
 
   const actor = (user: User): Actor => ({ user, permission: permissionFor(db, user, hello) });
   const [asDemo, asAna, asBen] = [actor(demo), actor(ana), actor(ben)] as const;
@@ -232,7 +232,7 @@ async function seedActions(ctx: AppContext, hello: Repo, demo: User): Promise<vo
   setVariable(ctx.db, repoScope(hello), "PACKAGE_NAME", "hello");
   setSecret(ctx.db, repoScope(hello), "NPM_TOKEN", "npm_demo_not_a_real_token");
 
-  const head = await must(repoPath(ctx.dataDir, hello.owner, hello.name), ["rev-parse", "refs/heads/main"]);
+  const head = await must(repoDir(ctx.dataDir, hello), ["rev-parse", "refs/heads/main"]);
   await recordRun(ctx, {
     repo: hello,
     event: "push",

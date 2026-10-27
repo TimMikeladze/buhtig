@@ -2,7 +2,8 @@ import type { Database } from "bun:sqlite";
 import * as gb from "../git/browse.ts";
 import { git } from "../git/exec.ts";
 import { ServiceError } from "./errors.ts";
-import { repoDir, type Repo } from "./repos.ts";
+import { atLeast } from "../perm.ts";
+import { permissionFor, repoDir, type Repo } from "./repos.ts";
 import type { User } from "./users.ts";
 
 export interface ReleaseAsset {
@@ -44,7 +45,7 @@ interface ReleaseRow {
 }
 
 const MAX_BODY = 65536;
-const MAX_ASSET_BYTES = 64 * 1024 * 1024;
+export const MAX_ASSET_BYTES = 64 * 1024 * 1024;
 
 function toRelease(db: Database, row: ReleaseRow, fullName: string): Release {
   const creator = row.creator_id ? (db.query<{ username: string }, [string]>("SELECT displayUsername AS username FROM user WHERE id = ?").get(row.creator_id)?.username ?? null) : null;
@@ -78,16 +79,20 @@ function checkTag(tag: string): string {
   return tag;
 }
 
-export function listReleases(db: Database, repo: Repo): Release[] {
+function canReadDrafts(db: Database, repo: Repo, user: User | null): boolean {
+  return user !== null && atLeast(permissionFor(db, user, repo, true), "write");
+}
+
+export function listReleases(db: Database, repo: Repo, user: User | null = null): Release[] {
   const fullName = `${repo.owner}/${repo.name}`;
   return db
-    .query<ReleaseRow, [number]>("SELECT * FROM releases WHERE repo_id = ? ORDER BY created_at DESC, id DESC")
-    .all(repo.id)
+    .query<ReleaseRow, [number, boolean]>("SELECT * FROM releases WHERE repo_id = ? AND (draft = 0 OR ?) ORDER BY created_at DESC, id DESC")
+    .all(repo.id, canReadDrafts(db, repo, user))
     .map((r) => toRelease(db, r, fullName));
 }
 
-export function getRelease(db: Database, repo: Repo, id: number): Release | null {
-  const row = db.query<ReleaseRow, [number, number]>("SELECT * FROM releases WHERE repo_id = ? AND id = ?").get(repo.id, id);
+export function getRelease(db: Database, repo: Repo, id: number, user: User | null = null): Release | null {
+  const row = db.query<ReleaseRow, [number, number, boolean]>("SELECT * FROM releases WHERE repo_id = ? AND id = ? AND (draft = 0 OR ?)").get(repo.id, id, canReadDrafts(db, repo, user));
   return row ? toRelease(db, row, `${repo.owner}/${repo.name}`) : null;
 }
 
@@ -97,8 +102,8 @@ export function latestRelease(db: Database, repo: Repo): Release | null {
   return row ? toRelease(db, row, `${repo.owner}/${repo.name}`) : null;
 }
 
-export function releaseByTag(db: Database, repo: Repo, tag: string): Release | null {
-  const row = db.query<ReleaseRow, [number, string]>("SELECT * FROM releases WHERE repo_id = ? AND tag_name = ?").get(repo.id, tag);
+export function releaseByTag(db: Database, repo: Repo, tag: string, user: User | null = null): Release | null {
+  const row = db.query<ReleaseRow, [number, string, boolean]>("SELECT * FROM releases WHERE repo_id = ? AND tag_name = ? AND (draft = 0 OR ?)").get(repo.id, tag, canReadDrafts(db, repo, user));
   return row ? toRelease(db, row, `${repo.owner}/${repo.name}`) : null;
 }
 
@@ -138,7 +143,7 @@ export async function createRelease(db: Database, dataDir: string, repo: Repo, a
     )
     .get(repo.id, tag, input.target_commitish ?? repo.default_branch, input.name ?? "", input.body ?? "", input.draft ? 1 : 0, input.prerelease ? 1 : 0, actor.id) as ReleaseRow;
   if (!row.draft) db.query(`UPDATE releases SET published_at = ${"strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"} WHERE id = ?`).run(row.id);
-  return getRelease(db, repo, row.id) as Release;
+  return toRelease(db, rowFor(db, repo, row.id), `${repo.owner}/${repo.name}`);
 }
 
 export interface ReleaseUpdate {
@@ -159,7 +164,7 @@ export function updateRelease(db: Database, repo: Repo, id: number, input: Relea
       published_at = CASE WHEN ? = 0 AND published_at IS NULL THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE published_at END
      WHERE id = ?`,
   ).run(input.name ?? row.name, input.body ?? row.body, draft, input.prerelease === undefined ? row.prerelease : input.prerelease ? 1 : 0, draft, row.id);
-  return getRelease(db, repo, id) as Release;
+  return toRelease(db, rowFor(db, repo, id), `${repo.owner}/${repo.name}`);
 }
 
 export function deleteRelease(db: Database, repo: Repo, id: number): void {
@@ -190,10 +195,10 @@ export interface AssetBytes {
   data: Uint8Array;
 }
 
-export function assetBytes(db: Database, repo: Repo, assetId: number): AssetBytes | null {
-  const row = db.query<{ name: string; content_type: string; data: Uint8Array }, [number, number]>(
-    "SELECT a.name, a.content_type, a.data FROM release_assets a JOIN releases r ON r.id = a.release_id WHERE r.repo_id = ? AND a.id = ?",
-  ).get(repo.id, assetId);
+export function assetBytes(db: Database, repo: Repo, assetId: number, user: User | null = null): AssetBytes | null {
+  const row = db.query<{ name: string; content_type: string; data: Uint8Array }, [number, number, boolean]>(
+    "SELECT a.name, a.content_type, a.data FROM release_assets a JOIN releases r ON r.id = a.release_id WHERE r.repo_id = ? AND a.id = ? AND (r.draft = 0 OR ?)",
+  ).get(repo.id, assetId, canReadDrafts(db, repo, user));
   return row ? { name: row.name, content_type: row.content_type, data: row.data } : null;
 }
 

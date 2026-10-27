@@ -99,25 +99,14 @@ export function parseQuery(raw: string): ParsedQuery {
   return out;
 }
 
-// ---- the readable-repo cache ----
+// ---- readable repositories ----
 
 interface ReadableSet {
   ids: Set<number>;
-  all: boolean;
-  at: number;
 }
 
-const readableCache = new Map<string, ReadableSet>();
-const READABLE_TTL_MS = 30_000;
-
-/**
- * The repo ids the caller can read. Small by design (buhtig is private-by-default), so a full scan
- * with permissionFor — through the same pure permission module as everything else — is the cache fill.
- */
+/** Resolve current permissions on every search; membership changes must take effect immediately. */
 export function readableRepos(db: Database, user: User | null): ReadableSet {
-  const key = user ? `u:${user.id}` : "anon";
-  const hit = readableCache.get(key);
-  if (hit && Date.now() - hit.at < READABLE_TTL_MS) return hit;
   const repos = db.query<Repo, []>(
     `SELECT r.*, COALESCE(u.displayUsername, u.username, o.slug) AS owner,
        CASE WHEN r.owner_org_id IS NULL THEN 'user' ELSE 'org' END AS owner_type
@@ -125,18 +114,14 @@ export function readableRepos(db: Database, user: User | null): ReadableSet {
   ).all();
   const ids = new Set<number>();
   for (const repo of repos) if (permissionFor(db, user, repo) !== "none") ids.add(repo.id);
-  const fresh = { ids, all: ids.size === repos.length, at: Date.now() };
-  readableCache.set(key, fresh);
-  return fresh;
+  return { ids };
 }
 
-export function invalidateReadableCache(): void {
-  readableCache.clear();
-}
+/** Kept for callers that invalidate search after mutations; authorization is no longer cached. */
+export function invalidateReadableCache(): void {}
 
 function repoFilter(readable: ReadableSet, repoId: number | null): string {
   // Global rows (users, orgs, user projects) are always visible; repo rows must be readable.
-  if (readable.all) return "TRUE";
   const ids = [...readable.ids].join(",");
   // Parenthesised: this string is AND-ed into WHERE clauses, and the OR must not leak out.
   return repoId === null ? `(repo_id IS NULL OR repo_id IN (${ids || "-1"}))` : `repo_id IN (${ids || "-1"})`;
@@ -165,9 +150,8 @@ function textWhere(db: Database, parsed: ParsedQuery, user: User | null, kinds: 
     ).get(parsed.repo.name, parsed.repo.owner, parsed.repo.owner)?.id;
     where.push("repo_id = ?");
     args.push(id ?? -1);
-  } else {
-    where.push(repoFilter(readableRepos(db, user), null));
   }
+  where.push(repoFilter(readableRepos(db, user), null));
   if (parsed.state) {
     where.push("state = ?");
     args.push(parsed.state);
@@ -240,7 +224,10 @@ export function searchRepos(db: Database, user: User | null, parsed: ParsedQuery
          CASE WHEN r.owner_org_id IS NULL THEN 'user' ELSE 'org' END AS owner_type
        FROM repos r LEFT JOIN user u ON u.id = r.owner_user_id LEFT JOIN organization o ON o.id = r.owner_org_id WHERE r.id = ?`,
     ).get(Number(r.item_id));
-    if (repo) out.push({ repo, permission: permissionFor(db, user, repo) });
+    if (repo) {
+      const permission = permissionFor(db, user, repo);
+      if (permission !== "none") out.push({ repo, permission });
+    }
   }
   return out;
 }
@@ -264,7 +251,8 @@ export function searchCode(db: Database, user: User | null, parsed: ParsedQuery,
   // Trigram needs at least three characters; a qualifier-only code query is not a thing.
   const needle = parsed.match.replace(/"/g, "").replace(/\*$/, "");
   if (needle.length < 3) return [];
-  const where: string[] = [];
+  const readable = readableRepos(db, user);
+  const where: string[] = [repoFilter(readable, 0)];
   const args: (string | number)[] = [];
   if (parsed.repo) {
     const id = db.query<{ id: number }, [string, string, string]>(
@@ -274,8 +262,6 @@ export function searchCode(db: Database, user: User | null, parsed: ParsedQuery,
     ).get(parsed.repo.name, parsed.repo.owner, parsed.repo.owner)?.id;
     where.push("repo_id = ?");
     args.push(id ?? -1);
-  } else {
-    where.push(repoFilter(readableRepos(db, user), 0));
   }
   if (parsed.path) {
     where.push("substr(path, 1, ?) = ?");
@@ -296,7 +282,7 @@ export function searchCode(db: Database, user: User | null, parsed: ParsedQuery,
     .all(parsed.match, ...args, limit * 2);
   const out: SearchCode[] = [];
   for (const r of rows) {
-    if (!parsed.repo && !readableRepos(db, user).ids.has(r.repo_id)) continue;
+    if (!readable.ids.has(r.repo_id)) continue;
     const at = r.text.toLowerCase().indexOf(needle.toLowerCase());
     out.push({
       repository: repoNameOf(db, r.repo_id),

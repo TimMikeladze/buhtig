@@ -309,7 +309,7 @@ export function acquireJob(db: Database, runner: RunnerRow, leaseMs = LEASE_SECO
       continue;
     }
     if (!labelsMatch(JSON.parse(job.labels_json) as string[], runnerLabels)) continue;
-    if (!claimJobConcurrency(db, job)) continue;
+    if (!claimJobConcurrency(db, job, run.repo_id)) continue;
 
     const token = randomToken(JOB_TOKEN_PREFIX);
     const lease = iso(leaseMs);
@@ -329,14 +329,18 @@ export function acquireJob(db: Database, runner: RunnerRow, leaseMs = LEASE_SECO
 }
 
 /**
- * Job-level `concurrency:`. Only one job of a group runs at a time; with `cancel-in-progress` the
- * one already running is told to stop and this one goes ahead, and without it this one waits.
+ * Job-level `concurrency:`. Only one job of a group runs in a repository at a time. With
+ * `cancel-in-progress` the one already running is told to stop and this one goes ahead;
+ * without it this one waits.
  */
-function claimJobConcurrency(db: Database, job: JobRow): boolean {
+function claimJobConcurrency(db: Database, job: JobRow, repoId: number): boolean {
   if (!job.concurrency_group) return true;
   const running = db
-    .query<JobRow, [string, number]>("SELECT * FROM workflow_jobs WHERE concurrency_group = ? AND status = 'in_progress' AND id <> ?")
-    .all(job.concurrency_group, job.id);
+    .query<JobRow, [number, string, number]>(
+      `SELECT j.* FROM workflow_jobs j JOIN workflow_runs r ON r.id = j.run_id
+       WHERE r.repo_id = ? AND j.concurrency_group = ? AND j.status = 'in_progress' AND j.id <> ?`,
+    )
+    .all(repoId, job.concurrency_group, job.id);
   if (running.length === 0) return true;
   if (job.cancel_in_progress !== 1) return false;
   for (const other of running) {

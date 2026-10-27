@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DockerBackend, containerSpec, serviceSpecs } from "../src/actions/backend.ts";
+import { DockerBackend, containerSpec, serviceSpecs, type JobPaths } from "../src/actions/backend.ts";
 import { runJob } from "../src/actions/exec.ts";
 import type { Contexts } from "../src/actions/expr.ts";
 import { planWorkflow } from "../src/actions/plan.ts";
@@ -62,6 +62,56 @@ jobs:
 
     const plain = await planOne("on: push\njobs:\n  job:\n    runs-on: ubuntu-latest\n    container: node:20\n    steps: [{run: echo hi}]\n");
     expect(containerSpec(plain, contexts())?.image).toBe("node:20");
+  });
+});
+
+describe("untrusted Docker options", () => {
+  test("rejects options that grant host access in jobs and services", () => {
+    for (const options of [["--privileged"], ["--volume", "/:/host"], ["--network=host"], ["--cap-add", "SYS_ADMIN"], ["--security-opt", "seccomp=unconfined"]]) {
+      expect(() => new DockerBackend({ image: IMAGE, name: "test", options })).toThrow(/option/i);
+      expect(() => new DockerBackend({ image: IMAGE, name: "test", services: [{ id: "db", image: IMAGE, env: {}, ports: [], options }] })).toThrow(/option/i);
+    }
+  });
+  test("preserves quoted health commands and resource limits", async () => {
+    const job = await planOne(`on: push
+jobs:
+  job:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17
+        options: --cpus 1 --health-cmd "pg_isready -U postgres" --health-interval=10s
+    steps: [{run: echo hi}]
+`);
+    expect(serviceSpecs(job, contexts())[0]!.options).toEqual(["--cpus", "1", "--health-cmd", "pg_isready -U postgres", "--health-interval=10s"]);
+  });
+});
+
+describe("Docker resource ceilings", () => {
+  test("rejects unbounded and excessive resources for jobs and services", () => {
+    for (const option of ["--cpus=0", "--cpus=-1", "--cpus=3", "--memory=0", "--memory=-1", "--memory=3g", "--memory-swap=-1", "--memory-swap=3g", "--memory-reservation=3g", "--pids-limit=0", "--pids-limit=-1", "--pids-limit=257", "--shm-size=0", "--shm-size=3g"]) {
+      expect(() => new DockerBackend({ image: IMAGE, name: "test", options: [option] })).toThrow(/resource|limit|ceiling|positive/i);
+      expect(() => new DockerBackend({ image: IMAGE, name: "test", services: [{ id: "db", image: IMAGE, env: {}, ports: [], options: [option] }] })).toThrow(/resource|limit|ceiling|positive/i);
+    }
+  });
+  test("accepts lower limits and trusted operator ceilings, rejects invalid configuration", () => {
+    expect(() => new DockerBackend({ image: IMAGE, name: "test", options: ["--cpus=.5", "--memory=512m", "--memory-swap=1g", "--pids-limit=32", "--shm-size=64m"] })).not.toThrow();
+    const keys = ["BUHTIG_RUNNER_MAX_CPUS", "BUHTIG_RUNNER_MAX_MEMORY_BYTES", "BUHTIG_RUNNER_MAX_PIDS"];
+    const previous = keys.map((key) => Bun.env[key]);
+    try {
+      Bun.env.BUHTIG_RUNNER_MAX_CPUS = "4";
+      Bun.env.BUHTIG_RUNNER_MAX_MEMORY_BYTES = String(4 * 1024 ** 3);
+      Bun.env.BUHTIG_RUNNER_MAX_PIDS = "512";
+      expect(() => new DockerBackend({ image: IMAGE, name: "test", options: ["--cpus=4", "--memory=4g", "--pids-limit=512"] })).not.toThrow();
+      for (const key of keys) {
+        const valid = Bun.env[key];
+        for (const invalid of ["0", "-1", "NaN", "Infinity", "nonsense"]) {
+          Bun.env[key] = invalid;
+          expect(() => new DockerBackend({ image: IMAGE, name: "test" })).toThrow(/BUHTIG_RUNNER_MAX/);
+        }
+        Bun.env[key] = valid;
+      }
+    } finally { keys.forEach((key, i) => { if (previous[i] === undefined) delete Bun.env[key]; else Bun.env[key] = previous[i]; }); }
   });
 });
 
@@ -127,7 +177,22 @@ jobs:
         shell: sh
 `);
     const lines: string[] = [];
-    const backend = new DockerBackend({
+    const backend = new class extends DockerBackend {
+      override async prepare(paths: JobPaths): Promise<void> {
+        await super.prepare(paths);
+        expect(this.services()).toMatchObject({ cache: { network: expect.any(String) } });
+        const id = (this.services() as Record<string, { id: string }>).cache!.id;
+        const inspected = Bun.spawn(["docker", "inspect", id], { stdout: "pipe", stderr: "pipe" });
+        const info = JSON.parse(await inspected.stdout.text())[0].HostConfig;
+        expect(await inspected.exited).toBe(0);
+        expect(info.CapDrop).toContain("ALL");
+        expect(info.SecurityOpt).toContain("no-new-privileges");
+        expect(info.PidsLimit).toBe(256);
+        expect(info.Memory).toBe(2 * 1024 ** 3);
+        expect(info.MemorySwap).toBe(2 * 1024 ** 3);
+        expect(info.NanoCpus).toBe(2_000_000_000);
+      }
+    }({
       image: IMAGE,
       name: `buhtig-test-${crypto.randomUUID().slice(0, 8)}`,
       services: serviceSpecs(job, contexts()),
@@ -136,7 +201,7 @@ jobs:
       const result = await runJob(job, { workspace, contexts: contexts(), cacheDir: join(tmp, "cache"), backend, onLog: (line) => lines.push(line) });
       expect(lines.join("\n")).toContain("reached the service");
       expect(result.conclusion).toBe("success");
-      expect(backend.services()).toMatchObject({ cache: { network: expect.any(String) } });
+      expect(backend.services()).toBeNull();
     } finally {
       await backend.stop();
     }

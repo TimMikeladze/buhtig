@@ -3,9 +3,10 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createToken } from "../src/services/tokens.ts";
 import { createUser } from "../src/services/users.ts";
+import { getRepo, repoDir } from "../src/services/repos.ts";
 import { runGit, startTestServer, type TestServer } from "./helpers.ts";
 
-/** Renaming and transferring a repo moves the bare repo on disk with the row. */
+/** Renaming and transferring preserve the immutable storage path. */
 let srv: TestServer;
 const tokens: Record<string, string> = {};
 
@@ -17,7 +18,8 @@ const api = (who: string, method: string, path: string, body?: unknown) =>
   });
 // biome-ignore lint/suspicious/noExplicitAny: test helper
 const j = async (r: Response): Promise<any> => r.json();
-const dirOf = (owner: string, name: string) => join(srv.dataDir, "repos", owner, `${name}.git`);
+const dirOf = (owner: string, name: string) => repoDir(srv.dataDir, getRepo(srv.ctx.db, owner, name)!);
+let stableDir: string;
 
 beforeAll(async () => {
   srv = await startTestServer();
@@ -26,17 +28,18 @@ beforeAll(async () => {
     tokens[name] = createToken(srv.ctx.db, user.id, { name: "t" }).token;
   }
   expect((await api("mover", "POST", "/user/repos", { name: "before" })).status).toBe(201);
+  stableDir = dirOf("mover", "before");
   expect((await api("mover", "POST", "/orgs", { name: "dest" })).status).toBe(201);
 });
 afterAll(() => srv.cleanup());
 
 describe("rename and transfer", () => {
-  test("renaming moves the directory and the old name 404s", async () => {
+  test("renaming preserves storage and the old name 404s", async () => {
     const res = await api("mover", "PATCH", "/repos/mover/before", { name: "after" });
     expect(res.status).toBe(200);
     expect(await j(res)).toMatchObject({ name: "after", full_name: "mover/after" });
     expect(existsSync(dirOf("mover", "after"))).toBe(true);
-    expect(existsSync(dirOf("mover", "before"))).toBe(false);
+    expect(dirOf("mover", "after")).toBe(stableDir);
     expect((await api("mover", "GET", "/repos/mover/before")).status).toBe(404);
 
     // git still works against the new path.
@@ -52,12 +55,12 @@ describe("rename and transfer", () => {
     expect(existsSync(dirOf("mover", "after"))).toBe(true);
   });
 
-  test("transferring to an org the caller owns moves the directory and the grants", async () => {
+  test("transferring to an org the caller owns preserves storage and updates grants", async () => {
     const res = await api("mover", "POST", "/repos/mover/after/transfer", { owner: "dest" });
     expect(res.status).toBe(200);
     expect(await j(res)).toMatchObject({ owner: "dest", owner_type: "org", full_name: "dest/after", permission: "admin" });
     expect(existsSync(dirOf("dest", "after"))).toBe(true);
-    expect(existsSync(dirOf("mover", "after"))).toBe(false);
+    expect(dirOf("dest", "after")).toBe(stableDir);
 
     const clone = await runGit(["clone", `${srv.url.replace("http://", `http://mover:${tokens.mover}@`)}/dest/after.git`, join(srv.tmp, "clone")]);
     expect(clone.code).toBe(0);
