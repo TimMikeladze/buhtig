@@ -1,16 +1,20 @@
 /** gh mode server: the buhtig UI answered live from api.github.com. See docs/gh-mode-spec.md. */
 
-import { Hono, type Context } from "hono";
+import { isIP } from "node:net";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { GhClient, GhError, type Query } from "./client.ts";
 import * as m from "./map.ts";
 import { contentTypeFor } from "../services/browse.ts";
-import type { AppEnv, AppContext } from "../server.ts";import { resolveWebAssets, webMiddleware, type WebAssets } from "../web/index.ts";
+import type { AppEnv, AppContext } from "../server.ts";
+import { resolveWebAssets, webMiddleware, type WebAssets } from "../web/index.ts";
 
 const HEX_SHA = /^[0-9a-f]{7,40}$/i;
 
 export interface GhAppOptions {
   client: GhClient;
   web?: WebAssets;
+  /** Listener origin, supplied by the server rather than inferred from request headers. */
+  origin?: string;
 }
 
 type C = Context<AppEnv>;
@@ -19,6 +23,55 @@ type C = Context<AppEnv>;
 
 function errorBody(code: string, message: string) {
   return { error: { code, message } };
+}
+
+function isLoopbackHost(host: string): boolean {
+  return host === "localhost" || host === "::1" || host === "[::1]" || (isIP(host) === 4 && host.startsWith("127."));
+}
+
+function urlHost(host: string): string {
+  return host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+}
+
+function requestBoundary(origin: string): MiddlewareHandler<AppEnv> {
+  const configured = new URL(origin);
+  if (!["http:", "https:"].includes(configured.protocol) || configured.username || configured.password || configured.pathname !== "/" || configured.search || configured.hash) {
+    throw new Error("gh mode requires an HTTP listener origin without credentials, path, query, or fragment");
+  }
+  const authorities = new Set([configured.host]);
+  if (isLoopbackHost(configured.hostname) || configured.hostname === "0.0.0.0" || configured.hostname === "[::]") {
+    const port = configured.port ? `:${configured.port}` : "";
+    for (const host of ["localhost", "127.0.0.1", "[::1]"]) authorities.add(`${host}${port}`);
+  }
+
+  return async (c, next) => {
+    const url = new URL(c.req.url);
+    const authority = (c.req.header("Host") ?? url.host).toLowerCase();
+    if (!authorities.has(authority) || !authorities.has(url.host) || url.protocol !== configured.protocol) {
+      return c.json(errorBody("forbidden", "Host is not a configured gh listener"), 403);
+    }
+    const requestOrigin = c.req.header("Origin");
+    if (requestOrigin !== undefined && requestOrigin !== `${configured.protocol}//${authority}`) {
+      return c.json(errorBody("forbidden", "Origin must match the gh listener"), 403);
+    }
+    const site = c.req.header("Sec-Fetch-Site");
+    if (site !== undefined && site !== "same-origin" && site !== "none") {
+      return c.json(errorBody("forbidden", "Cross-origin browser requests are not allowed in gh mode"), 403);
+    }
+    if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+      const contentType = (c.req.header("Content-Type") ?? "").split(";")[0]!.trim().toLowerCase();
+      if (contentType !== "application/json") {
+        if (contentType || c.req.raw.body !== null) {
+          return c.json(errorBody("unsupported_media_type", "gh mode mutations require application/json"), 415);
+        }
+        // The UI's close/delete actions omit a body and Content-Type; they still need browser provenance.
+        if (requestOrigin === undefined && site !== "same-origin") {
+          return c.json(errorBody("forbidden", "Bodyless mutations require a same-origin browser request or application/json"), 403);
+        }
+      }
+    }
+    await next();
+  };
 }
 
 function fail(err: unknown): Response {
@@ -109,6 +162,7 @@ async function body<T>(c: C): Promise<T> {
 export function createGhApp(opts: GhAppOptions): Hono<AppEnv> {
   const { client } = opts;
   const app = new Hono<AppEnv>();
+  app.use("*", requestBoundary(opts.origin ?? "http://localhost"));
 
   // The UI middlewares read `ctx.web`; gh mode has no database or auth to put there.
   app.use("*", async (c, next) => {
@@ -501,8 +555,8 @@ export interface GhServerOptions {
 /** Starts gh mode: validates the token, then serves the UI and the proxied API. */
 export async function startGhServer(opts: GhServerOptions): Promise<{ url: string; port: number; login: string; stop: () => Promise<void> }> {
   // gh mode has no authentication of its own: whoever can reach it is your GitHub token. Loopback only, unless overridden.
-  const host = opts.host ?? "127.0.0.1";
-  const loopback = host === "localhost" || host === "::1" || host === "[::1]" || host.startsWith("127.");
+  const host = (opts.host ?? "127.0.0.1").replace(/^\[(.*)\]$/, "$1");
+  const loopback = isLoopbackHost(host);
   if (!loopback && Bun.env.BUHTIG_UNSAFE_GH_REMOTE !== "1") {
     throw new Error(
       `gh mode will not bind ${host}: it is an unauthenticated proxy to your GitHub token. Keep it on loopback, or set BUHTIG_UNSAFE_GH_REMOTE=1 if everyone who can reach that address is you.`,
@@ -516,16 +570,18 @@ export async function startGhServer(opts: GhServerOptions): Promise<{ url: strin
   const who = await client.json<{ login?: string }>("/user");
   const web = await resolveWebAssets();
 
-  const app = createGhApp({ client, web });
   const wanted = opts.port ?? (Number(Bun.env.PORT) || 7070);
   let lastErr: unknown;
   for (let port = wanted; port <= 65535 && port < wanted + 20; port++) {
     try {
-      const server = Bun.serve({ hostname: host, port, idleTimeout: 120, fetch: app.fetch });
-      const url = `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`;
+      let app: Hono<AppEnv>;
+      const server = Bun.serve({ hostname: host, port, idleTimeout: 120, fetch: (request) => app.fetch(request) });
+      const boundPort = server.port!;
+      app = createGhApp({ client, web, origin: `http://${urlHost(host)}:${boundPort}` });
+      const url = `http://${urlHost(host === "0.0.0.0" ? "127.0.0.1" : host)}:${boundPort}`;
       return {
         url,
-        port,
+        port: boundPort,
         login: who.body.login ?? "",
         stop: async () => {
           server.stop(true);

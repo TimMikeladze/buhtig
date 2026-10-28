@@ -16,6 +16,7 @@ import { type Contexts, type Json, type RunStatus, evaluateCondition, evaluateEn
 import type { StepModel } from "./model.ts";
 import type { PlannedJob } from "./plan.ts";
 import { readConfinedText } from "./files.ts";
+import { boundedLines, killProcess, MAX_LOG_LINE_BYTES, OutputBudget, OutputLimitError, positiveTimeout } from "./execution.ts";
 
 const MAX_RUNTIME_BYTES = 1024 * 1024;
 const CONTAINER_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
@@ -71,10 +72,12 @@ export class Masker {
     const trimmed = value.trim();
     // A one-character secret would turn every log into asterisks; GitHub ignores those too.
     if (trimmed.length < 2) return;
-    if (!this.values.includes(trimmed)) {
-      this.values.push(trimmed);
-      this.values.sort((a, b) => b.length - a.length);
+    for (const candidate of new Set([trimmed, ...trimmed.split(/\r?\n/).map(part => part.trim())])) {
+      if (candidate.length < 2 || this.values.includes(candidate)) continue;
+      if (this.values.length >= 4096) throw new OutputLimitError("Job exceeds the 4096 secret mask limit");
+      this.values.push(candidate);
     }
+    this.values.sort((a, b) => b.length - a.length);
   }
 
   mask(line: string): string {
@@ -172,6 +175,8 @@ interface Runtime {
   opts: JobRunOptions;
   backend: Backend;
   masker: Masker;
+  controller: AbortController;
+  outputBudget: OutputBudget;
   /** Accumulates `$GITHUB_ENV` writes; every later step sees them. */
   env: Record<string, string>;
   /** Accumulates `$GITHUB_PATH` writes, prepended to PATH. */
@@ -351,37 +356,46 @@ async function runProcessWith(
   for (const file of Object.values(files)) await writeFile(file, "");
   const fileEnv = Object.fromEntries(Object.entries(files).map(([key, path]) => [key, rt.backend.pathFor(path)]));
 
+  rt.opts.signal?.throwIfAborted();
+  const timeoutMs = options.timeoutMinutes === undefined ? undefined : positiveTimeout(options.timeoutMinutes);
   const proc = await spawn(fileEnv);
-  const timeoutMs = (options.timeoutMinutes ?? rt.opts.timeoutMinutes ?? 360) * 60_000;
   let interrupted = false;
   let stopped: Promise<void> | undefined;
   const interrupt = () => {
     interrupted = true;
-    proc.kill("SIGKILL");
+    killProcess(proc);
     if (rt.backend.kind === "docker") stopped ??= rt.backend.stop();
   };
-  const timer = setTimeout(interrupt, timeoutMs);
+  const timer = timeoutMs === undefined ? undefined : setTimeout(interrupt, timeoutMs);
   const abort = interrupt;
   rt.opts.signal?.addEventListener("abort", abort, { once: true });
   if (rt.opts.signal?.aborted) abort();
   const outputs: Record<string, string> = {};
   const pump = async (stream: ReadableStream<Uint8Array>, which: "stdout" | "stderr") => {
-    for await (const line of readLines(stream)) {
+    for await (const line of boundedLines(stream, rt.outputBudget)) {
+      rt.opts.signal?.throwIfAborted();
       const command = parseWorkflowCommand(line);
+      rt.outputBudget.acceptLine(!!command);
       if (command) {
         if (handleCommand(rt, command, outputs)) continue;
       }
-      rt.opts.onLog?.(rt.masker.mask(line), which);
+      log(rt, line, which);
     }
   };
   let code: number;
   try {
     await Promise.all([pump(proc.stdout, "stdout"), pump(proc.stderr, "stderr")]);
     code = await proc.exited;
+  } catch (error) {
+    rt.controller.abort(error);
+    interrupt();
+    throw error;
   } finally {
     clearTimeout(timer);
     rt.opts.signal?.removeEventListener("abort", abort);
     if (stopped) await stopped;
+    killProcess(proc);
+    await proc.exited;
   }
 
   const read = (path: string) => readConfinedText(rt.tempDir, basename(path), MAX_RUNTIME_BYTES);
@@ -414,35 +428,26 @@ function handleCommand(rt: Runtime, command: { name: string; props: Record<strin
       if (command.props.name) rt.env[command.props.name] = command.message;
       return true;
     case "group":
-      rt.opts.onLog?.(rt.masker.mask(`##[group]${command.message}`), "stdout");
+      log(rt, `##[group]${command.message}`, "stdout");
       return true;
     case "endgroup":
-      rt.opts.onLog?.("##[endgroup]", "stdout");
+      log(rt, "##[endgroup]", "stdout");
       return true;
     case "error":
     case "warning":
     case "notice":
     case "debug":
-      rt.opts.onLog?.(rt.masker.mask(`##[${command.name}]${command.message}`), command.name === "error" ? "stderr" : "stdout");
+      log(rt, `##[${command.name}]${command.message}`, command.name === "error" ? "stderr" : "stdout");
       return true;
     default:
       return false;
   }
 }
 
-async function* readLines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
-  const decoder = new TextDecoder();
-  let buffer = "";
-  for await (const chunk of stream) {
-    buffer += decoder.decode(chunk, { stream: true });
-    let newline = buffer.indexOf("\n");
-    while (newline >= 0) {
-      yield buffer.slice(0, newline).replace(/\r$/, "");
-      buffer = buffer.slice(newline + 1);
-      newline = buffer.indexOf("\n");
-    }
-  }
-  if (buffer.length > 0) yield buffer;
+function log(rt: Runtime, line: string, stream: "stdout" | "stderr"): void {
+  const bounded = Buffer.byteLength(line) <= MAX_LOG_LINE_BYTES ? line : "##[error]Output message exceeds the 8192 byte limit";
+  const masked = rt.masker.mask(bounded);
+  rt.opts.onLog?.(Buffer.byteLength(masked) <= MAX_LOG_LINE_BYTES ? masked : "##[error]Masked output exceeds the 8192 byte limit", stream);
 }
 
 async function runShellStep(rt: Runtime, step: NormalStep, env: Record<string, string>): Promise<{ code: number; outputs: Record<string, string> }> {
@@ -462,6 +467,7 @@ async function runActionStep(rt: Runtime, planned: PlannedJob, step: NormalStep,
     cacheDir: rt.opts.cacheDir,
     registry: rt.opts.registry,
     allow: rt.opts.allow,
+    signal: rt.opts.signal,
   });
 
   // Defaults from action.yml fill in whatever `with:` did not set.
@@ -507,12 +513,12 @@ async function runDockerAction(
   const declared = action.runs.image ?? "";
   const image = declared.startsWith("docker://")
     ? declared.slice("docker://".length)
-    : await buildActionImage(action, declared || "Dockerfile", `buhtig-action-${crypto.randomUUID().slice(0, 12)}`);
+    : await buildActionImage(action, declared || "Dockerfile", `buhtig-action-${crypto.randomUUID().slice(0, 12)}`, rt.opts.signal);
   // GitHub takes `args:` and `entrypoint:` from the action, and lets the step's `with:` override them.
   const args = step.with.args !== undefined ? splitArgs(step.with.args) : (action.runs.args ?? []).map((arg) => interpolateString(String(arg), {}, "success"));
   const entrypoint = step.with.entrypoint ?? action.runs.entrypoint;
   return runProcessWith(rt, { cwd: rt.opts.workspace, env, timeoutMinutes: step.timeoutMinutes }, (files) =>
-    spawnDockerAction(rt.backend, { image, args, entrypoint, env: { ...env, ...files }, workspace: rt.opts.workspace, tempDir: rt.tempDir }),
+    spawnDockerAction(rt.backend, { image, args, entrypoint, env: { ...env, ...files }, workspace: rt.opts.workspace, tempDir: rt.tempDir, signal: rt.opts.signal }),
   );
 }
 
@@ -535,6 +541,7 @@ async function runCompositeAction(
   let failed = false;
 
   for (const [index, raw] of (action.runs.steps ?? []).entries()) {
+    rt.opts.signal?.throwIfAborted();
     const contexts = { ...contextsFor(innerRt, planned), inputs, steps: stepsContext(inner) };
     const step = compositeToNormal(raw, index, contexts, failed ? "failure" : "success");
     if (step.if && !evaluateCondition(step.if, { contexts, status: failed ? "failure" : "success" })) {
@@ -630,13 +637,29 @@ function evaluateEnvLike(token: StepModel["env"], contexts: Contexts): Record<st
 
 /** Runs one planned job to completion and returns its conclusion, step results and outputs. */
 export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<JobResult> {
-  const tempDir = await mkdtemp(join(tmpdir(), "buhtig-job-"));
+  const declaredTimeout = planned.job.timeoutMinutes ? Number(evaluateString(planned.job.timeoutMinutes, { contexts: { ...opts.contexts, matrix: planned.matrix } })) : undefined;
+  const timeoutMs = positiveTimeout(opts.timeoutMinutes ?? declaredTimeout ?? 360);
+  const controller = new AbortController();
+  const externalSignal = opts.signal;
+  const abort = () => controller.abort(externalSignal?.reason);
+  externalSignal?.addEventListener("abort", abort, { once: true });
+  if (externalSignal?.aborted) abort();
+  const timer = setTimeout(() => controller.abort(new DOMException("Job timeout exceeded", "TimeoutError")), timeoutMs);
   const masker = new Masker();
-  // Every secret is registered before the first step, so a secret echoed by a step is *** in storage.
-  for (const value of Object.values((opts.contexts.secrets ?? {}) as Record<string, string>)) masker.add(String(value));
+  let tempDir: string;
+  try {
+    // Every secret is registered before preparation, so setup errors are masked too.
+    for (const value of Object.values((opts.contexts.secrets ?? {}) as Record<string, string>)) masker.add(String(value));
+    tempDir = await mkdtemp(join(tmpdir(), "buhtig-job-"));
+  } catch (error) {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", abort);
+    throw error;
+  }
+  opts = { ...opts, signal: controller.signal };
 
   const backend = opts.backend ?? new HostBackend();
-  const rt: Runtime = { opts, backend, masker, env: {}, path: [], steps: {}, tempDir, status: "success", posts: [] };
+  const rt: Runtime = { opts, backend, masker, controller, outputBudget: new OutputBudget(), env: {}, path: [], steps: {}, tempDir, status: "success", posts: [] };
   const results: StepResult[] = [];
   let failed = false;
 
@@ -647,7 +670,9 @@ export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<
     const eventPath = join(tempDir, "event.json");
     await writeFile(eventPath, JSON.stringify(((opts.contexts.github ?? {}) as Record<string, Json>).event ?? {}));
     await mkdir(join(tempDir, "tool-cache"), { recursive: true });
-    await backend.prepare({ workspace: opts.workspace, tempDir, cacheDir: opts.cacheDir });
+    controller.signal.throwIfAborted();
+    await backend.prepare({ workspace: opts.workspace, tempDir, cacheDir: opts.cacheDir }, controller.signal);
+    controller.signal.throwIfAborted();
 
     const jobEnvContexts = contextsFor(rt, planned);
     const jobEnv = evaluateEnv(planned.job.env, { contexts: jobEnvContexts });
@@ -686,7 +711,7 @@ export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<
         outputs = result.outputs;
         outcome = result.code === 0 ? "success" : "failure";
       } catch (err) {
-        opts.onLog?.(masker.mask(`##[error]${(err as Error).message}`), "stderr");
+        log(rt, `##[error]${(err as Error).message}`, "stderr");
         outcome = "failure";
       }
       const conclusion: Conclusion = outcome === "failure" && step.continueOnError ? "success" : outcome;
@@ -696,7 +721,8 @@ export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<
     }
 
     for (const post of [...rt.posts].reverse()) {
-      await runProcess(rt, ["node", join(post.action.dir, post.script)], { cwd: opts.workspace, env: post.env }).catch(() => undefined);
+      if (controller.signal.aborted) break;
+      await runProcess(rt, ["node", backend.pathFor(join(post.action.dir, post.script))], { cwd: opts.workspace, env: post.env }).catch(() => undefined);
     }
 
     const outputs: Record<string, string> = {};
@@ -705,9 +731,20 @@ export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<
     if (outputToken) {
       for (const [name, value] of Object.entries(evaluateEnv(outputToken, { contexts: finalContexts, status: failed ? "failure" : "success" }))) outputs[name] = value;
     }
-    if (opts.signal?.aborted) return { conclusion: "cancelled", steps: results, outputs };
+    if (controller.signal.aborted) {
+      const reason = controller.signal.reason;
+      const cancelled = externalSignal?.aborted && reason?.name !== "TimeoutError";
+      if (!cancelled) log(rt, `##[error]${reason?.message ?? "Job interrupted"}`, "stderr");
+      return { conclusion: cancelled ? "cancelled" : "failure", steps: results, outputs };
+    }
     return { conclusion: failed ? "failure" : "success", steps: results, outputs };
+  } catch (error) {
+    const cancelled = externalSignal?.aborted && externalSignal.reason?.name !== "TimeoutError";
+    log(rt, `##[error]${(error as Error).message}`, "stderr");
+    return { conclusion: cancelled ? "cancelled" : "failure", steps: results, outputs: {} };
   } finally {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", abort);
     try { await backend.stop(); }
     finally { await rm(tempDir, { recursive: true, force: true }).catch(() => undefined); }
   }

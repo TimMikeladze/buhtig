@@ -87,7 +87,7 @@ describe("gh mode app", () => {
     const { app, calls } = buildApp({
       "PUT /repos/acme/hello/pulls/3/merge": { merged: true, sha: "m1", message: "Pull request successfully merged" },
     });
-    const res = await app.request("/api/v1/repos/acme/hello/pulls/3/merge", { method: "PUT", body: JSON.stringify({ merge_method: "squash" }) });
+    const res = await app.request("/api/v1/repos/acme/hello/pulls/3/merge", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ merge_method: "squash" }) });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ merged: true, sha: "m1", method: "squash" });
     expect(calls).toContain("PUT /repos/acme/hello/pulls/3/merge");

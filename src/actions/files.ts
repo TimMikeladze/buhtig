@@ -99,12 +99,15 @@ async function listConfined(root: string, path: string, maxEntries: number) {
 }
 
 /** Copy to a private destination without giving Docker paths inside a workflow-writable mount. */
-export async function snapshotConfinedTree(root: string, relativeDir: string, destination: string, limits: ContextLimits = CONTEXT_LIMITS): Promise<void> {
+export async function snapshotConfinedTree(root: string, relativeDir: string, destination: string, limits: ContextLimits = CONTEXT_LIMITS, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
   const canonical = await realpath(root);
   let entries = 0, bytes = 0;
   const copy = async (source: string, target: string, depth: number): Promise<void> => {
+    signal?.throwIfAborted();
     if (depth > limits.depth) throw new Error("Build context exceeds its depth limit");
     for (const entry of await listConfined(canonical, source, limits.entries - entries)) {
+      signal?.throwIfAborted();
       if (entry.name === ".git") continue;
       if (++entries > limits.entries) throw new Error("Build context exceeds its entry limit");
       fileSegments(entry.name);
@@ -116,11 +119,12 @@ export async function snapshotConfinedTree(root: string, relativeDir: string, de
       } else if (entry.isFile()) {
         const file = await readConfinedFile(canonical, path, Math.min(limits.fileBytes, limits.totalBytes - bytes));
         bytes += file.bytes.length;
+        signal?.throwIfAborted();
         await writeFile(output, file.bytes, { flag: "wx", mode: file.mode });
         await chmod(output, file.mode);
       } else throw new Error("Build context requires regular files and directories");
     }
   };
   try { await copy(relativeDir, destination, 0); }
-  catch { throw new Error("Build context must be bounded regular files and directories without symlinks; its source may have changed"); }
+  catch (error) { signal?.throwIfAborted(); throw new Error("Build context must be bounded regular files and directories without symlinks; its source may have changed"); }
 }

@@ -9,9 +9,13 @@
 import { NoOperationTraceWriter, convertWorkflowTemplate, parseWorkflow } from "@actions/workflow-parser";
 import type { WorkflowTemplate } from "@actions/workflow-parser/model/workflow-template";
 import { git } from "../git/exec.ts";
+import { treeEntries } from "../git/tree.ts";
+import { MAX_METADATA_BYTES, readCommitMetadata } from "./actions.ts";
 import { buildModel, type WorkflowModel } from "./model.ts";
 
 export const WORKFLOW_DIR = ".github/workflows";
+const MAX_WORKFLOW_FILES = 128;
+export const MAX_WORKFLOW_METADATA_BYTES = 8 * 1024 * 1024;
 
 export interface WorkflowDiagnostic {
   message: string;
@@ -88,24 +92,43 @@ export async function loadWorkflowsFromDir(root: string): Promise<LoadedWorkflow
   return out;
 }
 
+async function* commitWorkflows(gitDir: string, sha: string): AsyncGenerator<{ path: string; bytes: number }> {
+  for await (const entry of treeEntries(gitDir, sha, { paths: [`${WORKFLOW_DIR}/`] })) {
+    if (entry.type !== "blob" || !isWorkflowFile(entry.path)) continue;
+    // Invalid modes and oversized files get individual diagnostics without reading their blobs.
+    const size = entry.size;
+    const bytes = /^(100644|100755)$/.test(entry.mode) && size !== null && Number.isSafeInteger(size) && size <= MAX_METADATA_BYTES ? size : 0;
+    yield { path: entry.path, bytes };
+  }
+}
+
 /**
  * Parses every workflow at a commit in a bare repo, reading blobs straight out of the object
  * database — a run never needs a checkout to know what it should do.
  */
 export async function loadWorkflowsFromCommit(gitDir: string, commit: string): Promise<LoadedWorkflow[]> {
   // A repo that has been deleted, or a commit that is not there, simply has no workflows.
-  const listed = await git(["ls-tree", "-z", "--full-name", commit, `${WORKFLOW_DIR}/`], { cwd: gitDir }).catch(() => ({ code: 1, stdout: "", stderr: "" }));
-  if (listed.code !== 0) return [];
+  const resolved = await git(["rev-parse", "--verify", "--end-of-options", `${commit}^{commit}`], { cwd: gitDir }).catch(() => null);
+  if (!resolved || resolved.code !== 0) return [];
+  const sha = resolved.stdout.trim();
   const out: LoadedWorkflow[] = [];
-  for (const entry of listed.stdout.split("\0")) {
-    if (!entry) continue;
-    // "<mode> <type> <sha>\t<path>"
-    const [meta, path] = entry.split("\t");
-    const parts = meta?.split(" ") ?? [];
-    if (parts[1] !== "blob" || !path || !isWorkflowFile(path)) continue;
-    const blob = await git(["cat-file", "blob", parts[2] ?? ""], { cwd: gitDir }).catch(() => ({ code: 1, stdout: "", stderr: "" }));
-    if (blob.code !== 0) continue;
-    out.push(await parseWorkflowFile(path, blob.stdout));
+  let bytes = 0;
+  try {
+    for await (const entry of commitWorkflows(gitDir, sha)) {
+      const { path } = entry;
+      if (out.length >= MAX_WORKFLOW_FILES || bytes + entry.bytes > MAX_WORKFLOW_METADATA_BYTES) {
+        out.push({ path, name: path, content: "", errors: [{ message: `workflow discovery exceeds ${MAX_WORKFLOW_FILES} files or ${MAX_WORKFLOW_METADATA_BYTES} metadata bytes` }] });
+        break;
+      }
+      bytes += entry.bytes;
+      try {
+        out.push(await parseWorkflowFile(path, await readCommitMetadata(gitDir, sha, path)));
+      } catch (err) {
+        out.push({ path, name: path, content: "", errors: [{ message: err instanceof Error ? err.message : String(err) }] });
+      }
+    }
+  } catch (err) {
+    out.push({ path: WORKFLOW_DIR, name: WORKFLOW_DIR, content: "", errors: [{ message: err instanceof Error ? err.message : String(err) }] });
   }
   return out.sort((a, b) => a.path.localeCompare(b.path));
 }

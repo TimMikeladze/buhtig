@@ -29,7 +29,10 @@ async function planned(steps: string, extra = "") {
 
 function backend() { return new DockerBackend({ image: IMAGE, name: `buhtig-boundary-${crypto.randomUUID().slice(0, 8)}` }); }
 
-test("Docker image validation preserves registry ports, tags and digests", () => {
+test("trusted Docker image validation preserves registry ports, tags and digests", () => {
+  const previousNetwork = Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK;
+  Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK = "1";
+  try {
   for (const image of [IMAGE, "localhost:5000/team/image:v1", `ghcr.io/team/image@sha256:${"a".repeat(64)}`]) {
     expect(() => new DockerBackend({ image, name: "image-validation" })).not.toThrow();
   }
@@ -37,6 +40,7 @@ test("Docker image validation preserves registry ports, tags and digests", () =>
     expect(() => new DockerBackend({ image, name: "image-validation" })).toThrow(/image/i);
     expect(() => new DockerBackend({ image: IMAGE, name: "image-validation", services: [{ id: "service", image, env: {}, ports: [], options: [] }] })).toThrow(/image/i);
   }
+  } finally { if (previousNetwork === undefined) delete Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK; else Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK = previousNetwork; }
 });
 
 dockerTests("runner boundaries", () => {
@@ -48,7 +52,7 @@ dockerTests("runner boundaries", () => {
     try {
       const result = await runJob(job, {
         workspace: join(tmp, reason), cacheDir: join(tmp, "cache"), contexts: contexts(), backend: execution,
-        signal: controller.signal, timeoutMinutes: reason === "timeout" ? 0.003 : 1,
+        signal: controller.signal, timeoutMinutes: reason === "timeout" ? 0.03 : 1,
         onLog(line) { if (reason === "cancel" && line === "action-started") controller.abort(); },
       });
       expect(result.conclusion).toBe(reason === "cancel" ? "cancelled" : "failure");
@@ -111,7 +115,10 @@ dockerTests("runner boundaries", () => {
     } finally { await execution.stop(); }
   }, 5000);
 
-  test("failed preparation removes services started before the failure", async () => {
+  test("failed trusted preparation removes services started before the failure", async () => {
+    const previousNetwork = Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK;
+    Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK = "1";
+    try {
     const name = `buhtig-partial-${crypto.randomUUID().slice(0, 8)}`;
     const execution = new DockerBackend({ image: IMAGE, name, services: [
       { id: "first", image: "redis:7-alpine", env: {}, ports: [], options: [] },
@@ -124,6 +131,7 @@ dockerTests("runner boundaries", () => {
       expect((await docker(["inspect", `${name}-first`])).code).not.toBe(0);
       expect((await docker(["network", "inspect", `${name}-net`])).code).not.toBe(0);
     } finally { await execution.stop(); }
+    } finally { if (previousNetwork === undefined) delete Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK; else Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK = previousNetwork; }
   });
 
   test("runJob removes its containers and network when a step fails", async () => {

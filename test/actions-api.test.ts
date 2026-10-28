@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { appendLogs, listJobs, listRuns } from "../src/services/runs.ts";
 import { createToken } from "../src/services/tokens.ts";
+import { createArtifact, finalizeArtifact, finalizeCache, reserveCache } from "../src/services/artifacts.ts";
 import { createUser } from "../src/services/users.ts";
 import { runGit, startTestServer, type TestServer } from "./helpers.ts";
 
@@ -183,12 +184,12 @@ describe("secrets, variables and runners", () => {
 describe("artifacts and caches through the repo API", () => {
   test("listed, downloadable and deletable by the people who can see the repo", async () => {
     const run = listRuns(srv.ctx.db, 1)[0]!;
-    const path = join(srv.dataDir, "artifact-fixture.zip");
-    await writeFile(path, "zip-bytes");
-    srv.ctx.db
-      .query("INSERT INTO actions_artifacts (run_id, repo_id, name, path, size, finalized, expires_at) VALUES (?, 1, 'dist', ?, 9, 1, '2099-01-01T00:00:00Z')")
-      .run(run.id, path);
-    srv.ctx.db.query("INSERT INTO actions_caches (repo_id, scope, key, version, path, size, finalized) VALUES (1, 'refs/heads/main', 'deps', 'v1', ?, 9, 1)").run(path);
+    const artifact = await createArtifact(srv.ctx.db, srv.dataDir, { runId: run.id, repoId: 1, name: "dist" });
+    await writeFile(artifact.path, "zip-bytes");
+    await finalizeArtifact(srv.ctx.db, artifact);
+    const cache = await reserveCache(srv.ctx.db, srv.dataDir, { repoId: 1, scope: "refs/heads/main", key: "deps", version: "v1", reservation: "fixture" });
+    await writeFile(cache.path, "zip-bytes");
+    await finalizeCache(srv.ctx.db, cache);
 
     const artifacts = await json(await api("wes", "GET", "/repos/acme/widgets/actions/artifacts"));
     expect(artifacts.artifacts[0]).toMatchObject({ name: "dist", size_in_bytes: 9 });
@@ -203,5 +204,7 @@ describe("artifacts and caches through the repo API", () => {
     expect((await api("outsider", "GET", `/repos/acme/widgets/actions/artifacts/${id}`)).status).toBe(404);
     expect((await api("wes", "DELETE", `/repos/acme/widgets/actions/artifacts/${id}`)).status).toBe(204);
     expect((await api("wes", "GET", `/repos/acme/widgets/actions/artifacts/${id}`)).status).toBe(404);
+    expect(await Bun.file(artifact.path).exists()).toBe(false);
+    expect(await Bun.file(cache.path).exists()).toBe(true);
   });
 });

@@ -70,7 +70,7 @@ describe("demo seed", () => {
     const log = (await git(["log", "--format=%s", "main"], { cwd: dir })).stdout.trim().split("\n");
     expect(log).toEqual(["Document usage in the README", "Add package.json and a version constant", "Add a greet helper", "Initial commit"]);
     const refs = (await git(["for-each-ref", "--format=%(refname:short) %(objecttype)"], { cwd: dir })).stdout.trim().split("\n");
-    expect(refs).toEqual(["feature/greeting commit", "fix/typo commit", "main commit", "v0.1.0 tag"]);
+    expect(refs).toEqual(["feature/greeting commit", "fix/typo commit", "main commit", "pull/2/head commit", "pull/3/head commit", "v0.1.0 tag"]);
     const files = (await git(["ls-tree", "-r", "--name-only", "main"], { cwd: dir })).stdout.trim().split("\n");
     expect(files).toEqual([".github/workflows/ci.yml", "README.md", "package.json", "src/lib/version.ts", "src/main.ts", "src/utils.ts"]);
     expect((await git(["fsck", "--strict"], { cwd: dir })).code).toBe(0);

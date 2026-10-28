@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import * as files from "node:fs/promises";
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { watch } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readConfinedBytes, snapshotConfinedTree } from "../src/actions/files.ts";
@@ -48,19 +48,24 @@ test("context copying fails closed when the action directory is swapped during c
     await writeFile(join(outside, `file-${index}`), "synthetic outside context");
   }
   let mutation: Promise<void> | undefined;
-  const watcher = watch(snapshot, () => {
-    watcher.close();
-    mutation = (async () => {
-      await rename(action, `${action}-old`);
-      await symlink(outside, action);
-    })();
+  const originalWrite = files.writeFile;
+  const copying = spyOn(files, "writeFile").mockImplementation(async (...args) => {
+    await originalWrite(...args);
+    // Complete the swap after the first copied file, before the next source read.
+    if (typeof args[0] === "string" && args[0].startsWith(`${snapshot}/`) && !mutation) {
+      mutation = (async () => {
+        await rename(action, `${action}-old`);
+        await symlink(outside, action);
+      })();
+      await mutation;
+    }
   });
   try {
     await expect(snapshotConfinedTree(root, "action", snapshot)).rejects.toThrow(/Build context/);
     expect(mutation).toBeDefined();
     await mutation;
     for (const file of new Bun.Glob("*").scanSync(snapshot)) expect(await readFile(join(snapshot, file), "utf8")).toBe("safe context");
-  } finally { watcher.close(); await mutation; }
+  } finally { copying.mockRestore(); await mutation; }
 });
 
 test.each(["entries", "fileBytes", "totalBytes", "depth"] as const)("context copying enforces its %s bound", async (field) => {

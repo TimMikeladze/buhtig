@@ -12,6 +12,7 @@ import { runGit, startTestServer, type TestServer } from "./helpers.ts";
 let srv: TestServer;
 let work: string;
 const tokens: Record<string, string> = {};
+const jobTokens = new Map<number, string>();
 const IDENT = { GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com" };
 
 const MATRIX = `name: CI
@@ -44,11 +45,17 @@ async function api(who: string | null, method: string, path: string, body?: unkn
 
 /** Every test polls briefly rather than holding the default 25 second long poll open. */
 async function runnerCall(token: string, path: string, body: unknown = { wait_ms: 2000 }): Promise<Response> {
-  return srv.fetch(`/api/v1/runners${path}`, {
+  const id = Number(/^\/jobs\/(\d+)\//.exec(path)?.[1]);
+  const response = await srv.fetch(`/api/v1/runners${path}`, {
     method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(jobTokens.has(id) ? { "x-buhtig-job-token": jobTokens.get(id)! } : {}) },
     body: JSON.stringify(body),
   });
+  if (path === "/jobs/acquire" && response.status === 200) {
+    const assignment = await response.clone().json() as { job: { id: number }; token: string };
+    jobTokens.set(assignment.job.id, assignment.token);
+  }
+  return response;
 }
 
 async function registerRunner(name: string, labels: string[]): Promise<string> {
@@ -228,7 +235,18 @@ jobs:
     }
 
     const token = await registerRunner("daemon", ["linux", "ubuntu-latest"]);
-    await runRunner(["--url", srv.url, "--token", token, "--once", "--backend", "host", "--unsafe-host", "--data", join(srv.tmp, "runner")]);
+    const reports: string[] = [];
+    const proxy = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/logs")) await Bun.sleep(100);
+      if (/\/(logs|complete)$/.test(path)) reports.push(path.split("/").at(-1)!);
+      return fetch(new Request(`${srv.url}${path}`, request));
+    } });
+    try {
+      await runRunner(["--url", `http://127.0.0.1:${proxy.port}`, "--token", token, "--once", "--backend", "host", "--unsafe-host", "--data", join(srv.tmp, "runner")]);
+    } finally { await proxy.stop(true); }
+    expect(reports.length).toBeGreaterThan(1);
+    expect(reports.at(-1)).toBe("complete");
 
     const job = listJobs(srv.ctx.db, run.id)[0]!;
     expect(job.status).toBe("completed");

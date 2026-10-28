@@ -12,11 +12,12 @@
  */
 import type { Database } from "bun:sqlite";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { mkdir, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, mkdir, rm, rmdir, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { ServiceError } from "./errors.ts";
-import { withUploadLock } from "../api/upload.ts";
+import { uploadInProgress, withUploadLock } from "../api/upload.ts";
 import { secretKey } from "./secrets.ts";
+import { prepareStorageQuota, releaseOrphanBytes, safeBlobPath, storageDataDir, storedFiles, withStorageBudget, type StoredFile } from "./storage-quota.ts";
 
 export const DEFAULT_RETENTION_DAYS = 90;
 export const CACHE_IDLE_DAYS = 7;
@@ -87,6 +88,7 @@ export async function createArtifact(
   dataDir: string,
   input: { runId: number; repoId: number; name: string; retentionDays?: number },
 ): Promise<ArtifactRow> {
+  storageDataDir(db, dataDir);
   const days = Math.min(Math.max(input.retentionDays ?? DEFAULT_RETENTION_DAYS, 1), 400);
   const expires = new Date(Date.now() + days * 86_400_000).toISOString();
   const id = crypto.randomUUID();
@@ -129,8 +131,7 @@ export async function finalizeArtifact(db: Database, artifact: ArtifactRow, dige
 }
 
 export async function deleteArtifact(db: Database, artifact: ArtifactRow): Promise<void> {
-  db.query("DELETE FROM actions_artifacts WHERE id = ?").run(artifact.id);
-  await Promise.all([rm(artifact.path, { force: true }), rm(`${artifact.path}.blocks`, { recursive: true, force: true })]).catch(() => undefined);
+  await deleteBlob(db, artifact, "artifacts");
 }
 
 /** A run writes cache entries on its own ref only. */
@@ -149,6 +150,7 @@ export async function reserveCache(
   dataDir: string,
   input: { repoId: number; scope: string; key: string; version: string; reservation: string },
 ): Promise<CacheRow> {
+  storageDataDir(db, dataDir);
   const find = () => db.query<CacheRow, [number, string, string, string]>("SELECT * FROM actions_caches WHERE repo_id = ? AND scope = ? AND key = ? AND version = ?")
     .get(input.repoId, input.scope, input.key, input.version);
   const reuse = (existing: CacheRow) => withUploadLock(existing.path, async () => {
@@ -170,7 +172,9 @@ export async function reserveCache(
       db.query("UPDATE settings SET value = ? WHERE key = ?").run(input.reservation, `actions_cache_owner:${current.id}`);
       return row;
     })();
-    await Promise.all([rm(current.path, { force: true }), rm(`${current.path}.blocks`, { recursive: true, force: true })]);
+    await withStorageBudget(db, dataDir, current.repo_id, current.path, async () => {
+      await Promise.all([rm(current.path, { force: true }), rm(`${current.path}.blocks`, { recursive: true, force: true })]);
+    });
     return reclaimed;
   });
   const existing = find();
@@ -236,43 +240,117 @@ export function listCaches(db: Database, repoId: number, limit = 30, offset = 0)
 }
 
 export async function deleteCache(db: Database, entry: CacheRow): Promise<void> {
-  db.query("DELETE FROM actions_caches WHERE id = ?").run(entry.id);
-  db.query("DELETE FROM settings WHERE key = ?").run(`actions_cache_owner:${entry.id}`);
-  await Promise.all([rm(entry.path, { force: true }), rm(`${entry.path}.blocks`, { recursive: true, force: true })]).catch(() => undefined);
+  await deleteBlob(db, entry, "caches");
+}
+
+async function deleteBlob(db: Database, row: ArtifactRow | CacheRow, kind: "artifacts" | "caches",
+  eligible: (current: ArtifactRow | CacheRow) => boolean = () => true): Promise<boolean> {
+  return withUploadLock(row.path, async () => {
+    const current = kind === "artifacts" ? getArtifact(db, row.id) : getCache(db, row.id);
+    if (!current || !eligible(current)) return false;
+    if (current.path !== row.path) return deleteBlob(db, current, kind, eligible);
+    await withStorageBudget(db, storageDataDir(db), current.repo_id, current.path, async () => {
+      db.query(`DELETE FROM actions_${kind} WHERE id = ?`).run(current.id);
+      if (kind === "caches") db.query("DELETE FROM settings WHERE key = ?").run(`actions_cache_owner:${current.id}`);
+      await Promise.all([rm(current.path, { force: true }), rm(`${current.path}.blocks`, { recursive: true, force: true })]);
+    });
+    return true;
+  });
+}
+
+const ORPHAN_GRACE_MS = 86_400_000;
+const orphanScans = new WeakMap<Database, AsyncGenerator<StoredFile>>();
+
+async function closeOrphanScan(db: Database): Promise<void> {
+  const scan = orphanScans.get(db);
+  orphanScans.delete(db);
+  await scan?.return(undefined);
+}
+
+async function reconcileOrphans(db: Database, dataDir: string, now: Date, bounded: boolean): Promise<number> {
+  await prepareStorageQuota(db, dataDir);
+  let scan = bounded ? orphanScans.get(db) : undefined;
+  if (!scan) {
+    scan = storedFiles(dataDir);
+    if (bounded) orphanScans.set(db, scan);
+  }
+  let removed = 0;
+  try {
+    for (let visited = 0; !bounded || visited < 10_000; visited++) {
+      if (visited > 0 && visited % 256 === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      const next = await scan.next();
+      if (next.done) { if (bounded) orphanScans.delete(db); break; }
+      const file = next.value;
+      if (!file.basePath || now.getTime() - file.mtimeMs < ORPHAN_GRACE_MS || uploadInProgress(file.basePath)) continue;
+      await withUploadLock(file.basePath, async () => {
+        if (!await safeBlobPath(dataDir, file.basePath!, file.repoId)) return;
+        if (!file.temporary && db.query("SELECT 1 FROM actions_artifacts WHERE path = ? UNION ALL SELECT 1 FROM actions_caches WHERE path = ? LIMIT 1").get(file.basePath, file.basePath)) return;
+        const current = await lstat(file.path).catch(() => null);
+        if (!current?.isFile() || current.isSymbolicLink() || now.getTime() - current.mtimeMs < ORPHAN_GRACE_MS) return;
+        await rm(file.path);
+        await releaseOrphanBytes(dataDir, { ...file, size: current.size });
+        if (dirname(file.path).endsWith(".blocks")) await rmdir(dirname(file.path)).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOTEMPTY" && error.code !== "ENOENT") throw error;
+        });
+        removed++;
+      });
+    }
+    return removed;
+  } catch (error) {
+    if (bounded) await closeOrphanScan(db);
+    throw error;
+  } finally {
+    if (!bounded) await scan.return(undefined);
+  }
 }
 
 /** Drops expired artifacts, caches nobody has read for a week, and uploads that were never finished. */
-export async function sweepStorage(db: Database, now = new Date()): Promise<{ artifacts: number; caches: number }> {
+export async function sweepStorage(db: Database, now = new Date(), dataDir?: string, bounded = false): Promise<{ artifacts: number; caches: number; orphans: number }> {
+  const directory = storageDataDir(db, dataDir);
   const stale = new Date(now.getTime() - CACHE_IDLE_DAYS * 86_400_000).toISOString();
   const abandoned = new Date(now.getTime() - 86_400_000).toISOString();
   const artifacts = db
     .query<ArtifactRow, [string, string]>("SELECT * FROM actions_artifacts WHERE expires_at <= ? OR (finalized = 0 AND created_at <= ?)")
     .all(now.toISOString(), abandoned);
-  for (const artifact of artifacts) await deleteArtifact(db, artifact);
+  let removedArtifacts = 0, removedCaches = 0;
+  for (const artifact of artifacts) if (!uploadInProgress(artifact.path) && await deleteBlob(db, artifact, "artifacts", (current) =>
+    (current as ArtifactRow).expires_at <= now.toISOString() || !current.finalized && current.created_at <= abandoned)) removedArtifacts++;
   const caches = db
     .query<CacheRow, [string, string]>("SELECT * FROM actions_caches WHERE last_used_at <= ? OR (finalized = 0 AND created_at <= ?)")
     .all(stale, abandoned);
-  for (const entry of caches) await deleteCache(db, entry);
-  return { artifacts: artifacts.length, caches: caches.length };
+  for (const entry of caches) if (!uploadInProgress(entry.path) && await deleteBlob(db, entry, "caches", (current) =>
+    (current as CacheRow).last_used_at <= stale || !current.finalized && current.created_at <= abandoned)) removedCaches++;
+  const orphans = await reconcileOrphans(db, directory, now, bounded);
+  return { artifacts: removedArtifacts, caches: removedCaches, orphans };
 }
 
-/** Runs `sweepStorage` daily. Started with the server. */
+/** Runs storage retention and one reconciliation batch every six hours. */
 export class StorageSweeper {
   private timer?: ReturnType<typeof setInterval>;
+  private pending?: Promise<void>;
 
   constructor(
     private db: Database,
     private intervalMs = 6 * 3_600_000,
+    private dataDir?: string,
   ) {}
 
   start(): void {
     if (this.timer) return;
-    this.timer = setInterval(() => void sweepStorage(this.db).catch((err) => console.error("actions storage sweep failed:", err)), this.intervalMs);
+    this.timer = setInterval(() => {
+      if (this.pending) return;
+      const pending = sweepStorage(this.db, new Date(), this.dataDir, true)
+        .then(() => {}, (err) => { console.error("actions storage sweep failed:", err); });
+      this.pending = pending;
+      void pending.finally(() => { if (this.pending === pending) this.pending = undefined; });
+    }, this.intervalMs);
     this.timer.unref?.();
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+    await this.pending;
+    await closeOrphanScan(this.db);
   }
 }

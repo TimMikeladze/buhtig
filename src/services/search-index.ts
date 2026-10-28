@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { git } from "../git/exec.ts";
+import { treeEntries } from "../git/tree.ts";
 import { repoDir, type Repo } from "./repos.ts";
 
 /**
@@ -96,6 +97,8 @@ export function unindexRepo(db: Database, repoId: number): void {
 // ---- code ----
 
 const MAX_BLOB = 512 * 1024;
+const MAX_INDEX_BYTES = 32 * 1024 * 1024;
+const MAX_INDEX_FILES = 20000;
 const VENDORED = [/^node_modules\//, /^vendor\//, /^dist\//, /^build\//, /\.min\.(js|css)$/, /\.map$/, /(^|\/)package-lock\.json$/, /(^|\/)yarn\.lock$/, /(^|\/)pnpm-lock\.yaml$/, /(^|\/)go\.sum$/, /\.(png|jpe?g|gif|webp|svg|ico|pdf|zip|gz|tar|zst|woff2?|ttf|mp4|mp3)$/i];
 
 const LANGUAGES: Record<string, string> = {
@@ -116,52 +119,79 @@ export interface CodeFile {
   text: string;
 }
 
+function indexable(file: CodeFile): boolean {
+  return file.text.length <= MAX_BLOB && !VENDORED.some((re) => re.test(file.path)) && !file.text.slice(0, 8192).includes("\0");
+}
+
+function clearCode(db: Database, repoId: number): void {
+  for (const row of db.query<{ rowid: number }, [number]>("SELECT rowid FROM search_code_ids WHERE repo_id = ?").all(repoId)) {
+    db.query("DELETE FROM search_code WHERE rowid = ?").run(row.rowid);
+  }
+  db.query("DELETE FROM search_code_ids WHERE repo_id = ?").run(repoId);
+}
+
+function insertCode(db: Database, repoId: number, file: CodeFile): void {
+  const res = db.query("INSERT INTO search_code (text, repo_id, path, language, size) VALUES (?, ?, ?, ?, ?)").run(file.text, repoId, file.path, languageOf(file.path), file.text.length);
+  db.query("INSERT OR REPLACE INTO search_code_ids (repo_id, path, rowid, sha) VALUES (?, ?, ?, '')").run(repoId, file.path, Number(res.lastInsertRowid));
+}
+
 /**
  * Replaces one repo's code index with `files` (from the default branch tip). Called with a delta
  * by the push listener and with the full tree by the reindexer.
  */
 export function indexCode(db: Database, repoId: number, files: CodeFile[]): void {
-  const kept = files.filter((f) => f.text.length <= MAX_BLOB && !VENDORED.some((re) => re.test(f.path)) && !f.text.slice(0, 8192).includes("\0"));
   db.transaction(() => {
-    for (const row of db.query<{ rowid: number }, [number]>("SELECT rowid FROM search_code_ids WHERE repo_id = ?").all(repoId)) {
-      db.query("DELETE FROM search_code WHERE rowid = ?").run(row.rowid);
-    }
-    db.query("DELETE FROM search_code_ids WHERE repo_id = ?").run(repoId);
-    for (const f of kept) {
-      const res = db.query("INSERT INTO search_code (text, repo_id, path, language, size) VALUES (?, ?, ?, ?, ?)").run(f.text, repoId, f.path, languageOf(f.path), f.text.length);
-      db.query("INSERT OR REPLACE INTO search_code_ids (repo_id, path, rowid, sha) VALUES (?, ?, ?, '')").run(repoId, f.path, Number(res.lastInsertRowid));
-    }
+    clearCode(db, repoId);
+    for (const file of files) if (indexable(file)) insertCode(db, repoId, file);
   })();
 }
 
-/** One file's content at a commit, or null (deleted, missing, too big to bother). */
-async function blobAt(dir: string, commit: string, path: string): Promise<CodeFile | null> {
-  const res = await git(["show", `${commit}:${path}`], { cwd: dir }).catch(() => null);
-  if (!res || res.code !== 0) return null;
-  return { path, text: res.stdout };
-}
-
-/**
- * Files of a commit tree, via `git ls-tree -r` (paths only; content fetched lazily per file).
- * `git show`'s stdout is text-decoded; binary blobs are dropped by the NUL check in indexCode.
- */
-async function treeFiles(dir: string, commit: string): Promise<string[]> {
-  const res = await git(["ls-tree", "-r", "--name-only", "-z", commit], { cwd: dir });
-  if (res.code !== 0) return [];
-  return res.stdout.split("\0").filter(Boolean);
-}
-
-/** Index the default branch tip of a repo, whole. */
-export async function indexRepoCode(db: Database, dataDir: string, repo: Repo): Promise<number> {
-  const dir = repoDir(dataDir, repo);
-  const paths = await treeFiles(dir, `refs/heads/${repo.default_branch}`);
-  const files: CodeFile[] = [];
-  for (const path of paths.slice(0, 20000)) {
-    const file = await blobAt(dir, `refs/heads/${repo.default_branch}`, path);
-    if (file) files.push(file);
+/** Stream tree metadata so paths and excluded blob contents never accumulate in memory. */
+async function* treeBlobs(dir: string, commit: string): AsyncGenerator<{ path: string; sha: string; size: number }> {
+  for await (const entry of treeEntries(dir, commit, { recursive: true })) {
+    const { path, sha, size } = entry;
+    if (entry.type !== "blob" || !/^(100644|100755)$/.test(entry.mode) || size === null || !Number.isSafeInteger(size) || size < 0 || size > MAX_BLOB || VENDORED.some((re) => re.test(path))) continue;
+    yield { path, sha, size };
   }
-  indexCode(db, repo.id, files);
-  return files.length;
+}
+
+const indexing = new WeakMap<Database, Map<number, Promise<number>>>();
+const stopped = new WeakSet<Database>();
+
+/** Index at most 20000 regular blobs and 32 MiB of input from the default branch tip. */
+export function indexRepoCode(db: Database, dataDir: string, repo: Repo): Promise<number> {
+  if (stopped.has(db)) return Promise.resolve(0);
+  let repos = indexing.get(db);
+  if (!repos) {
+    repos = new Map();
+    indexing.set(db, repos);
+  }
+  const previous = repos.get(repo.id) ?? Promise.resolve(0);
+  const pass = previous.catch(() => 0).then(() => replaceRepoCode(db, dataDir, repo));
+  repos.set(repo.id, pass);
+  const clear = () => { if (repos.get(repo.id) === pass) repos.delete(repo.id); };
+  void pass.then(clear, clear);
+  return pass;
+}
+
+async function replaceRepoCode(db: Database, dataDir: string, repo: Repo): Promise<number> {
+  const dir = repoDir(dataDir, repo);
+  db.transaction(() => clearCode(db, repo.id))();
+  let bytes = 0;
+  let read = 0;
+  let indexed = 0;
+  for await (const blob of treeBlobs(dir, `refs/heads/${repo.default_branch}`)) {
+    if (read >= MAX_INDEX_FILES || bytes + blob.size > MAX_INDEX_BYTES) break;
+    read++;
+    bytes += blob.size;
+    const res = await git(["cat-file", "blob", blob.sha], { cwd: dir }).catch(() => null);
+    if (!res || res.code !== 0) continue;
+    const file = { path: blob.path, text: res.stdout };
+    if (!indexable(file)) continue;
+    db.transaction(() => insertCode(db, repo.id, file))();
+    indexed++;
+  }
+  return indexed;
 }
 
 /** Full rebuild of both indexes from the source tables and default-branch trees. */
@@ -259,27 +289,41 @@ export function indexIssueRow(db: Database, issueId: number): void {
 
 // ---- push-driven code updates ----
 
-const pending = new Map<number, ReturnType<typeof setTimeout>>();
+const pending = new WeakMap<Database, Map<number, ReturnType<typeof setTimeout>>>();
 
 /**
  * Queues a code reindex of the repo's default branch (1 s debounce, so a multi-ref push is one
  * pass). Only pushes that moved the default branch matter — code search is default-branch only.
  */
 export function queueCodeIndex(db: Database, dataDir: string, repo: Repo): void {
-  const existing = pending.get(repo.id);
+  if (stopped.has(db)) return;
+  let repos = pending.get(db);
+  if (!repos) {
+    repos = new Map();
+    pending.set(db, repos);
+  }
+  const existing = repos.get(repo.id);
   if (existing) clearTimeout(existing);
-  pending.set(
+  repos.set(
     repo.id,
     setTimeout(() => {
-      pending.delete(repo.id);
+      repos.delete(repo.id);
       void indexRepoCode(db, dataDir, repo).catch((err) => console.error(`code index failed for ${repo.owner}/${repo.name}:`, err));
     }, 1000),
   );
+}
+
+/** Cancel scheduled work and drain active passes before the server closes this database. */
+export async function stopCodeIndex(db: Database): Promise<void> {
+  stopped.add(db);
+  for (const timer of pending.get(db)?.values() ?? []) clearTimeout(timer);
+  pending.delete(db);
+  await Promise.allSettled(indexing.get(db)?.values() ?? []);
 }
 
 /** Row counts per index, for the admin stats endpoint. */
 export function searchStats(db: Database): Record<string, number> {
   const text = (db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM search_text").get() as { n: number }).n;
   const code = (db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM search_code").get() as { n: number }).n;
-  return { text_documents: text, code_files: code, code_queue: pending.size };
+  return { text_documents: text, code_files: code, code_queue: pending.get(db)?.size ?? 0 };
 }

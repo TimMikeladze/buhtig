@@ -19,6 +19,7 @@ import type { Contexts, Json } from "../actions/expr.ts";
 import { loadWorkflowsFromCommit, type LoadedWorkflow } from "../actions/workflows.ts";
 import { git, gitOk } from "../git/exec.ts";
 import type { AppContext } from "../server.ts";
+import { publicUrlOf } from "../config.ts";
 import { ServiceError } from "./errors.ts";
 import { events, type DomainEvent } from "./events.ts";
 import { basename, join } from "node:path";
@@ -101,6 +102,9 @@ export interface RunTrigger {
   /** Activity type for `types:` filters (`opened`, `synchronize`, …). */
   action?: string;
   ref: string;
+  /** Source and target branches for a pull request whose run ref is `refs/pull/<n>/head`. */
+  headRef?: string;
+  baseRef?: string;
   sha: string;
   actorId: string | null;
   /** The webhook-shaped payload, handed to the job as `github.event`. */
@@ -122,6 +126,47 @@ export interface RecordedRun {
   jobs: JobRow[];
 }
 
+interface PullRunIdentity {
+  head_repo_id: number | null;
+  head_ref: string;
+  base_ref: string;
+  head_sha: string;
+}
+
+function pullNumber(payload: Record<string, Json>, pull: Record<string, Json> | undefined): number | null {
+  const number = payload.number ?? pull?.number;
+  return typeof number === "number" && Number.isSafeInteger(number) && number > 0 ? number : null;
+}
+
+function storedPull(db: Database, repoId: number, number: number): PullRunIdentity | null {
+  return db.query<PullRunIdentity, [number, number]>(
+    `SELECT p.head_repo_id, p.head_ref, p.base_ref, p.head_sha FROM pulls p
+     JOIN issues i ON i.id = p.issue_id WHERE i.repo_id = ? AND i.number = ?`,
+  ).get(repoId, number);
+}
+
+/** Old PR rows may name the base branch and allow secrets; every credential consumer reads through here. */
+function safePullRun(db: Database, run: RunRow | null): RunRow | null {
+  if (!run || run.event !== "pull_request") return run;
+  let payload: Record<string, Json> = {};
+  try {
+    const value: unknown = JSON.parse(run.event_payload);
+    if (value && typeof value === "object" && !Array.isArray(value)) payload = value as Record<string, Json>;
+  } catch {}
+  const pull = payload.pull_request as Record<string, Json> | undefined;
+  const head = pull?.head as Record<string, Json> | undefined;
+  const number = pullNumber(payload, pull);
+  const stored = number === null ? null : storedPull(db, run.repo_id, number);
+  const sameRepo = stored && (stored.head_repo_id === null || stored.head_repo_id === run.repo_id);
+  return {
+    ...run,
+    ref: `refs/pull/${number ?? `run-${run.id}`}/head`,
+    head_branch: typeof head?.ref === "string" ? head.ref : stored?.head_ref ?? run.head_branch,
+    // The event snapshot also has to identify a same-repo head: losing a fork relation cannot grant trust.
+    secrets_allowed: run.secrets_allowed === 1 && sameRepo && head?.repo === null ? 1 : 0,
+  };
+}
+
 const MAX_CHANGED_PATHS = 3000;
 
 /** Paths a push changed, for `paths:` filters. Best effort: an unknown range means "everything". */
@@ -135,22 +180,24 @@ async function changedPaths(dir: string, before: string | null | undefined, sha:
 }
 
 /** The `github` context as it is at planning time; the runner gets the full one when it acquires the job. */
-function planningContexts(trigger: RunTrigger, vars: Record<string, string>): Contexts {
+function planningContexts(ctx: AppContext, trigger: RunTrigger, vars: Record<string, string>): Contexts {
   const branch = trigger.ref.startsWith("refs/heads/") ? trigger.ref.slice("refs/heads/".length) : null;
   return {
     github: {
       event_name: trigger.event,
       event: (trigger.payload ?? {}) as Json,
       ref: trigger.ref,
-      ref_name: trigger.ref.replace(/^refs\/(heads|tags)\//, ""),
+      ref_name: trigger.ref.replace(/^refs\/(heads|tags|pull)\//, ""),
       ref_type: trigger.ref.startsWith("refs/tags/") ? "tag" : "branch",
-      head_ref: branch,
-      base_ref: branch,
+      head_ref: trigger.headRef ?? branch,
+      base_ref: trigger.baseRef ?? branch,
       sha: trigger.sha,
       repository: `${trigger.repo.owner}/${trigger.repo.name}`,
       repository_owner: trigger.repo.owner,
       actor: "",
       workflow: "",
+      server_url: publicUrlOf(ctx),
+      api_url: `${publicUrlOf(ctx)}/api/v1`,
     },
     vars,
     secrets: {},
@@ -167,7 +214,9 @@ function planningContexts(trigger: RunTrigger, vars: Record<string, string>): Co
 function triggerEvent(trigger: RunTrigger, paths: string[] | undefined): TriggerEvent {
   return {
     name: trigger.event,
-    ref: trigger.ref.startsWith("refs/heads/") ? trigger.ref : undefined,
+    ref: trigger.event === "pull_request" && trigger.baseRef
+      ? `refs/heads/${trigger.baseRef}`
+      : trigger.ref.startsWith("refs/heads/") ? trigger.ref : undefined,
     tagRef: trigger.ref.startsWith("refs/tags/") ? trigger.ref : undefined,
     paths,
     action: trigger.action,
@@ -193,7 +242,7 @@ export async function recordRun(ctx: AppContext, trigger: RunTrigger): Promise<R
   const paths = trigger.paths ?? (trigger.event === "push" ? await changedPaths(dir, trigger.before, trigger.sha) : undefined);
   const event = triggerEvent(trigger, paths);
   const vars = listVariables(ctx.db, trigger.repo);
-  const contexts = planningContexts(trigger, vars);
+  const contexts = planningContexts(ctx, trigger, vars);
   const resolve = workflowResolver(ctx, dir, trigger.sha);
 
   const out: RecordedRun[] = [];
@@ -245,7 +294,7 @@ function diagnostic(error: { message: string; line?: number; col?: number }): st
 /** Writes one run and its jobs in a single transaction, so a half-planned run is never observable. */
 function writeRun(ctx: AppContext, trigger: RunTrigger, workflow: LoadedWorkflow, expansion: { jobs: ExpandedJob[]; errors: string[] }, contexts: Contexts): RecordedRun {
   const db = ctx.db;
-  const branch = trigger.ref.startsWith("refs/heads/") ? trigger.ref.slice("refs/heads/".length) : null;
+  const branch = trigger.headRef ?? (trigger.ref.startsWith("refs/heads/") ? trigger.ref.slice("refs/heads/".length) : null);
   const failed = expansion.errors.length > 0 || expansion.jobs.length === 0;
   const concurrency = workflow.model ? concurrencyOf(workflow.model.concurrency, contexts) : undefined;
 
@@ -408,11 +457,11 @@ export async function dispatchRun(ctx: AppContext, repo: Repo, input: DispatchIn
 }
 
 export function getRun(db: Database, id: number): RunRow | null {
-  return db.query<RunRow, [number]>("SELECT * FROM workflow_runs WHERE id = ?").get(id);
+  return safePullRun(db, db.query<RunRow, [number]>("SELECT * FROM workflow_runs WHERE id = ?").get(id));
 }
 
 export function getRunForRepo(db: Database, repoId: number, id: number): RunRow | null {
-  return db.query<RunRow, [number, number]>("SELECT * FROM workflow_runs WHERE id = ? AND repo_id = ?").get(id, repoId);
+  return safePullRun(db, db.query<RunRow, [number, number]>("SELECT * FROM workflow_runs WHERE id = ? AND repo_id = ?").get(id, repoId));
 }
 
 export interface RunFilter {
@@ -531,7 +580,7 @@ export function refreshRunStatus(db: Database, runId: number): void {
 export function cancelRun(db: Database, runId: number): void {
   db.transaction(() => {
     db.query(
-      `UPDATE workflow_jobs SET status = 'completed', conclusion = 'cancelled', completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      `UPDATE workflow_jobs SET status = 'completed', conclusion = 'cancelled', token_hash = NULL, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
        WHERE run_id = ? AND status = 'queued'`,
     ).run(runId);
     // A leased job is left in_progress with a zero lease: the runner sees `cancelled` on its next heartbeat.
@@ -540,15 +589,16 @@ export function cancelRun(db: Database, runId: number): void {
   refreshRunStatus(db, runId);
 }
 
-/** Re-runs a run as a new attempt: same event, same commit, jobs planned again from the stored source. */
+/** Re-runs the recorded execution snapshot as a fresh attempt, retaining inputs, secret mappings and concurrency. */
 export function rerun(db: Database, run: RunRow): RunRow {
+  run = safePullRun(db, run)!;
   const jobs = listJobs(db, run.id);
   return db.transaction(() => {
     const fresh = db
       .query<RunRow, SQLQueryBindings[]>(
         `INSERT INTO workflow_runs (repo_id, workflow_path, workflow_name, workflow_content, event, event_action, event_payload,
-           ref, head_branch, sha, actor_id, run_number, run_attempt, secrets_allowed)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+           ref, head_branch, sha, actor_id, run_number, run_attempt, secrets_allowed, inputs_json, concurrency_group, cancel_in_progress)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
       )
       .get(
         run.repo_id,
@@ -565,15 +615,36 @@ export function rerun(db: Database, run: RunRow): RunRow {
         run.run_number,
         run.run_attempt + 1,
         run.secrets_allowed,
+        run.inputs_json,
+        run.concurrency_group,
+        run.cancel_in_progress,
       ) as RunRow;
+    if (jobs.every((job) => job.job_key === "__plan")) {
+      const error = jobs[0]?.error ?? "The recorded workflow has no executable jobs";
+      db.query(
+        `INSERT INTO workflow_jobs (run_id, job_key, leg_id, name, status, conclusion, error, completed_at)
+         VALUES (?, '__plan', '__plan', 'Plan workflow', 'completed', 'failure', ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
+      ).run(fresh.id, error);
+      db.query(
+        `UPDATE workflow_runs SET status = 'completed', conclusion = 'failure', completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+      ).run(fresh.id);
+      return getRun(db, fresh.id) as RunRow;
+    }
     const insert = db.query(
-      `INSERT INTO workflow_jobs (run_id, job_key, leg_id, name, matrix_json, needs_json, labels_json, if_expr)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO workflow_jobs (run_id, job_key, leg_id, name, matrix_json, needs_json, labels_json, if_expr,
+         parent_key, workflow_content, workflow_path, exec_job_key, exec_leg_id, inputs_json, secrets_json, call_outputs_json,
+         concurrency_group, cancel_in_progress)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const job of jobs) {
       if (job.job_key === "__plan") continue;
-      insert.run(fresh.id, job.job_key, job.leg_id, job.name, job.matrix_json, job.needs_json, job.labels_json, job.if_expr);
+      insert.run(
+        fresh.id, job.job_key, job.leg_id, job.name, job.matrix_json, job.needs_json, job.labels_json, job.if_expr,
+        job.parent_key, job.workflow_content, job.workflow_path, job.exec_job_key, job.exec_leg_id, job.inputs_json,
+        job.secrets_json, job.call_outputs_json, job.concurrency_group, job.cancel_in_progress,
+      );
     }
+    applyRunConcurrency(db, fresh);
     return fresh;
   })();
 }
@@ -584,16 +655,24 @@ export function rerun(db: Database, run: RunRow): RunRow {
  */
 export class RunRecorder {
   private unsubscribe?: () => void;
+  private pending = new Set<Promise<void>>();
 
   constructor(private ctx: AppContext) {}
 
   start(): void {
-    this.unsubscribe ??= events.subscribe((event) => void this.onEvent(event));
+    this.unsubscribe ??= events.subscribe((event) => {
+      const task = this.onEvent(event);
+      this.pending.add(task);
+      const settled = () => { this.pending.delete(task); };
+      void task.then(settled, settled);
+      return task;
+    });
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
+    await Promise.allSettled(this.pending);
   }
 
   private async onEvent(event: DomainEvent): Promise<void> {
@@ -626,20 +705,21 @@ export class RunRecorder {
       const action = String(payload.action ?? event.action);
       // GitHub's default `types:` for pull_request; anything else needs the workflow to ask for it.
       if (!pr || !["opened", "reopened", "synchronize", "closed", "edited", "ready_for_review"].includes(action)) return null;
-      const head = pr.head as Record<string, Json> | undefined;
-      const sha = typeof head?.sha === "string" ? head.sha : typeof pr.head_sha === "string" ? (pr.head_sha as string) : null;
-      const base = typeof pr.base_ref === "string" ? (pr.base_ref as string) : typeof (pr.base as Record<string, Json>)?.ref === "string" ? String((pr.base as Record<string, Json>).ref) : null;
-      if (!sha || !base) return null;
+      const number = pullNumber(payload, pr);
+      if (number === null) return null;
+      const stored = storedPull(this.ctx.db, event.repo.id, number);
+      if (!stored) return null;
       return {
         repo: event.repo,
         event: "pull_request",
         action,
-        ref: `refs/heads/${base}`,
-        sha,
+        ref: `refs/pull/${number}/head`,
+        headRef: stored.head_ref,
+        baseRef: stored.base_ref,
+        sha: stored.head_sha,
         actorId: event.sender.id,
         payload: event.payload,
-        // buhtig has no forks yet; when it does, a head repo other than this one turns secrets off here.
-        secretsAllowed: true,
+        secretsAllowed: stored.head_repo_id === null || stored.head_repo_id === event.repo.id,
       };
     }
     return null;

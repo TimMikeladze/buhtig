@@ -162,7 +162,10 @@ jobs:
     }
   }, 180_000);
 
-  test("a service container is reachable from the job by its id", async () => {
+  test("a service container is reachable with the trusted network opt-in", async () => {
+    const previousNetwork = Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK;
+    Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK = "1";
+    try {
     const workspace = join(tmp, "ws-services");
     await mkdir(workspace, { recursive: true });
     const job = await planOne(`on: push
@@ -178,8 +181,8 @@ jobs:
 `);
     const lines: string[] = [];
     const backend = new class extends DockerBackend {
-      override async prepare(paths: JobPaths): Promise<void> {
-        await super.prepare(paths);
+      override async prepare(paths: JobPaths, signal?: AbortSignal): Promise<void> {
+        await super.prepare(paths, signal);
         expect(this.services()).toMatchObject({ cache: { network: expect.any(String) } });
         const id = (this.services() as Record<string, { id: string }>).cache!.id;
         const inspected = Bun.spawn(["docker", "inspect", id], { stdout: "pipe", stderr: "pipe" });
@@ -205,6 +208,7 @@ jobs:
     } finally {
       await backend.stop();
     }
+    } finally { if (previousNetwork === undefined) delete Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK; else Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK = previousNetwork; }
   }, 240_000);
 
   test("a docker action runs as a sibling container", async () => {

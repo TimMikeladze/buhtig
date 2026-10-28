@@ -24,6 +24,7 @@ import { readConfinedBytes, snapshotConfinedTree } from "./files.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { collectProcess } from "./execution.ts";
 
 export type BackendChoice = "host" | "docker";
 
@@ -39,7 +40,7 @@ export interface Backend {
   /** Owner label used to clean up sibling Docker actions after cancellation. */
   readonly actionOwner?: string;
   /** Called once the job's temp directory exists, before the first step. */
-  prepare(paths: JobPaths): Promise<void>;
+  prepare(paths: JobPaths, signal?: AbortSignal): Promise<void>;
   spawn(command: string[], opts: SpawnOptions): Bun.Subprocess<"ignore", "pipe", "pipe">;
   /** A host path, as the step's process will see it. */
   pathFor(hostPath: string): string;
@@ -62,10 +63,10 @@ export const CONTAINER_ACTIONS = "/github/actions";
 export class HostBackend implements Backend {
   readonly kind = "host" as const;
 
-  async prepare(): Promise<void> {}
+  async prepare(_paths?: JobPaths, signal?: AbortSignal): Promise<void> { signal?.throwIfAborted(); }
 
   spawn(command: string[], opts: SpawnOptions): Bun.Subprocess<"ignore", "pipe", "pipe"> {
-    return Bun.spawn(command, { cwd: opts.cwd, env: opts.env, stdout: "pipe", stderr: "pipe" });
+    return Bun.spawn(command, { cwd: opts.cwd, env: opts.env, stdout: "pipe", stderr: "pipe", detached: process.platform !== "win32" });
   }
 
   pathFor(hostPath: string): string {
@@ -79,11 +80,12 @@ export class HostBackend implements Backend {
   async stop(): Promise<void> {}
 }
 
-async function docker(args: string[], stdin?: string | Uint8Array): Promise<{ code: number; stdout: string; stderr: string }> {
-  const proc = Bun.spawn(["docker", ...args], { stdin: stdin === undefined ? "ignore" : new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
-  const [stdout, stderr, code] = await Promise.all([proc.stdout.text(), proc.stderr.text(), proc.exited]);
-  return { code, stdout, stderr };
+async function docker(args: string[], stdin?: string | Uint8Array, signal?: AbortSignal): Promise<{ code: number; stdout: string; stderr: string }> {
+  return collectProcess(["docker", ...args], { stdin, signal });
 }
+
+function unsafeNetwork(): boolean { return Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK === "1"; }
+function pullPolicyArgs(): string[] { return Bun.env.BUHTIG_RUNNER_ALLOW_PULLS === "1" ? [] : ["--pull=never"]; }
 
 export interface ServiceSpec {
   id: string;
@@ -140,9 +142,13 @@ function isolationArgs(limits: ResourceLimits): string[] {
 
 function assertImageReference(image: string): void {
   const component = "[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*";
-  const registry = "(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\\[[A-Fa-f0-9:]+\\])(?::[0-9]+)?";
-  const reference = new RegExp(`^(?:${registry}/)?${component}(?:/${component})*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@[A-Za-z][A-Za-z0-9+._-]*:[A-Fa-f0-9]{32,})?$`);
+  const registryPattern = "(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\\[[A-Fa-f0-9:]+\\])(?::[0-9]+)?";
+  const reference = new RegExp(`^(?:${registryPattern}/)?${component}(?:/${component})*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@[A-Za-z][A-Za-z0-9+._-]*:[A-Fa-f0-9]{32,})?$`);
   if (image.length > 1024 || !reference.test(image)) throw new Error("Invalid Docker image reference");
+  const first = image.split("/")[0]!;
+  const registry = image.includes("/") && (first.includes(".") || first.includes(":") || first === "localhost" || first.startsWith("[")) ? first.toLowerCase() : "docker.io";
+  const approved = new Set(["docker.io", "index.docker.io", "registry-1.docker.io", "ghcr.io", "quay.io", "mcr.microsoft.com", "public.ecr.aws", "gcr.io", "registry.k8s.io"]);
+  if (!unsafeNetwork() && !approved.has(registry)) throw new Error(`Docker registry ${registry} requires BUHTIG_RUNNER_UNSAFE_NETWORK=1`);
 }
 
 function safeOptions(options: string[], limits = resourceLimits()): string[] {
@@ -197,26 +203,30 @@ export class DockerBackend implements Backend {
       assertImageReference(service.image);
       safeOptions(service.options, this.limits);
     }
-    this.network = `${opts.name}-net`;
+    if ((opts.services?.length ?? 0) > 0 && !unsafeNetwork()) throw new Error("Docker services require BUHTIG_RUNNER_UNSAFE_NETWORK=1");
+    this.network = unsafeNetwork() ? `${opts.name}-net` : "none";
   }
 
-  async prepare(paths: JobPaths): Promise<void> {
-    try { await this.prepareContainers(paths); }
+  async prepare(paths: JobPaths, signal?: AbortSignal): Promise<void> {
+    try { await this.prepareContainers(paths, signal); }
     catch (error) { await this.stop(); throw error; }
   }
 
-  private async prepareContainers(paths: JobPaths): Promise<void> {
+  private async prepareContainers(paths: JobPaths, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     this.paths = paths;
     const log = this.opts.onLog ?? (() => {});
-    const network = await docker(["network", "create", this.network]);
-    if (network.code !== 0) throw new Error(`creating the job network failed: ${network.stderr.trim()}`);
-    this.networkCreated = true;
+    if (this.network !== "none") {
+      const network = await docker(["network", "create", this.network], undefined, signal);
+      if (network.code !== 0) throw new Error(`creating the job network failed: ${network.stderr.trim()}`);
+      this.networkCreated = true;
+    }
     for (const service of this.opts.services ?? []) {
-      const args = ["run", "-d", ...isolationArgs(this.limits), "--cap-add", "CHOWN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--network", this.network, "--network-alias", service.id, "--name", `${this.opts.name}-${service.id}`, "--label", `buhtig.action-owner=${this.actionOwner}`];
+      const args = ["run", "-d", ...pullPolicyArgs(), ...isolationArgs(this.limits), "--cap-add", "CHOWN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--network", this.network, "--network-alias", service.id, "--name", `${this.opts.name}-${service.id}`, "--label", `buhtig.action-owner=${this.actionOwner}`];
       for (const [key, value] of Object.entries(service.env)) args.push("-e", `${key}=${value}`);
       for (const port of service.ports) args.push("-p", port);
       args.push(...service.options, "--", service.image);
-      const res = await docker(args);
+      const res = await docker(args, undefined, signal);
       if (res.code !== 0) throw new Error(`starting service ${service.id} (${service.image}) failed: ${res.stderr.trim()}`);
       this.serviceIds.set(service.id, res.stdout.trim());
       log(`##[group]Service ${service.id}: ${service.image}`);
@@ -227,6 +237,7 @@ export class DockerBackend implements Backend {
     const args = [
       "run",
       "-d",
+      ...pullPolicyArgs(),
       "--name",
       this.opts.name,
       "--label",
@@ -251,7 +262,7 @@ export class DockerBackend implements Backend {
     args.splice(args.indexOf("--entrypoint"), 0, ...(this.opts.options ?? []));
     args.push("--", this.opts.image, "-f", "/dev/null");
 
-    const res = await docker(args);
+    const res = await docker(args, undefined, signal);
     if (res.code !== 0) {
       await this.stop();
       throw new Error(`starting the job container (${this.opts.image}) failed: ${res.stderr.trim()}`);
@@ -291,21 +302,21 @@ export class DockerBackend implements Backend {
     return out;
   }
 
-  async stop(): Promise<void> {
-    if (this.stopping) return this.stopping;
-    this.stopping = this.stopContainers();
-    try { await this.stopping; } finally { this.stopping = undefined; }
+  stop(): Promise<void> {
+    return this.stopping ??= this.stopContainers();
   }
 
   private async stopContainers(): Promise<void> {
-    const actions = await docker(["ps", "-aq", "--filter", `label=buhtig.action-owner=${this.actionOwner}`]);
+    const signal = AbortSignal.timeout(10_000);
+    const cleanup = (args: string[]) => docker(args, undefined, signal);
+    const actions = await cleanup(["ps", "-aq", "--filter", `label=buhtig.action-owner=${this.actionOwner}`]);
     const actionIds = actions.stdout.trim().split(/\s+/).filter(Boolean);
-    if (actionIds.length) await docker(["rm", "-f", ...actionIds]);
-    if (this.container) await docker(["rm", "-f", this.container]);
-    for (const id of this.serviceIds.values()) await docker(["rm", "-f", id]);
+    if (actionIds.length) await cleanup(["rm", "-f", ...actionIds]);
+    if (this.container) await cleanup(["rm", "-f", this.container]);
+    for (const id of this.serviceIds.values()) await cleanup(["rm", "-f", id]);
     this.container = undefined;
     this.serviceIds.clear();
-    if (this.networkCreated) await docker(["network", "rm", this.network]);
+    if (this.networkCreated) await cleanup(["network", "rm", this.network]);
     this.networkCreated = false;
   }
 }
@@ -317,12 +328,14 @@ export class DockerBackend implements Backend {
  */
 export async function spawnDockerAction(
   backend: Backend,
-  spec: { image: string; args?: string[]; entrypoint?: string; env: Record<string, string>; workspace: string; tempDir: string },
+  spec: { image: string; args?: string[]; entrypoint?: string; env: Record<string, string>; workspace: string; tempDir: string; signal?: AbortSignal },
 ): Promise<Bun.Subprocess<"ignore", "pipe", "pipe">> {
+  spec.signal?.throwIfAborted();
   assertImageReference(spec.image);
   const args = [
     "create",
     "--rm",
+    ...pullPolicyArgs(),
     ...isolationArgs(resourceLimits()),
     "-v",
     `${spec.workspace}:${CONTAINER_WORKSPACE}`,
@@ -331,27 +344,29 @@ export async function spawnDockerAction(
     "-w",
     CONTAINER_WORKSPACE,
   ];
-  if (backend.network) args.push("--network", backend.network);
+  args.push("--network", backend.network ?? "none");
   if (backend.actionOwner) args.push("--label", `buhtig.action-owner=${backend.actionOwner}`);
   for (const [key, value] of Object.entries(spec.env)) args.push("-e", `${key}=${value}`);
   if (spec.entrypoint) args.push("--entrypoint", spec.entrypoint);
   args.push("--", spec.image, ...(spec.args ?? []));
-  // Creation finishes before cancellation can remove the container, so a pending daemon
-  // create request cannot publish a sibling after the cleanup scan has already finished.
-  const created = await docker(args);
+  const created = await docker(args, undefined, spec.signal);
   if (created.code !== 0) throw new Error(`creating the Docker action failed: ${created.stderr.trim()}`);
-  return Bun.spawn(["docker", "start", "--attach", created.stdout.trim()], { stdout: "pipe", stderr: "pipe" });
+  spec.signal?.throwIfAborted();
+  return Bun.spawn(["docker", "start", "--attach", created.stdout.trim()], { stdout: "pipe", stderr: "pipe", detached: process.platform !== "win32" });
 }
 
 /** Builds an action's `image: Dockerfile` and returns the tag. */
-export async function buildActionImage(source: { fileRoot: string; relativeDir: string }, dockerfile: string, tag: string): Promise<string> {
+export async function buildActionImage(source: { fileRoot: string; relativeDir: string }, dockerfile: string, tag: string, signal?: AbortSignal): Promise<string> {
+  if (Bun.env.BUHTIG_RUNNER_ALLOW_BUILDS !== "1") throw new Error("Dockerfile actions require BUHTIG_RUNNER_ALLOW_BUILDS=1; use a prebuilt image by default");
+  signal?.throwIfAborted();
   const relativeFile = dockerfile.replace(/^(?:\.\/)+/, "");
   const path = source.relativeDir ? `${source.relativeDir}/${relativeFile}` : relativeFile;
   const contents = await readConfinedBytes(source.fileRoot, path, 1024 * 1024);
   const snapshot = await mkdtemp(join(tmpdir(), "buhtig-build-context-"));
   try {
-    await snapshotConfinedTree(source.fileRoot, source.relativeDir, snapshot);
-    const res = await docker(["build", "-t", tag, "--file", "-", "--", snapshot], contents);
+    await snapshotConfinedTree(source.fileRoot, source.relativeDir, snapshot, undefined, signal);
+    signal?.throwIfAborted();
+    const res = await docker(["build", ...(unsafeNetwork() ? [] : ["--network=none"]), "-t", tag, "--file", "-", "--", snapshot], contents, signal);
     if (res.code !== 0) throw new Error(`building the action image: ${res.stderr.trim().slice(0, 2000)}`);
     return tag;
   } finally { await rm(snapshot, { recursive: true, force: true }); }

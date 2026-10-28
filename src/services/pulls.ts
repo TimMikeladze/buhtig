@@ -191,7 +191,7 @@ async function branchTips(dir: string): Promise<Map<string, string>> {
 }
 
 /** Brings an open PR's stored base sha up to date with the branch. Head follows too — for a same-repo
- * PR from the branch tips, for a cross-repo PR from the fork's tip (synced by syncCrossRepoHead). */
+ * PR from the branch tips, for a cross-repo PR from the fork's tip (synced by syncPullHead). */
 function follow(db: Database, row: PullRow, tips: Map<string, string>): PullRow {
   if (row.state !== "open") return row;
   const base = tips.get(row.base_ref) ?? row.base_sha;
@@ -203,18 +203,26 @@ function follow(db: Database, row: PullRow, tips: Map<string, string>): PullRow 
 }
 
 /**
- * Cross-repo heads: resolve the fork's branch tip and, when it moved, fetch its objects into the
- * base repo as `refs/pull/<n>/head` so diff, mergeability and merge all work locally. Cheap when
- * unchanged (one rev-parse), a small fetch when not.
+ * Publishes the current PR head as `refs/pull/<n>/head`. Forks fetch their objects into the base
+ * repo; same-repo heads update a local ref, including missing refs on older PRs.
  */
-async function syncCrossRepoHead(db: Database, dataDir: string, repo: Repo, row: PullRow): Promise<PullRow> {
-  if (row.head_repo_id === null || row.state !== "open") return row;
+async function syncPullHead(db: Database, dataDir: string, repo: Repo, row: PullRow): Promise<PullRow> {
+  const dir = repoDir(dataDir, repo);
+  if (row.head_repo_id === null) {
+    const ref = `refs/pull/${row.number}/head`;
+    if (await gb.resolveCommit(dir, ref) !== row.head_sha) {
+      const published = await git(["update-ref", ref, row.head_sha], { cwd: dir });
+      if (published.code !== 0) throw new ServiceError("conflict", "publishing the pull request head failed; try again");
+    }
+    return row;
+  }
+  if (row.state !== "open") return row;
   const fork = getRepoById(db, row.head_repo_id);
   if (!fork) return row;
   const tip = await gb.resolveCommit(repoDir(dataDir, fork), `refs/heads/${row.head_ref}`);
   if (!tip) return row;
   if (tip !== row.head_sha) {
-    const fetched = await git(["fetch", "--quiet", "--force", repoDir(dataDir, fork), `${tip}:refs/pull/${row.number}/head`], { cwd: repoDir(dataDir, repo) });
+    const fetched = await git(["fetch", "--quiet", "--force", repoDir(dataDir, fork), `${tip}:refs/pull/${row.number}/head`], { cwd: dir });
     if (fetched.code !== 0) throw new ServiceError("conflict", "fetching the current head from the fork failed; try again");
     db.query("UPDATE pulls SET head_sha = ? WHERE issue_id = ?").run(tip, row.id);
     return { ...row, head_sha: tip };
@@ -267,8 +275,8 @@ function toPull(db: Database, repo: Repo, row: PullRow, extra: Mergeability | nu
 /** A pull request; for an open one, with mergeability computed against the branches' current tips. */
 export async function getPull(db: Database, dataDir: string, repo: Repo, number: number): Promise<PullRequest> {
   const dir = repoDir(dataDir, repo);
-  const synced = await syncCrossRepoHead(db, dataDir, repo, pullRow(db, repo, number));
-  const row = follow(db, synced, await branchTips(dir));
+  const followed = follow(db, pullRow(db, repo, number), await branchTips(dir));
+  const row = await syncPullHead(db, dataDir, repo, followed);
   return toPull(db, repo, row, row.state === "open" ? await mergeability(dir, row.base_sha, row.head_sha) : null);
 }
 
@@ -317,21 +325,21 @@ export async function listPulls(db: Database, dataDir: string, repo: Repo, filte
   const rows = db.query<PullRow, (string | number)[]>(`${PULL_SELECT} WHERE ${where.join(" AND ")} ORDER BY ${order} ${dir}, i.number ${dir}`).all(...args);
   const tips = await branchTips(repoDir(dataDir, repo));
   const synced: PullRow[] = [];
-  for (const r of rows) synced.push(await syncCrossRepoHead(db, dataDir, repo, r));
-  return synced.map((r) => toPull(db, repo, follow(db, r, tips), null));
+  for (const r of rows) synced.push(await syncPullHead(db, dataDir, repo, follow(db, r, tips)));
+  return synced.map((r) => toPull(db, repo, r, null));
 }
 
 /** Commits of the PR (`base..head`, oldest first). */
 export async function listPullCommits(db: Database, dataDir: string, repo: Repo, number: number): Promise<gb.CommitInfo[]> {
   const dir = repoDir(dataDir, repo);
-  const row = follow(db, await syncCrossRepoHead(db, dataDir, repo, pullRow(db, repo, number)), await branchTips(dir));
+  const row = await syncPullHead(db, dataDir, repo, follow(db, pullRow(db, repo, number), await branchTips(dir)));
   return gb.logCommits(dir, { rev: `${row.base_sha}..${row.head_sha}`, limit: 250, reverse: true });
 }
 
 /** Files the PR changes: the diff from the merge base of base and head to head. */
 export async function listPullFiles(db: Database, dataDir: string, repo: Repo, number: number): Promise<gb.DiffFile[]> {
   const dir = repoDir(dataDir, repo);
-  const row = follow(db, await syncCrossRepoHead(db, dataDir, repo, pullRow(db, repo, number)), await branchTips(dir));
+  const row = await syncPullHead(db, dataDir, repo, follow(db, pullRow(db, repo, number), await branchTips(dir)));
   const mb = await gb.mergeBase(dir, row.base_sha, row.head_sha);
   return gb.diffFiles(dir, mb ?? row.base_sha, row.head_sha);
 }
@@ -418,8 +426,9 @@ export async function createPull(db: Database, dataDir: string, repo: Repo, acto
     db.query("INSERT INTO pulls (issue_id, head_ref, base_ref, head_sha, base_sha, draft, head_repo_id) VALUES (?, ?, ?, ?, ?, ?, ?)").run(issue.id, headRef, baseRef, head.sha, baseSha, input.draft ? 1 : 0, head.repoId);
     return { n, issueId: issue.id, headRepoId: head.repoId };
   })();
+  const published = await git(["update-ref", `refs/pull/${created.n}/head`, head.sha], { cwd: dir });
+  if (published.code !== 0) throw new ServiceError("conflict", "publishing the pull request head failed; try again");
   if (created.headRepoId !== null) {
-    await git(["update-ref", `refs/pull/${created.n}/head`, head.sha], { cwd: dir });
     await git(["update-ref", "-d", "refs/buhtig/new-pr"], { cwd: dir }).catch(() => undefined);
   }
   indexIssueRow(db, created.issueId);
@@ -511,7 +520,7 @@ export function listReviews(db: Database, repo: Repo, number: number): Review[] 
 export async function createReview(db: Database, dataDir: string, repo: Repo, actor: Actor, number: number, input: { event: ReviewEvent; body?: string }): Promise<Review> {
   need(actor, input.event === "COMMENT" ? "read" : "write", input.event === "COMMENT" ? "review" : "approve or request changes");
   const dir = repoDir(dataDir, repo);
-  const row = follow(db, await syncCrossRepoHead(db, dataDir, repo, pullRow(db, repo, number)), await branchTips(dir));
+  const row = await syncPullHead(db, dataDir, repo, follow(db, pullRow(db, repo, number), await branchTips(dir)));
   const body = checkBody(input.body ?? "");
   if (input.event !== "APPROVE" && !body.trim()) throw new ServiceError("invalid", "body is required");
   if (input.event !== "COMMENT") {
@@ -576,7 +585,7 @@ export async function mergePull(ctx: AppContext, repo: Repo, actor: Actor, numbe
   if (isMirror(db, repo.id)) throw new ServiceError("forbidden", "this repository is a mirror and is read-only; remove the mirror to merge");
   const method = input.method ?? "merge";
   const dir = repoDir(dataDir, repo);
-  const row = follow(db, await syncCrossRepoHead(db, dataDir, repo, pullRow(db, repo, number)), await branchTips(dir));
+  const row = await syncPullHead(db, dataDir, repo, follow(db, pullRow(db, repo, number), await branchTips(dir)));
   if (row.merged) throw new ServiceError("conflict", "pull request is already merged");
   if (row.state !== "open") throw new ServiceError("conflict", "pull request is closed");
   if (row.draft) throw new ServiceError("conflict", "pull request is a draft: mark it ready for review first");

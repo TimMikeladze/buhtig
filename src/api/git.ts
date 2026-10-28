@@ -30,6 +30,7 @@ const gitAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     c.set("auth", null);
     return next();
   }
+  if (secret?.startsWith(JOB_TOKEN_PREFIX)) throw unauthorized("Invalid or expired job token", CHALLENGE);
   return userAuth(c, next);
 };
 

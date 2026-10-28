@@ -567,6 +567,20 @@ CREATE TABLE pull_review_requests (
 );
 `;
 
+const M019_FORK_POLICY = `
+CREATE TABLE repo_fork_policy (
+  repo_id INTEGER PRIMARY KEY REFERENCES repos(id) ON DELETE CASCADE,
+  parent_id INTEGER NOT NULL
+);
+INSERT INTO repo_fork_policy (repo_id, parent_id)
+  SELECT id, forked_from_id FROM repos WHERE forked_from_id IS NOT NULL;
+CREATE TRIGGER repos_record_fork_policy AFTER INSERT ON repos
+  WHEN NEW.forked_from_id IS NOT NULL
+  BEGIN
+    INSERT INTO repo_fork_policy (repo_id, parent_id) VALUES (NEW.id, NEW.forked_from_id);
+  END;
+`;
+
 export const migrations: Migration[] = [
   { id: 1, name: "settings", sql: M001_SETTINGS },
   { id: 2, name: "tokens", sql: M002_TOKENS },
@@ -586,4 +600,5 @@ export const migrations: Migration[] = [
   { id: 16, name: "projects", sql: M016_PROJECTS },
   { id: 17, name: "releases_stars_topics", sql: M017_RELEASES_STARS_TOPICS },
   { id: 18, name: "parity3", sql: M018_PARITY3 },
+  { id: 19, name: "fork_policy", sql: M019_FORK_POLICY },
 ];

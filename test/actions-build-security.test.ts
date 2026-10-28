@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -10,6 +10,9 @@ const dockerTests = available ? describe : describe.skip;
 let tmp: string;
 const images: string[] = [];
 const containers: string[] = [];
+let previousAllowBuilds: string | undefined;
+beforeEach(() => { previousAllowBuilds = Bun.env.BUHTIG_RUNNER_ALLOW_BUILDS; Bun.env.BUHTIG_RUNNER_ALLOW_BUILDS = "1"; });
+afterEach(() => { if (previousAllowBuilds === undefined) delete Bun.env.BUHTIG_RUNNER_ALLOW_BUILDS; else Bun.env.BUHTIG_RUNNER_ALLOW_BUILDS = previousAllowBuilds; });
 beforeAll(async () => { tmp = await mkdtemp(join(tmpdir(), "buhtig-build-boundary-")); });
 afterAll(async () => {
   for (const name of containers) await Bun.spawn(["docker", "rm", "-f", name], { stdout: "ignore", stderr: "ignore" }).exited;
@@ -99,4 +102,34 @@ dockerTests("Docker action build inputs", () => {
     expect(Bun.spawnSync(["mkfifo", join(root, "Dockerfile")]).exitCode).toBe(0);
     await expect(buildActionImage(source(root), "Dockerfile", image())).rejects.toThrow(/regular file/i);
   }, 5000);
+
+  test("trusted builds keep RUN instructions off the network by default", async () => {
+    const previousNetwork = Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK;
+    delete Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK;
+    try {
+      const root = join(tmp, "build-network");
+      await mkdir(root);
+      await writeFile(join(root, "Dockerfile"), 'FROM alpine:3.20\nRUN test "$(ls /sys/class/net)" = lo\n');
+      const tag = image();
+      expect(await buildActionImage(source(root), "Dockerfile", tag)).toBe(tag);
+    } finally {
+      if (previousNetwork === undefined) delete Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK; else Bun.env.BUHTIG_RUNNER_UNSAFE_NETWORK = previousNetwork;
+    }
+  }, 30000);
+
+  test("cancellation stops a trusted Docker build before it publishes an image", async () => {
+    const root = join(tmp, "build-cancel");
+    await mkdir(root);
+    await writeFile(join(root, "Dockerfile"), "FROM alpine:3.20\nRUN sleep 3\n");
+    const tag = image();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 500);
+    const started = performance.now();
+    try { await expect(buildActionImage(source(root), "Dockerfile", tag, controller.signal)).rejects.toThrow(); }
+    finally { clearTimeout(timer); }
+    expect(performance.now() - started).toBeLessThan(2000);
+    await Bun.sleep(3200);
+    expect(await Bun.spawn(["docker", "image", "inspect", tag], { stdout: "ignore", stderr: "ignore" }).exited).not.toBe(0);
+  }, 15000);
+
 });

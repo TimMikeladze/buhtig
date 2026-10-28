@@ -9,7 +9,7 @@
  * Dispatch decisions (`needs` satisfied, `if:` true) are made *here*, at acquire time, not at plan
  * time, because both of them can only be answered once the jobs they depend on have finished.
  */
-import type { Database } from "bun:sqlite";
+import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { hashToken, safeEqual } from "../auth/compare.ts";
 import { evaluateCondition, type Contexts, type Json } from "../actions/expr.ts";
 import { ServiceError } from "./errors.ts";
@@ -28,6 +28,7 @@ export const LEASE_SECONDS = 60;
 export const ACQUIRE_TIMEOUT_MS = 25_000;
 /** A job requeued this many times is failed rather than handed out again. */
 export const MAX_JOB_ATTEMPTS = 3;
+export const MAX_JOB_TOKEN_AGE_MS = 6 * 60 * 60_000;
 
 export type ScopeType = "instance" | "org" | "repo";
 
@@ -245,16 +246,19 @@ export function secretsForJob(db: Database, repo: Repo, run: RunRow, job: JobRow
 }
 
 /** The contexts a job needs before it starts, minus `needs`, which is computed from its siblings. */
-function baseContexts(db: Database, repo: Repo, run: RunRow, job: JobRow): Contexts {
+function baseContexts(db: Database, repo: Repo, run: RunRow, job: JobRow, serverUrl: string): Contexts {
+  const event = JSON.parse(run.event_payload) as Record<string, Json>;
+  const pull = event.pull_request as Record<string, Json> | undefined;
+  const base = pull?.base as Record<string, Json> | undefined;
   return {
     github: {
       event_name: run.event,
-      event: JSON.parse(run.event_payload) as Json,
+      event,
       ref: run.ref,
-      ref_name: run.ref.replace(/^refs\/(heads|tags)\//, ""),
+      ref_name: run.ref.replace(/^refs\/(heads|tags|pull)\//, ""),
       ref_type: run.ref.startsWith("refs/tags/") ? "tag" : "branch",
-      head_ref: run.head_branch,
-      base_ref: run.head_branch,
+      head_ref: run.event === "pull_request" ? run.head_branch : null,
+      base_ref: run.event === "pull_request" ? (base?.ref ?? pull?.base_ref ?? null) : run.head_branch,
       sha: run.sha,
       repository: `${repo.owner}/${repo.name}`,
       repository_owner: repo.owner,
@@ -264,6 +268,8 @@ function baseContexts(db: Database, repo: Repo, run: RunRow, job: JobRow): Conte
       run_attempt: String(run.run_attempt),
       job: job.job_key,
       actor: "",
+      server_url: serverUrl,
+      api_url: `${serverUrl}/api/v1`,
     },
     vars: listVariables(db, repo),
     secrets: secretsForJob(db, repo, run, job),
@@ -278,30 +284,44 @@ function baseContexts(db: Database, repo: Repo, run: RunRow, job: JobRow): Conte
   };
 }
 
+/** Keyset pages preserve FIFO among eligible candidates without a global queue-prefix cutoff. */
+function* queuedCandidates(db: Database, runner: RunnerRow): Generator<JobRow> {
+  const scope = runner.scope_type === "instance" ? "" : runner.scope_type === "repo" ? "AND r.repo_id = ?" : "AND p.owner_org_id = ?";
+  const scopeArgs: SQLQueryBindings[] = runner.scope_type === "instance" ? [] : [runner.scope_id];
+  const labels = JSON.stringify((JSON.parse(runner.labels_json) as string[]).map((label) => label.toLowerCase()));
+  // Conditions can skip unmatched jobs; non-ASCII labels need JavaScript's Unicode case matching.
+  const query = db.query<JobRow, SQLQueryBindings[]>(
+    `SELECT j.* FROM workflow_jobs j JOIN workflow_runs r ON r.id = j.run_id JOIN repos p ON p.id = r.repo_id
+     WHERE j.status = 'queued' AND r.status <> 'completed' ${scope}
+       AND (j.if_expr IS NOT NULL OR json_array_length(j.needs_json) > 0
+         OR EXISTS (SELECT 1 FROM json_each(j.labels_json) required WHERE length(CAST(required.value AS BLOB)) <> length(required.value))
+         OR NOT EXISTS (SELECT 1 FROM json_each(j.labels_json) required
+           WHERE NOT EXISTS (SELECT 1 FROM json_each(?) available WHERE available.value = lower(required.value))))
+       AND j.id > ? ORDER BY j.id LIMIT 200`,
+  );
+  let cursor = 0;
+  for (;;) {
+    const page = query.all(...scopeArgs, labels, cursor);
+    for (const job of page) { cursor = job.id; yield job; }
+    if (page.length < 200) return;
+  }
+}
+
 /**
  * Hands one job to a runner, or answers null. Everything happens in one transaction: the job is
  * claimed with a conditional update, so two runners polling at the same instant cannot both win it.
  */
-export function acquireJob(db: Database, runner: RunnerRow, leaseMs = LEASE_SECONDS * 1000): JobAssignment | null {
+export function acquireJob(db: Database, runner: RunnerRow, leaseMs = LEASE_SECONDS * 1000, serverUrl = ""): JobAssignment | null {
   const runnerLabels = JSON.parse(runner.labels_json) as string[];
-  const queued = db
-    .query<JobRow, []>(
-      `SELECT j.* FROM workflow_jobs j JOIN workflow_runs r ON r.id = j.run_id
-       WHERE j.status = 'queued' AND r.status <> 'completed' ORDER BY j.id LIMIT 200`,
-    )
-    .all();
-
-  for (const job of queued) {
+  for (const job of queuedCandidates(db, runner)) {
     const run = getRun(db, job.run_id);
     const repo = run ? getRepoById(db, run.repo_id) : null;
     if (!run || !repo) continue;
-    if (runner.scope_type === "repo" && runner.scope_id !== String(repo.id)) continue;
-    if (runner.scope_type === "org" && runner.scope_id !== repo.owner_org_id) continue;
     // A run waiting on its concurrency group hands out nothing until the older run finishes.
     if (blockedByConcurrency(db, run)) continue;
 
     const siblings = listJobs(db, run.id);
-    const contexts = baseContexts(db, repo, run, job);
+    const contexts = baseContexts(db, repo, run, job, serverUrl);
     const verdict = eligibility(job, siblings, run, contexts);
     if (!verdict.ready) continue;
     if (verdict.skip) {
@@ -312,7 +332,7 @@ export function acquireJob(db: Database, runner: RunnerRow, leaseMs = LEASE_SECO
     if (!claimJobConcurrency(db, job, run.repo_id)) continue;
 
     const token = randomToken(JOB_TOKEN_PREFIX);
-    const lease = iso(leaseMs);
+    const lease = iso(Math.min(leaseMs, MAX_JOB_TOKEN_AGE_MS));
     const claimed = db
       .query<JobRow, [number, string, string, string, number]>(
         `UPDATE workflow_jobs SET status = 'in_progress', runner_id = ?, runner_name = ?, token_hash = ?, lease_expires_at = ?,
@@ -353,11 +373,29 @@ function claimJobConcurrency(db: Database, job: JobRow, repoId: number): boolean
   return true;
 }
 
-/** The job the caller's token belongs to, still leased. Used by the log, step and artifact routes. */
+/** Shared by bearer credentials and signed blob capabilities, including reads. */
+export function jobTokenActive(job: JobRow, now = Date.now()): boolean {
+  const started = Date.parse(job.started_at ?? job.created_at);
+  const lease = Date.parse(job.lease_expires_at ?? "");
+  return job.status === "in_progress" && !!job.token_hash && Number.isFinite(started) && started <= now &&
+    now - started < MAX_JOB_TOKEN_AGE_MS && Number.isFinite(lease) && lease > now;
+}
+
+/** A credential belongs only to its current, live attempt. */
 export function jobByToken(db: Database, token: string): JobRow | null {
   const hash = hashToken(token);
   const row = db.query<JobRow, [string]>("SELECT * FROM workflow_jobs WHERE token_hash = ?").get(hash);
-  return row && row.token_hash && safeEqual(row.token_hash, hash) ? row : null;
+  return row && row.token_hash && safeEqual(row.token_hash, hash) && jobTokenActive(row) ? row : null;
+}
+
+/** Runner reports retain the cancellation message, but never survive a retry or lease expiry. */
+export function jobForAttempt(db: Database, id: number, runnerId: number, token: string): JobRow | null {
+  const row = db.query<JobRow, [number]>("SELECT * FROM workflow_jobs WHERE id = ?").get(id);
+  if (!row || row.runner_id !== runnerId || !row.token_hash || !safeEqual(row.token_hash, hashToken(token))) return null;
+  if (jobTokenActive(row)) return row;
+  const started = Date.parse(row.started_at ?? row.created_at);
+  const cancelled = Date.parse(row.lease_expires_at ?? "") <= 0;
+  return row.status === "in_progress" && cancelled && Number.isFinite(started) && started <= Date.now() && Date.now() - started < MAX_JOB_TOKEN_AGE_MS ? row : null;
 }
 
 export interface Heartbeat {
@@ -371,13 +409,15 @@ export interface Heartbeat {
 export function heartbeat(db: Database, job: JobRow, runner: RunnerRow, leaseMs = LEASE_SECONDS * 1000): Heartbeat {
   touchRunner(db, runner.id);
   const current = db.query<JobRow, [number]>("SELECT * FROM workflow_jobs WHERE id = ?").get(job.id);
-  if (!current || current.status !== "in_progress" || current.runner_id !== runner.id) {
+  if (!current || current.status !== "in_progress" || current.runner_id !== runner.id || !current.token_hash || !job.token_hash || !safeEqual(current.token_hash, job.token_hash)) {
     return { ok: false, cancelled: true, lease_expires_at: iso() };
   }
   if (current.lease_expires_at && Date.parse(current.lease_expires_at) <= 0) {
     return { ok: true, cancelled: true, lease_expires_at: current.lease_expires_at };
   }
-  const lease = iso(leaseMs);
+  if (!jobTokenActive(current)) return { ok: false, cancelled: true, lease_expires_at: current.lease_expires_at ?? iso() };
+  const expires = Date.parse(current.started_at ?? current.created_at) + MAX_JOB_TOKEN_AGE_MS;
+  const lease = new Date(Math.min(Date.now() + leaseMs, expires)).toISOString();
   db.query("UPDATE workflow_jobs SET lease_expires_at = ? WHERE id = ?").run(lease, job.id);
   return { ok: true, cancelled: false, lease_expires_at: lease };
 }
@@ -409,7 +449,7 @@ export function finishJob(db: Database, jobId: number, result: Completion): JobR
   const row = db
     .query<JobRow, [string, string, string, string | null, number]>(
       `UPDATE workflow_jobs SET status = 'completed', conclusion = ?, outputs_json = ?, steps_json = COALESCE(?, steps_json), error = ?,
-         lease_expires_at = NULL, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         lease_expires_at = NULL, token_hash = NULL, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
        WHERE id = ? AND status <> 'completed' RETURNING *`,
     )
     .get(

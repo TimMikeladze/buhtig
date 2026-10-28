@@ -41,8 +41,19 @@ export function checkName(name: string): string {
   return name.toUpperCase();
 }
 
-const keys = new WeakMap<Database, Uint8Array>();
+const keys = new WeakMap<Database, { key: Uint8Array; configured?: string }>();
+const developmentDatabases = new WeakSet<Database>();
 let warned = false;
+
+export function allowDevelopmentSecretKey(db: Database): void {
+  developmentDatabases.add(db);
+}
+
+export function validateSecretKeyConfiguration(env: Record<string, string | undefined> = Bun.env): void {
+  if (env.NODE_ENV === "production" && env.BUHTIG_DEV !== "1" && !env.BUHTIG_SECRET_KEY?.trim()) {
+    throw new Error("BUHTIG_SECRET_KEY is required in production; store the encryption key outside the database");
+  }
+}
 
 /**
  * The key everything is sealed under. `BUHTIG_SECRET_KEY` is the supported way; without it a random
@@ -50,9 +61,10 @@ let warned = false;
  * than the file protects itself — hence the warning, once per process.
  */
 export function secretKey(db: Database, env: Record<string, string | undefined> = Bun.env): Uint8Array {
-  const cached = keys.get(db);
-  if (cached) return cached;
+  if (!developmentDatabases.has(db)) validateSecretKeyConfiguration(env);
   const configured = env.BUHTIG_SECRET_KEY?.trim();
+  const cached = keys.get(db);
+  if (cached && cached.configured === configured) return cached.key;
   let key: Uint8Array;
   if (configured) {
     key = deriveKey(configured);
@@ -70,7 +82,7 @@ export function secretKey(db: Database, env: Record<string, string | undefined> 
       console.warn("buhtig: BUHTIG_SECRET_KEY is not set — Actions secrets are sealed with a key stored in the database itself.");
     }
   }
-  keys.set(db, key);
+  keys.set(db, { key, configured });
   return key;
 }
 

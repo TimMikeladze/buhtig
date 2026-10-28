@@ -8,6 +8,9 @@
 import { type Contexts, type Json, evaluateString, evaluateToken } from "./expr.ts";
 import type { JobModel, WorkflowModel } from "./model.ts";
 
+export const MAX_MATRIX_JOBS = 256;
+export const MAX_WORKFLOW_JOBS = 1024;
+
 export interface PlannedJob {
   /** The workflow's job id (`test`), shared by every matrix leg. */
   key: string;
@@ -46,6 +49,9 @@ export function expandMatrix(matrix: Record<string, Json> | null): Record<string
   let combos: Record<string, Json>[] = [{}];
   for (const [key, values] of axes) {
     const list = Array.isArray(values) ? values : [values];
+    if (combos.length > 0 && list.length > MAX_MATRIX_JOBS / combos.length) {
+      throw new Error(`matrix exceeds ${MAX_MATRIX_JOBS} combinations`);
+    }
     combos = combos.flatMap((combo) => list.map((value) => ({ ...combo, [key]: value })));
   }
 
@@ -65,7 +71,10 @@ export function expandMatrix(matrix: Record<string, Json> | null): Record<string
       for (const [key, value] of additions) combo[key] = value;
       attached = true;
     }
-    if (!attached) combos.push({ ...extra });
+    if (!attached) {
+      if (combos.length >= MAX_MATRIX_JOBS) throw new Error(`matrix exceeds ${MAX_MATRIX_JOBS} combinations`);
+      combos.push({ ...extra });
+    }
   }
   if (combos.length === 0) combos.push({});
   return combos;
@@ -110,7 +119,18 @@ export function planWorkflow(model: WorkflowModel, contexts: Contexts): Plan {
     const failFast = strategy?.["fail-fast"] !== false;
     const maxParallel = typeof strategy?.["max-parallel"] === "number" ? (strategy["max-parallel"] as number) : undefined;
 
-    for (const leg of expandMatrix(matrix)) {
+    let legs: Record<string, Json>[];
+    try {
+      legs = expandMatrix(matrix);
+    } catch (err) {
+      errors.push(`job "${job.id}": ${(err as Error).message}`);
+      continue;
+    }
+    if (jobs.length + legs.length > MAX_WORKFLOW_JOBS) {
+      return { jobs: [], errors: [...errors, `workflow exceeds ${MAX_WORKFLOW_JOBS} expanded jobs`] };
+    }
+
+    for (const leg of legs) {
       const legContexts = {
         ...contexts,
         matrix: Object.keys(leg).length > 0 ? leg : null,

@@ -13,12 +13,14 @@ import { hostname } from "node:os";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { backendFor, type BackendChoice } from "./actions/backend.ts";
-import { runJob, type StepResult } from "./actions/exec.ts";
+import { Masker, runJob, type StepResult } from "./actions/exec.ts";
+import { collectProcess, positiveTimeout } from "./actions/execution.ts";
 import type { Contexts, Json } from "./actions/expr.ts";
-import { evaluateEnv } from "./actions/expr.ts";
+import { evaluateEnv, evaluateString } from "./actions/expr.ts";
 import { planWorkflow } from "./actions/plan.ts";
 import { parseWorkflowFile } from "./actions/workflows.ts";
-import { git } from "./git/exec.ts";
+import { gitEnv } from "./git/exec.ts";
+import { LogShipper } from "./runner-logs.ts";
 
 const USAGE = `buhtig runner — run queued Actions jobs from a buhtig server
 
@@ -42,7 +44,6 @@ Usage:
 `;
 
 const HEARTBEAT_MS = 20_000;
-const LOG_FLUSH_MS = 300;
 const IDLE_BACKOFF_MS = 1_000;
 
 interface Options {
@@ -83,56 +84,17 @@ interface Assignment {
   lease_expires_at: string;
 }
 
-async function post(url: string, token: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+async function post(url: string, token: string, body: unknown, signal?: AbortSignal, jobToken?: string): Promise<Response> {
   return fetch(url, {
     method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(jobToken ? { "x-buhtig-job-token": jobToken } : {}) },
     body: JSON.stringify(body ?? {}),
     signal,
   });
 }
 
-/** Buffers log lines and ships them in batches, so a chatty step is one request per flush. */
-class LogShipper {
-  private queue: { line: string; stream: "stdout" | "stderr" }[] = [];
-  private timer?: ReturnType<typeof setInterval>;
-  private sending = false;
-
-  constructor(
-    private url: string,
-    private token: string,
-  ) {}
-
-  start(): void {
-    this.timer ??= setInterval(() => void this.flush(), LOG_FLUSH_MS);
-  }
-
-  add(line: string, stream: "stdout" | "stderr"): void {
-    this.queue.push({ line, stream });
-  }
-
-  async flush(): Promise<void> {
-    if (this.sending || this.queue.length === 0) return;
-    this.sending = true;
-    const batch = this.queue.splice(0, 500);
-    try {
-      await post(this.url, this.token, { lines: batch });
-    } catch (err) {
-      console.error(`buhtig runner: shipping logs failed: ${(err as Error).message}`);
-    } finally {
-      this.sending = false;
-    }
-  }
-
-  async stop(): Promise<void> {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = undefined;
-    while (this.queue.length > 0) await this.flush();
-  }
-}
-
 /** Clones the run's commit into the job's workspace, with the job token as the git credential. */
-async function checkout(assignment: Assignment, workspace: string): Promise<void> {
+async function checkout(assignment: Assignment, workspace: string, signal: AbortSignal): Promise<void> {
   const url = new URL(assignment.repository.clone_url);
   url.username = "x-access-token";
   url.password = assignment.token;
@@ -144,7 +106,7 @@ async function checkout(assignment: Assignment, workspace: string): Promise<void
     ["checkout", "--quiet", "--force", "FETCH_HEAD"],
   ];
   for (const args of steps) {
-    const res = await git(args, { cwd: workspace, network: true });
+    const res = await collectProcess(["git", ...args], { cwd: workspace, env: gitEnv({}, true), signal });
     if (res.code !== 0) throw new Error(`git ${args[0]} failed: ${res.stderr.trim() || res.stdout.trim()}`);
   }
 }
@@ -156,15 +118,22 @@ function contextsFrom(assignment: Assignment, workspace: string): Contexts {
 
 /** Runs one acquired job to completion and reports it. Never throws: a crash is a failed job. */
 async function runAssignment(opts: Options, assignment: Assignment): Promise<void> {
+  const started = performance.now();
   const base = `${opts.url}/api/v1/runners/jobs/${assignment.job.id}`;
-  const shipper = new LogShipper(`${base}/logs`, opts.token);
   const controller = new AbortController();
+  const shipper = new LogShipper(`${base}/logs`, opts.token, assignment.token, { onError: (error) => controller.abort(error) });
   const workspace = join(opts.dataDir, "work", String(assignment.run.id), String(assignment.job.id));
   let steps: StepResult[] = [];
+  let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+  let completion: { conclusion: string; steps?: ReturnType<typeof stepsJson>; outputs?: Record<string, string>; error?: string };
+  const masker = new Masker();
+  masker.add(assignment.token);
+  for (const value of Object.values((assignment.contexts.secrets ?? {}) as Record<string, string>)) masker.add(value);
 
   const heartbeat = setInterval(async () => {
     try {
-      const res = await post(`${base}/lease`, opts.token, {});
+      const res = await post(`${base}/lease`, opts.token, {}, AbortSignal.timeout(10_000), assignment.token);
+      if (!res.ok) { controller.abort(new Error(`lease rejected: ${res.status}`)); return; }
       const body = (await res.json()) as { cancelled?: boolean };
       if (body.cancelled) controller.abort();
     } catch {
@@ -172,16 +141,13 @@ async function runAssignment(opts: Options, assignment: Assignment): Promise<voi
     }
   }, HEARTBEAT_MS);
 
-  const log = (line: string, stream: "stdout" | "stderr" = "stdout") => shipper.add(line, stream);
+  const log = (line: string, stream: "stdout" | "stderr" = "stdout") => shipper.add(masker.mask(line), stream);
   shipper.start();
 
   try {
     log(`##[group]buhtig runner: ${assignment.repository.full_name} ${assignment.run.workflow_name} / ${assignment.job.name}`);
     log(`commit ${assignment.run.sha} on ${assignment.run.ref}, attempt ${assignment.job.attempt}`);
     log("##[endgroup]");
-
-    await rm(workspace, { recursive: true, force: true });
-    await checkout(assignment, workspace);
 
     const workflow = await parseWorkflowFile(assignment.workflow_path ?? assignment.run.workflow_path, assignment.workflow_content);
     if (!workflow.model) throw new Error(workflow.errors.map((e) => e.message).join("; ") || "the workflow did not parse");
@@ -191,6 +157,13 @@ async function runAssignment(opts: Options, assignment: Assignment): Promise<voi
     const exec = assignment.job.exec ?? { job_key: assignment.job.job_key, leg_id: assignment.job.leg_id };
     const planned = plan.jobs.find((job) => job.id === exec.leg_id) ?? plan.jobs.find((job) => job.key === exec.job_key);
     if (!planned) throw new Error(`${assignment.workflow_path ?? assignment.run.workflow_path} no longer contains ${exec.leg_id}`);
+    const timeoutMs = positiveTimeout(planned.job.timeoutMinutes ? Number(evaluateString(planned.job.timeoutMinutes, { contexts: { ...contexts, matrix: planned.matrix } })) : 360);
+    const remainingMs = () => timeoutMs - (performance.now() - started);
+    if (remainingMs() <= 0) throw new DOMException("Job timeout exceeded", "TimeoutError");
+    deadlineTimer = setTimeout(() => controller.abort(new DOMException("Job timeout exceeded", "TimeoutError")), remainingMs());
+
+    await rm(workspace, { recursive: true, force: true });
+    await checkout(assignment, workspace, controller.signal);
 
     const backend = await backendFor({
       choice: opts.backend,
@@ -214,16 +187,28 @@ async function runAssignment(opts: Options, assignment: Assignment): Promise<voi
       env: runtimeEnv(assignment),
       onLog: (line, stream) => log(line, stream),
       signal: controller.signal,
+      timeoutMinutes: Math.max(1, remainingMs()) / 60_000,
       backend,
     });
     steps = result.steps;
-    await post(`${base}/complete`, opts.token, { conclusion: result.conclusion, outputs: result.outputs, steps: stepsJson(steps) });
+    completion = { conclusion: result.conclusion, outputs: result.outputs, steps: stepsJson(steps) };
   } catch (err) {
-    log(`##[error]${(err as Error).message}`, "stderr");
-    await post(`${base}/complete`, opts.token, { conclusion: "failure", steps: stepsJson(steps), error: (err as Error).message }).catch(() => undefined);
+    const error = masker.mask((err as Error).message).slice(0, 4000);
+    log(`##[error]${error}`, "stderr");
+    completion = { conclusion: controller.signal.aborted && controller.signal.reason?.name === "AbortError" ? "cancelled" : "failure", steps: stepsJson(steps), error };
+  }
+  if (deadlineTimer) clearTimeout(deadlineTimer);
+  try {
+    try { await shipper.stop(); } catch (error) {
+      completion = { ...completion, conclusion: "failure", error: masker.mask((error as Error).message).slice(0, 4000) };
+      console.error(`buhtig runner: ${completion.error}`);
+    }
+    const response = await post(`${base}/complete`, opts.token, completion, AbortSignal.timeout(10_000), assignment.token);
+    if (!response.ok) throw new Error(`completion rejected: ${response.status}`);
+  } catch (error) {
+    console.error(`buhtig runner: ${(error as Error).message}`);
   } finally {
     clearInterval(heartbeat);
-    await shipper.stop();
     await rm(workspace, { recursive: true, force: true }).catch(() => undefined);
   }
 }

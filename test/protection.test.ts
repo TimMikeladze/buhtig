@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { globToRegExp, matchesBranch } from "../src/services/protections.ts";
+import { matchesBranch } from "../src/services/protections.ts";
 import { events, type DomainEvent } from "../src/services/events.ts";
 import { createToken } from "../src/services/tokens.ts";
 import { getRepo, repoDir } from "../src/services/repos.ts";
@@ -83,7 +83,17 @@ describe("glob matching", () => {
     expect(matchesBranch("release/**", "release/1.0/hotfix")).toBe(true);
     expect(matchesBranch("v?.x", "v1.x")).toBe(true);
     expect(matchesBranch("v?.x", "v10.x")).toBe(false);
-    expect(globToRegExp("a.b").test("axb")).toBe(false);
+    expect(matchesBranch("a.b", "axb")).toBe(false);
+    expect(matchesBranch("a.b", "a.b")).toBe(true);
+    expect(matchesBranch("release/*/hotfix", "release/1.0/hotfix")).toBe(true);
+    expect(matchesBranch("release/*/hotfix", "release/1.0/extra/hotfix")).toBe(false);
+    expect(matchesBranch("release/**/hotfix", "release/1.0/extra/hotfix")).toBe(true);
+    expect(matchesBranch("release/**/hotfix", "release/hotfix")).toBe(false);
+    expect(matchesBranch("release/?", "release//")).toBe(false);
+    expect(matchesBranch("release/*", "release/")).toBe(true);
+    expect(matchesBranch("***", "release/1.0")).toBe(true);
+    expect(matchesBranch("release/*", "prefix/release/1.0")).toBe(false);
+    expect(matchesBranch("release/*", "release/1.0/extra")).toBe(false);
   });
 });
 

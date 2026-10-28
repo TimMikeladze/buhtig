@@ -13,6 +13,24 @@ GitHub repos, code, issues and PRs in the buhtig UI, on localhost.
 (run once at startup; failure is a startup error). Startup validates the token
 with `GET /user` and prints who you are.
 
+## Request protection
+
+The listener supplies its configured origin after its port is allocated. Requests
+must use that Host and port; loopback listeners also accept `localhost`,
+`127.0.0.1` and `[::1]` at the same port. Forwarded headers do not change this
+policy. Foreign or opaque Origin headers and cross-site/same-site Fetch Metadata
+are rejected before an upstream operation, including on reads.
+
+Writes with a body require `Content-Type: application/json`. JSON requests from
+CLI callers can omit Origin. Bodyless UI close/delete actions require a matching
+Origin or `Sec-Fetch-Site: same-origin`; an explicit bad Origin always rejects.
+
+`BUHTIG_UNSAFE_GH_REMOTE=1` permits a non-loopback bind but adds no user
+authentication. Use an explicit `--host` IP or hostname matching the client URL.
+A wildcard bind accepts its configured authority and local aliases; it does not
+trust arbitrary LAN addresses or domains. Anyone who can make permitted requests
+to that listener can still act as its configured GitHub account.
+
 ## Shape
 
 - New module `src/gh/`: `client.ts` (api.github.com fetch wrapper + error

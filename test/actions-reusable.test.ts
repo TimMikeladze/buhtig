@@ -193,13 +193,17 @@ async function runnerToken(name: string): Promise<string> {
   return ((await res.json()) as { token: string }).token;
 }
 
+const jobTokens = new Map<number, string>();
 async function acquire(token: string): Promise<any> {
   const res = await srv.fetch("/api/v1/runners/jobs/acquire", {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify({ wait_ms: 2000 }),
   });
-  return res.status === 204 ? null : res.json();
+  if (res.status === 204) return null;
+  const assignment = await res.json() as any;
+  jobTokens.set(assignment.job.id, assignment.token);
+  return assignment;
 }
 
 /** Cancels whatever is still queued from an earlier test, so each one starts against an empty queue. */
@@ -213,7 +217,7 @@ function drain(): void {
 async function complete(token: string, jobId: number, body: unknown): Promise<void> {
   await srv.fetch(`/api/v1/runners/jobs/${jobId}/complete`, {
     method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "x-buhtig-job-token": jobTokens.get(jobId)! },
     body: JSON.stringify(body),
   });
 }
@@ -339,7 +343,7 @@ jobs:
 
     // Cancelling a job that is already running is a message, not a state change: the runner holding
     // it is told to stop at its next heartbeat, and the run resolves when it reports back.
-    const beat = await srv.fetch(`/api/v1/runners/jobs/${taken.job.id}/lease`, { method: "POST", headers: { authorization: `Bearer ${runner}` } });
+    const beat = await srv.fetch(`/api/v1/runners/jobs/${taken.job.id}/lease`, { method: "POST", headers: { authorization: `Bearer ${runner}`, "x-buhtig-job-token": taken.token } });
     expect(((await beat.json()) as { cancelled: boolean }).cancelled).toBe(true);
     await complete(runner, taken.job.id, { conclusion: "cancelled" });
     expect(getRun(srv.ctx.db, first.id)).toMatchObject({ status: "completed", conclusion: "cancelled" });

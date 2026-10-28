@@ -32,7 +32,7 @@ import { authConfigFromEnv, type Auth } from "./auth/better-auth.ts";
 import type { GithubAuthConfig } from "./auth/github.ts";
 import { authenticate, type AuthInfo } from "./auth/middleware.ts";
 import { csrfCheck } from "./auth/csrf.ts";
-import { featuresFromEnv, type Features } from "./config.ts";
+import { featuresFromEnv, publicUrlOf, validatePublicUrl, type Features } from "./config.ts";
 import { openData } from "./db/index.ts";
 import { requestLog } from "./log.ts";
 import { VERSION } from "./version.ts";
@@ -40,9 +40,10 @@ import { checkGit } from "./git/exec.ts";
 import { MirrorCache, MirrorScheduler } from "./services/mirrors.ts";
 import { RunRecorder } from "./services/runs.ts";
 import { LeaseSweeper } from "./services/runners.ts";
+import { allowDevelopmentSecretKey, validateSecretKeyConfiguration } from "./services/secrets.ts";
 import { StorageSweeper } from "./services/artifacts.ts";
 import { WebhookDispatcher, type DispatcherOptions } from "./services/webhooks.ts";
-import { ensureSearch, queueCodeIndex, reindexAll } from "./services/search-index.ts";
+import { ensureSearch, queueCodeIndex, reindexAll, stopCodeIndex } from "./services/search-index.ts";
 import { onPush } from "./services/pushes.ts";
 import { resolveWebAssets, webMiddleware, type WebAssets } from "./web/index.ts";
 
@@ -60,6 +61,8 @@ export interface AppContext {
   internalSecret: string;
   /** Base URL of the running server; set once it is listening. */
   url: string;
+  /** Explicit origin advertised to runners; url stays the local hook callback. */
+  publicUrl?: string;
   /** Turns domain events into signed webhook deliveries. */
   webhooks: WebhookDispatcher;
   /** Pull-through cache: freshens a `proxy` mirror on the first request of a clone or fetch. */
@@ -112,14 +115,15 @@ export function createApp(ctx: AppContext): Hono<AppEnv> {
   app.get("/.well-known/buhtig", (c) => {
     // An instance with federation off tells peers nothing about itself.
     if (!ctx.features.federation) return c.json({ error: { code: "not_found", message: "Federation is disabled on this server" } }, 404);
+    const url = publicUrlOf(ctx);
     return c.json({
       node: ctx.nodeId,
-      name: Bun.env.BUHTIG_NODE_NAME ?? new URL(ctx.url || "http://localhost").host,
+      name: Bun.env.BUHTIG_NODE_NAME ?? new URL(url || "http://localhost").host,
       version: VERSION,
-      api: `${ctx.url}/api/v1`,
-      git: ctx.url,
+      api: `${url}/api/v1`,
+      git: url,
       // Another instance can list /api/v1/federation/repos and mirror what it finds.
-      federation: ctx.features.mirrors ? { repos: `${ctx.url}/api/v1/federation/repos` } : false,
+      federation: ctx.features.mirrors ? { repos: `${url}/api/v1/federation/repos` } : false,
     });
   });
 
@@ -174,6 +178,8 @@ export interface StartOptions {
   port: number;
   dataDir: string;
   host?: string;
+  /** Overrides BUHTIG_PUBLIC_URL; must be an HTTP or HTTPS origin. */
+  publicUrl?: string;
   /** When false and the port is busy, try the next ports. Default true. */
   portExplicit?: boolean;
   /** Webhook delivery timeout and retry schedule (tests shorten them). */
@@ -235,11 +241,15 @@ function nodeId(db: Database): string {
 
 /** Opens the data dir and database, checks git, and starts listening. */
 export async function startServer(opts: StartOptions): Promise<RunningServer> {
+  const publicUrl = validatePublicUrl(opts.publicUrl ?? Bun.env.BUHTIG_PUBLIC_URL);
+  const features = { ...featuresFromEnv(), ...opts.features };
+  if ((features.actions || features.mirrors) && !opts.dev && !opts.demo) validateSecretKeyConfiguration();
   await checkGit();
   const web = opts.web ?? (await resolveWebAssets());
   mkdirSync(join(opts.dataDir, "repos"), { recursive: true });
   const authCfg = authConfigFromEnv({ dev: opts.dev || opts.demo || undefined, rateLimit: opts.rateLimit, github: opts.github });
   const { db, auth } = await openData(join(opts.dataDir, "buhtig.db"), authCfg);
+  if (authCfg.dev) allowDevelopmentSecretKey(db);
   const ctx: AppContext = {
     db,
     auth,
@@ -248,6 +258,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     dataDir: opts.dataDir,
     internalSecret: crypto.randomUUID() + crypto.randomUUID(),
     url: "",
+    publicUrl,
     webhooks: undefined as unknown as WebhookDispatcher,
     mirrors: undefined as unknown as MirrorCache,
     mirrorScheduler: undefined as unknown as MirrorScheduler,
@@ -255,7 +266,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     leases: undefined as unknown as LeaseSweeper,
     storage: undefined as unknown as StorageSweeper,
     nodeId: nodeId(db),
-    features: { ...featuresFromEnv(), ...opts.features },
+    features,
     github: authCfg.github ?? null,
     web,
     demo: opts.demo,
@@ -266,7 +277,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
   ctx.mirrorScheduler = new MirrorScheduler(db, opts.dataDir);
   ctx.runs = new RunRecorder(ctx);
   ctx.leases = new LeaseSweeper(db);
-  ctx.storage = new StorageSweeper(db);
+  ctx.storage = new StorageSweeper(db, undefined, opts.dataDir);
   const host = opts.host ?? "127.0.0.1";
   let server: Bun.Server<undefined>;
   try {
@@ -277,10 +288,9 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
   }
   ctx.webhooks.start();
   // Universal search: build the FTS index if the schema is new, and follow default-branch pushes.
-  if (ensureSearch(db)) {
-    void reindexAll(db, opts.dataDir).catch((err) => console.error("search reindex failed:", err));
-  }
-  onPush((c, event) => {
+  const reindex = ensureSearch(db) ? reindexAll(db, opts.dataDir).catch((err) => console.error("search reindex failed:", err)) : Promise.resolve();
+  const unsubscribeSearchPush = onPush((c, event) => {
+    if (c.db !== db) return;
     const defaultRef = `refs/heads/${event.repo.default_branch}`;
     if (event.updates.some((u) => u.ref === defaultRef && u.new)) queueCodeIndex(c.db, c.dataDir, event.repo);
   });
@@ -298,12 +308,15 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     port,
     ctx,
     async stop() {
+      unsubscribeSearchPush();
       await server.stop(true);
       ctx.mirrorScheduler.stop();
-      ctx.runs.stop();
+      await ctx.runs.stop();
       ctx.leases.stop();
-      ctx.storage.stop();
+      await ctx.storage.stop();
       await ctx.webhooks.stop();
+      await stopCodeIndex(db);
+      await reindex;
       db.close();
     },
   };

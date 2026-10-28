@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../server.ts";
 import type { Json } from "../actions/expr.ts";
+import { publicUrlOf } from "../config.ts";
 import { getUserById } from "../services/users.ts";
 import {
   ACQUIRE_TIMEOUT_MS,
@@ -17,6 +18,7 @@ import {
   needsContext,
   secretsForJob,
   heartbeat,
+  jobForAttempt,
   finishJob,
   registerRunner,
   reportSteps,
@@ -24,7 +26,7 @@ import {
   type JobAssignment,
   type RunnerRow,
 } from "../services/runners.ts";
-import { appendLogs, getJob, listJobs, type JobRow } from "../services/runs.ts";
+import { appendLogs, listJobs, type JobRow } from "../services/runs.ts";
 import { listVariables } from "../services/secrets.ts";
 import { ApiError, parseBody, unauthorized } from "./errors.ts";
 import { ctxOf } from "./access.ts";
@@ -72,8 +74,9 @@ function requireRunner(c: RunnerContext): RunnerRow {
 /** A job this runner currently holds. Someone else's job is a 404: a runner learns nothing about it. */
 function requireOwnJob(c: RunnerContext, runner: RunnerRow): JobRow {
   const id = Number(c.req.param("id"));
-  const job = Number.isSafeInteger(id) ? getJob(ctxOf(c).db, id) : null;
-  if (!job || job.runner_id !== runner.id) throw new ApiError(404, "not_found", "Job not found");
+  const token = c.req.header("x-buhtig-job-token") ?? "";
+  const job = Number.isSafeInteger(id) && token ? jobForAttempt(ctxOf(c).db, id, runner.id, token) : null;
+  if (!job) throw new ApiError(404, "not_found", "Job not found");
   return job;
 }
 
@@ -96,7 +99,7 @@ runnersRouter.post("/jobs/acquire", async (c) => {
   const wait = (await parseBody(c, acquireBody).catch(() => ({ wait_ms: undefined }))).wait_ms ?? ACQUIRE_TIMEOUT_MS;
   const deadline = Date.now() + wait;
   for (;;) {
-    const assignment = acquireJob(ctx.db, runner);
+    const assignment = acquireJob(ctx.db, runner, undefined, publicUrlOf(ctx));
     if (assignment) return c.json(assignmentJson(c, assignment));
     if (Date.now() >= deadline || c.req.raw.signal.aborted) return c.body(null, 204);
     await Bun.sleep(500);
@@ -113,6 +116,7 @@ runnersRouter.post("/jobs/:id/logs", async (c) => {
   const runner = requireRunner(c);
   const job = requireOwnJob(c, runner);
   const body = await parseBody(c, logsBody);
+  requireOwnJob(c, runner);
   const next = appendLogs(ctxOf(c).db, job.id, body.lines);
   return c.json({ ok: true, next_seq: next });
 });
@@ -120,7 +124,9 @@ runnersRouter.post("/jobs/:id/logs", async (c) => {
 runnersRouter.post("/jobs/:id/steps", async (c) => {
   const runner = requireRunner(c);
   const job = requireOwnJob(c, runner);
-  reportSteps(ctxOf(c).db, job.id, (await parseBody(c, stepsBody)).steps);
+  const body = await parseBody(c, stepsBody);
+  requireOwnJob(c, runner);
+  reportSteps(ctxOf(c).db, job.id, body.steps);
   return c.json({ ok: true });
 });
 
@@ -128,6 +134,7 @@ runnersRouter.post("/jobs/:id/complete", async (c) => {
   const runner = requireRunner(c);
   const job = requireOwnJob(c, runner);
   const body = await parseBody(c, completeBody);
+  requireOwnJob(c, runner);
   const done = finishJob(ctxOf(c).db, job.id, body);
   return c.json({ ok: true, status: done?.status ?? "completed", conclusion: done?.conclusion ?? body.conclusion });
 });
@@ -139,6 +146,7 @@ runnersRouter.post("/jobs/:id/complete", async (c) => {
  */
 function assignmentJson(c: RunnerContext, assignment: JobAssignment) {
   const ctx = ctxOf(c);
+  const url = publicUrlOf(ctx);
   const { job, run, repo, token } = assignment;
   const actor = run.actor_id ? getUserById(ctx.db, run.actor_id) : null;
   return {
@@ -175,7 +183,7 @@ function assignmentJson(c: RunnerContext, assignment: JobAssignment) {
       full_name: `${repo.owner}/${repo.name}`,
       owner: repo.owner,
       name: repo.name,
-      clone_url: `${ctx.url}/${repo.owner}/${repo.name}.git`,
+      clone_url: `${url}/${repo.owner}/${repo.name}.git`,
       default_branch: repo.default_branch,
     },
     // A called job carries its own source; everything else runs the run's workflow.
@@ -183,28 +191,32 @@ function assignmentJson(c: RunnerContext, assignment: JobAssignment) {
     workflow_path: job.workflow_path ?? run.workflow_path,
     contexts: jobContexts(c, assignment, actor?.username ?? ""),
     token,
-    server_url: ctx.url,
-    api_url: `${ctx.url}/api/v1`,
-    results_url: `${ctx.url}/api/v1/actions-results`,
-    cache_url: `${ctx.url}/api/v1/actions-cache/`,
+    server_url: url,
+    api_url: `${url}/api/v1`,
+    results_url: `${url}/api/v1/actions-results`,
+    cache_url: `${url}/api/v1/actions-cache/`,
     lease_expires_at: assignment.lease_expires_at,
   };
 }
 
 function jobContexts(c: RunnerContext, assignment: JobAssignment, actor: string): Record<string, Json> {
   const ctx = ctxOf(c);
+  const url = publicUrlOf(ctx);
   const { run, repo, job, token } = assignment;
+  const event = JSON.parse(run.event_payload) as Record<string, Json>;
+  const pull = event.pull_request as Record<string, Json> | undefined;
+  const base = pull?.base as Record<string, Json> | undefined;
   // A fork pull request gets no secrets at all, and a called workflow only what it was passed.
   const secrets = secretsForJob(ctx.db, repo, run, job);
   return {
     github: {
       event_name: run.event,
-      event: JSON.parse(run.event_payload) as Json,
+      event,
       ref: run.ref,
-      ref_name: run.ref.replace(/^refs\/(heads|tags)\//, ""),
+      ref_name: run.ref.replace(/^refs\/(heads|tags|pull)\//, ""),
       ref_type: run.ref.startsWith("refs/tags/") ? "tag" : "branch",
       head_ref: run.event === "pull_request" ? run.head_branch : null,
-      base_ref: run.head_branch,
+      base_ref: run.event === "pull_request" ? (base?.ref ?? pull?.base_ref ?? null) : run.head_branch,
       sha: run.sha,
       repository: `${repo.owner}/${repo.name}`,
       repository_owner: repo.owner,
@@ -219,8 +231,8 @@ function jobContexts(c: RunnerContext, assignment: JobAssignment, actor: string)
       run_id: String(run.id),
       run_number: String(run.run_number),
       run_attempt: String(run.run_attempt),
-      server_url: ctx.url,
-      api_url: `${ctx.url}/api/v1`,
+      server_url: url,
+      api_url: `${url}/api/v1`,
       graphql_url: "",
       token,
       action: "",

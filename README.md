@@ -175,7 +175,7 @@ buhtig --version
 - Every `actions` subcommand reads `.github/workflows` from a working tree and needs no server and no data dir (see Actions).
 - `runner` drains the queue of a running server. With `--registration-token` it registers and prints the runner token; with `--token` it runs. It holds no state: killing it costs the one job it held, which is queued again when its lease expires (see Actions).
 - `demo` seeds a temp data dir and serves it on `127.0.0.1` (see Web UI).
-- `gh` serves the UI with every `/api/v1` call answered live from `api.github.com` using your token (`--token`, `$GH_TOKEN`, `$GITHUB_TOKEN` or `gh auth token`) — no database, no sign-in. It has no authentication of its own, so it binds loopback only and refuses `--host` unless `BUHTIG_UNSAFE_GH_REMOTE=1` (see docs/gh-mode-spec.md).
+- `gh` serves the UI with every `/api/v1` call answered live from `api.github.com` using your token (`--token`, `$GH_TOKEN`, `$GITHUB_TOKEN` or `gh auth token`) — no database, no sign-in. It binds loopback and validates the listener's Host and port. Browser requests must use the same origin; cross-site requests and form-compatible mutation bodies are rejected before GitHub is contacted. Writes with a body require `Content-Type: application/json`; CLI JSON requests need no Origin. Non-loopback binding requires `BUHTIG_UNSAFE_GH_REMOTE=1` and an explicit `--host` matching the URL clients use. Wildcard binds accept local aliases but do not infer LAN addresses or domain names (see docs/gh-mode-spec.md).
 - `hook pre-receive` is run by git inside each repo on push. It calls back into the running server to enforce branch protection. It works from source (`bun src/cli.ts hook pre-receive`) and from the compiled binary.
 
 ## Configuration
@@ -359,6 +359,8 @@ Head and base are branches of the same repo (no forks yet). Mergeability comes f
 
 Search is SQLite FTS5 inside the same database (`docs/search-spec.md`): a trigram index over default-branch code (indexed on push, delta) and a stemmed index over issues, PRs, comments, repos, users, orgs, projects, milestones and labels (indexed in the same transaction as each write). Code search needs 3+ characters and matches identifier substrings; prose matches are prefix matches (`nin` finds `nina`). Results are filtered to the repos the caller can read. When the instance has a GitHub remote, search also queries GitHub itself with that token — results are grouped, never blended, cached 60 s, and skipped when the rate limit is low. `buhtig search reindex [--data dir]` rebuilds both indexes; a schema bump rebuilds automatically on start.
 
+Code indexing checks tree modes, paths and blob sizes before reading file content. Each repository pass reads at most 20,000 eligible regular blobs and 32 MiB in total; a blob is at most 512 KiB. Binary files count toward the read budget even when rejected. Files beyond these limits are omitted from code search. Contents are processed one file at a time, and overlapping passes for a repository are serialized.
+
 `PATCH /repos/:owner/:repo` also takes `archived` (read-only for everyone; PATCH and DELETE still work for admins) and `topics`. Pull requests take `draft` on create and update (`ready_for_review` / `converted_to_draft` events); a draft cannot merge.
 
 | GET, POST | `/repos/:owner/:repo/forks` | Anyone who can read forks; `POST` into your namespace (or `{organization}`); a bare clone with `forked_from_id` |
@@ -369,9 +371,20 @@ Search is SQLite FTS5 inside the same database (`docs/search-spec.md`): a trigra
 
 Pull requests accept `head: "owner:branch"` — a fork's branch (GitHub's cross-repo format); the fork's objects are fetched into the base repo and re-synced when the fork moves. Branch protection takes `require_codeowners`: changed files then need an approving review from one of their CODEOWNERS owners (`.github/CODEOWNERS`, last match wins, `@user` and `@org/team` owners). Merge checks read CODEOWNERS from the PR's base commit, including when its base is not the default branch.
 
+A fork cannot become more public than any of its sources. Reading a fork also
+requires access to every source in its ancestry, so revoking source access or
+making a source private takes effect on existing forks immediately. Deleting a
+source through the repository service preserves its audience restriction for
+surviving forks. A direct owner/organization database cascade without that
+snapshot denies access to the surviving forks. Migration 19 records fork
+provenance independently of the displayed parent relation.
+
 ### Branch protection
 
 Admin on the repo. `pattern` is a branch name or glob. Flags: `block_force_push`, `block_deletion`, `require_pr`, `required_approvals`. Enforced on push by the `pre-receive` hook and on merge.
+
+`*` and `?` stay within a branch path segment; `**` can cross `/`. Patterns
+are matched iteratively without regular-expression backtracking.
 
 An approval counts only for the current PR head commit and while its reviewer is unbanned and still has write access. New head commits require fresh approval; removing a reviewer's access removes their approval from the count. This applies to the displayed count, required approvals and code-owner approval.
 
@@ -478,10 +491,10 @@ Upstream URLs go through the same SSRF guard as webhooks on every sync, not only
 
 ## Actions
 
-buhtig runs GitHub Actions workflows. The syntax is GitHub's, not a lookalike:
-parsing, validation and `${{ }}` are GitHub's own `@actions/workflow-parser` and
-`@actions/expressions`, so a workflow that runs on GitHub runs here, and one
-that does not gets the error GitHub would give, at the same line and column.
+buhtig runs GitHub Actions workflows. Parsing, validation and `${{ }}` use
+GitHub's `@actions/workflow-parser` and `@actions/expressions`. Supported triggers
+and action types are listed below; the runner's policy controls networking,
+image pulls and Dockerfile builds.
 
 A push or a pull request is matched against every workflow **at that commit**,
 planned (matrix × `needs`) and written to the queue. Runners drain it: the
@@ -521,6 +534,7 @@ $ buhtig runner --url https://buhtig.example --registration-token bhrt_… \
 registered runner #1 "ci-1" with labels self-hosted, linux, ubuntu-latest
 
 # then run it
+$ docker pull catthehacker/ubuntu:act-22.04
 $ buhtig runner --url https://buhtig.example --token bhr_… \
     --image ubuntu-latest=catthehacker/ubuntu:act-22.04
 buhtig runner "ci-1" on https://buhtig.example (backend: docker, 1 job(s) at a time)
@@ -532,7 +546,28 @@ Runs, jobs and streaming logs are on the repo's **Actions** tab, and under
 
 A job carries a token scoped to its own run. It is the `GITHUB_TOKEN` the steps
 see, a read-only git credential for that one repo (so `actions/checkout` works),
-and the credential for the artifact and cache services.
+and the credential for the artifact and cache services. Reads and writes require
+an active job and an unexpired lease. Credentials expire six hours after the
+attempt starts; heartbeats cannot extend that limit or revive an expired lease.
+Completion revokes the token. Signed upload and download URLs are bound to that
+attempt and stop working when its credential is revoked or expires. Users can
+still download completed artifacts through the repository API with their own
+credentials.
+
+Runner job requests also send `X-Buhtig-Job-Token` alongside the runner's bearer
+credential. Reports from an earlier attempt cannot change a retry, even on the
+same runner. Upgrade the runner and server together. The runner flushes logs
+before reporting completion.
+
+Set `BUHTIG_PUBLIC_URL=https://git.example.com` on the server when runners connect
+from another machine or through a TLS proxy. Clone, API, artifact and cache URLs
+use that origin. The value cannot contain credentials, a path prefix, a query or
+a fragment. Local hook callbacks keep their internal HTTP address.
+
+Runners filter repository/org scope and labels before traversing the queue in
+pages. Jobs blocked on dependencies or concurrency cannot hide eligible work
+behind a fixed prefix of unrelated jobs. Jobs that can be skipped through their
+condition or dependencies are still resolved without requiring a matching image.
 
 ### The boundary
 
@@ -546,6 +581,30 @@ root cannot read the step script on a mount it does not own),
 `/home`, and bind mounts for the workspace, the job temp directory and the
 actions cache. `--backend host` refuses to start without
 `--unsafe-host`.
+
+Docker jobs and sibling actions default to `--network none`. Services require
+`BUHTIG_RUNNER_UNSAFE_NETWORK=1` on the runner. That switch restores bridge
+networking and gives workflow code access to the runner's network, including
+host and private-network services. Use it only on a dedicated runner whose
+workflows you trust. Network-dependent steps, including artifact/cache clients,
+need that opt-in; the runner itself still checks out the repository before
+starting the container.
+
+Pre-pull the images the runner may use. Automatic image pulls require
+`BUHTIG_RUNNER_ALLOW_PULLS=1`; custom registries also require the unsafe-network
+switch. Dockerfile actions require `BUHTIG_RUNNER_ALLOW_BUILDS=1` because their
+build executes in the Docker daemon outside the job container's resource
+ceilings. Use prebuilt images for untrusted workflows. An enabled build has no
+network unless the unsafe-network switch is also set.
+
+The job timeout covers preparation, action resolution, execution and post steps.
+Output is bounded before log masking and transport: at most 8 KiB per line,
+4 MiB of raw output, 10,000 lines and 4,096 workflow commands per job. Exceeding
+a bound fails the job. The runner bounds its upload queue and serializes log
+requests; network errors, HTTP 429 and server errors get up to three attempts
+with a ten-second timeout per attempt. Other HTTP errors fail immediately.
+Upload batches stay below 512 KiB; queued and in-flight JSON stay below 4 MiB
+and 4,000 lines. An exhausted queue or upload failure aborts the job.
 
 `runs-on: ubuntu-latest` means whatever the operator's `--image` map says it
 means; there is no pool to rent.
@@ -583,6 +642,14 @@ what it declares, with defaults filled and types coerced) and the secrets named
 in `secrets:` — or the caller's own set with `secrets: inherit`, which composes
 down a chain rather than widening at each step. A secret is passed by name
 (`${{ secrets.NPM_TOKEN }}`), so no secret value is ever written to the queue.
+
+Re-running a workflow copies its recorded execution snapshot into a new attempt.
+Dispatch inputs, reusable workflow source, matrix legs, secret-name mappings and
+declared call outputs are preserved even if the branch has changed. Jobs start
+with fresh execution state and credentials. Workflow and job concurrency groups
+apply to reruns too.
+If the recorded workflow failed planning, its rerun records the same failure
+without cancelling or blocking other runs in the concurrency group.
 
 ### Concurrency
 
@@ -623,7 +690,12 @@ Repo and org scoped, a repo secret shadowing the org's. Secrets are sealed with
 XChaCha20-Poly1305 under a key derived from `$BUHTIG_SECRET_KEY`, decrypted only
 to hand to a job the server scheduled, and registered with the log masker before
 the job's first step — a secret echoed by a step is `***` in storage, not just
-in the UI. A fork pull request gets no secrets and a read-only token.
+in the UI. A fork pull request gets no repository or organization secrets and a
+read-only git token. Every PR writes caches under `refs/pull/<number>/head`,
+separate from branch caches and other PRs; it can restore its own cache and the
+default branch's cache. Pushes keep their branch scope. Stored PR identity also
+controls queued legacy runs and reruns: an unknown identity gets no secrets and
+a run-specific pull ref. Existing branch cache entries are not deleted.
 
 ```sh
 curl -X PUT -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
@@ -645,31 +717,68 @@ github.com), `container:` and `services:`, `actions/upload-artifact` and
 (`jobs.<id>.uses`), `concurrency:` groups at workflow and job level, and
 `workflow_dispatch` with its inputs.
 
+Matrix expansion is limited to 256 combinations per job, including intermediate
+products before `exclude` and combinations appended by `include`. A workflow
+can expand to at most 1,024 jobs, including reusable workflows. Exceeding a
+planning limit records a failed run. Reusable expansion has separate 8 MiB
+budgets for resolved/parsing source and stored job workflow content. Each counts
+the root once; repeated calls and called source repeated across matrix legs
+count toward their respective budget. Commit workflow discovery accepts at most
+128 workflow files and 8 MiB of metadata per commit, with a 1 MiB limit per
+regular file; symlinks and oversized files produce workflow diagnostics.
+
 Not yet: the `workflow_run` and `repository_dispatch` triggers, and deployment
 environments with their approvals. `pull_request_target` is not missing but
 refused — see below.
 
 | Setting | Meaning |
 | --- | --- |
-| `$BUHTIG_SECRET_KEY` | key Actions secrets are sealed with (hex, base64 or a passphrase); without it a random key is kept in the database and a warning is logged |
+| `$BUHTIG_SECRET_KEY` | key Actions secrets are sealed with (hex, base64 or a passphrase); required with `NODE_ENV=production` when Actions or mirrors are enabled; development can keep a generated key in the database |
+| `$BUHTIG_PUBLIC_URL` | public HTTP or HTTPS origin advertised to remote runners; local hook callbacks remain internal |
 | `$BUHTIG_ACTIONS=off` | turn the whole feature off: no runs are recorded and the `/actions`, `/runners` and results routes 404 |
 | `$BUHTIG_ACTIONS_REGISTRY` | where `owner/repo@ref` actions are fetched from (default `https://github.com`) |
 | `$BUHTIG_ACTIONS_ALLOW` | comma-separated `owner/repo` globs an action must match to be fetched; unset allows everything |
+
+Actions artifacts and caches share a 1 GiB repository quota and a 5 GiB instance
+quota by default. `BUHTIG_ACTIONS_REPO_QUOTA_BYTES` and
+`BUHTIG_ACTIONS_TOTAL_QUOTA_BYTES` set positive integer byte limits. Staged
+blocks, unfinished uploads and temporary copies count toward these budgets;
+atomic replacement can need room for both copies. Uploads return HTTP 413
+before writing beyond the remaining budget. `BUHTIG_MAX_BLOB_BYTES` can lower
+the separate 10 GiB per-blob ceiling.
+
+Artifact deletion removes the stored bytes under the upload lock. The storage
+sweeper also removes recognized orphan files older than 24 hours, including
+files left by deleted repositories or users. It skips active uploads, follows
+no symlinks and advances through 10,000-file batches; manual sweeps finish the
+traversal. Back up the complete
+data directory before upgrading an existing installation.
 
 ## Operating
 
 ```sh
 docker build -t buhtig .
-docker run -p 7070:7070 -v buhtig-data:/data buhtig
+# Load BUHTIG_SECRET_KEY from your secret manager before starting the container.
+docker run -p 7070:7070 -v buhtig-data:/data -e BUHTIG_SECRET_KEY \
+  -e BUHTIG_PUBLIC_URL=https://git.example.com buhtig
 ```
 
-The image is the binary plus git; the data dir is a volume at `/data`.
+The image is the binary plus git; the data dir is a volume at `/data`. Generate a
+32-byte key once with `openssl rand -hex 32`, store it in your secret manager,
+and reuse it on every restart and restore. Production startup refuses a missing
+key when Actions or mirrors are enabled. On an existing development database,
+preserve the existing `settings.actions_secret_key` when moving it to external
+secret storage; choosing a different key does not re-encrypt existing values.
+The old key remains in an existing database until an operator removes it after
+verifying the external configuration.
 
 **Fly.io.** `fly.toml` is in the repo: one machine, one volume, `auto_stop_machines = false`.
 
 ```sh
 fly apps create buhtig
 fly volumes create buhtig_data --region iad --size 10
+fly secrets set BUHTIG_SECRET_KEY="$BUHTIG_SECRET_KEY"
+fly secrets set BUHTIG_PUBLIC_URL=https://buhtig.fly.dev
 fly deploy --ha=false
 fly ssh console -C "buhtig admin create-user you --email you@example.com --password '...' --admin --data /data"
 ```

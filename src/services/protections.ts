@@ -55,23 +55,29 @@ const toProtection = (r: Row): BranchProtection => ({
 });
 
 /** A pattern is a branch name or a glob: `*` matches within one path segment, `**` across segments, `?` one character. */
-export function globToRegExp(pattern: string): RegExp {
-  let re = "";
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i]!;
-    if (ch === "*") {
-      if (pattern[i + 1] === "*") {
-        re += ".*";
-        i++;
-      } else re += "[^/]*";
-    } else if (ch === "?") re += "[^/]";
-    else re += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  }
-  return new RegExp(`^${re}$`);
-}
-
 export function matchesBranch(pattern: string, branch: string): boolean {
-  return pattern === branch || globToRegExp(pattern).test(branch);
+  let previous = new Uint8Array(branch.length + 1);
+  let current = new Uint8Array(branch.length + 1);
+  previous[0] = 1;
+  // Each token visits each branch character once: O(pattern.length * branch.length), without backtracking.
+  for (let i = 0; i < pattern.length; i++) {
+    const token = pattern[i]!;
+    const star = token === "*";
+    const acrossSegments = star && pattern[i + 1] === "*";
+    if (acrossSegments) i++;
+    current[0] = star ? previous[0]! : 0;
+    for (let j = 1; j <= branch.length; j++) {
+      const char = branch[j - 1]!;
+      if (star) {
+        current[j] = previous[j]! || ((acrossSegments || char !== "/") ? current[j - 1]! : 0);
+      } else {
+        const matches = token === "?" ? char !== "/" : token === char;
+        current[j] = matches ? previous[j - 1]! : 0;
+      }
+    }
+    [previous, current] = [current, previous];
+  }
+  return previous[branch.length] === 1;
 }
 
 function checkPattern(pattern: string): string {

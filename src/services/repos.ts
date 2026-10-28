@@ -111,10 +111,56 @@ export function loadFacts(db: Database, actorId: string, repo: Repo): PermFacts 
   return { orgRole, teamGrants, collaborator };
 }
 
-/** The actor's permission on the repo (actor null = anonymous). Every route and git endpoint goes through this. */
-export function permissionFor(db: Database, actor: PermActor | null, repo: Repo, ignoreArchived = false): Permission {
+interface DeletedForkPolicy {
+  visibility: Visibility;
+  parentId: number | null;
+  userIds: string[];
+}
+
+function forkParent(db: Database, repo: Repo): number | null {
+  return db.query<{ parent_id: number }, [number]>("SELECT parent_id FROM repo_fork_policy WHERE repo_id = ?").get(repo.id)?.parent_id ?? repo.forked_from_id;
+}
+
+/** Provenance survives the public-facing fork relation's ON DELETE SET NULL. Missing ancestors deny access. */
+function forkAncestry(db: Database, repo: Repo): (Repo | DeletedForkPolicy)[] | null {
+  const ancestors: (Repo | DeletedForkPolicy)[] = [];
+  const seen = new Set([repo.id]);
+  let id = forkParent(db, repo);
+  while (id !== null) {
+    if (seen.has(id)) return null;
+    seen.add(id);
+    const parent = getRepoById(db, id);
+    if (parent) {
+      ancestors.push(parent);
+      id = forkParent(db, parent);
+    } else {
+      const raw = db.query<{ value: string }, [string]>("SELECT value FROM settings WHERE key = ?").get(`deleted_fork_policy:${id}`)?.value;
+      let policy: DeletedForkPolicy;
+      try { policy = JSON.parse(raw ?? "null"); } catch { return null; }
+      if (!policy || !VISIBILITIES.includes(policy.visibility) || !Array.isArray(policy.userIds) ||
+          !(policy.parentId === null || Number.isSafeInteger(policy.parentId))) return null;
+      ancestors.push(policy);
+      id = policy.parentId;
+    }
+  }
+  return ancestors;
+}
+
+function directPermission(db: Database, actor: PermActor | null, repo: Repo): Permission {
   const facts = actor ? loadFacts(db, actor.id, repo) : undefined;
-  const base = repoPermission(actor, { visibility: repo.visibility, ownerUserId: repo.owner_user_id, ownerOrgId: repo.owner_org_id }, facts);
+  return repoPermission(actor, { visibility: repo.visibility, ownerUserId: repo.owner_user_id, ownerOrgId: repo.owner_org_id }, facts);
+}
+
+/** Fork grants require read access to every source, including after source access is revoked. */
+export function permissionFor(db: Database, actor: PermActor | null, repo: Repo, ignoreArchived = false): Permission {
+  const ancestors = forkAncestry(db, repo);
+  if (!ancestors) return "none";
+  for (const parent of ancestors) {
+    if ("id" in parent) {
+      if (directPermission(db, actor, parent) === "none") return "none";
+    } else if (parent.visibility === "private" ? !actor || !parent.userIds.includes(actor.id) : parent.visibility === "internal" && !actor) return "none";
+  }
+  const base = directPermission(db, actor, repo);
   // An archived repo is read-only for everyone: write and admin collapse to read. Admin-only escapes
   // (un-archiving, deleting) recompute with `ignoreArchived`.
   if (repo.archived === 1 && !ignoreArchived) return base === "none" ? "none" : "read";
@@ -198,6 +244,12 @@ export function setRepoTopics(db: Database, repoId: number, topics: string[]): s
 }
 
 export async function updateRepo(db: Database, dataDir: string, repo: Repo, patch: RepoPatch): Promise<Repo> {
+  if (patch.visibility !== undefined) {
+    const ancestors = forkAncestry(db, repo);
+    if (!ancestors || ancestors.some((parent) => VISIBILITIES.indexOf(patch.visibility!) > VISIBILITIES.indexOf(parent.visibility))) {
+      throw new ServiceError("forbidden", "A fork cannot be more visible than its source repositories");
+    }
+  }
   if (patch.name !== undefined && patch.name !== repo.name) {
     if (!isValidRepoName(patch.name)) {
       throw new ServiceError("invalid", "repo name must be 1-100 characters: letters, digits, '.', '-' and '_', and not end in .git");
@@ -255,7 +307,19 @@ export async function transferRepo(db: Database, dataDir: string, repo: Repo, to
 }
 
 export async function deleteRepo(db: Database, dataDir: string, repo: Repo): Promise<void> {
-  db.query("DELETE FROM repos WHERE id = ?").run(repo.id);
+  db.transaction(() => {
+    const current = getRepoById(db, repo.id);
+    if (!current) return;
+    // Service deletion freezes the private source audience; raw owner/org cascades fail closed.
+    if (db.query("SELECT 1 FROM repo_fork_policy WHERE parent_id = ?").get(repo.id)) {
+      const userIds = current.visibility === "private"
+        ? db.query<{ id: string }, []>("SELECT id FROM user").all().filter((user) => permissionFor(db, user, current) !== "none").map((user) => user.id)
+        : [];
+      const policy: DeletedForkPolicy = { visibility: current.visibility, parentId: forkParent(db, current), userIds };
+      db.query("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`deleted_fork_policy:${repo.id}`, JSON.stringify(policy));
+    }
+    db.query("DELETE FROM repos WHERE id = ?").run(repo.id);
+  })();
   await rm(repoDir(dataDir, repo), { recursive: true, force: true });
   db.query("DELETE FROM settings WHERE key = ?").run(`repo_storage:${repo.id}`);
   unindexRepo(db, repo.id);
@@ -302,7 +366,7 @@ export async function createFork(db: Database, dataDir: string, source: Repo, ow
         .query<{ id: number }, [string | null, string | null, string, string, string, string, number]>(
           "INSERT INTO repos (owner_user_id, owner_org_id, name, description, visibility, default_branch, forked_from_id) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
         )
-        .get(userId, orgId, source.name, source.description, source.visibility, source.default_branch, source.id) as { id: number };
+        .get(userId, orgId, source.name, source.description, forkVisibility(db, source), source.default_branch, source.id) as { id: number };
       recordRepoPublication(db, row.id, staging.stage);
       return getRepoById(db, row.id) as Repo;
     })();
@@ -314,6 +378,15 @@ export async function createFork(db: Database, dataDir: string, source: Repo, ow
   indexText(db, { kind: "repo", item_id: String(fork.id), repo_id: fork.id, title: fork.name, body: fork.description, updated_at: fork.created_at });
   invalidateReadableCache();
   return fork;
+}
+
+function forkVisibility(db: Database, source: Repo): Visibility {
+  const current = getRepoById(db, source.id);
+  if (!current) throw new ServiceError("not_found", "Source repository no longer exists");
+  const ancestors = forkAncestry(db, current);
+  if (!ancestors) throw new ServiceError("forbidden", "Source repository ancestry is unavailable");
+  return [current, ...ancestors].reduce((visibility, parent) =>
+    VISIBILITIES.indexOf(parent.visibility) < VISIBILITIES.indexOf(visibility) ? parent.visibility : visibility, current.visibility);
 }
 
 export function listCollaborators(db: Database, repoId: number): Collaborator[] {

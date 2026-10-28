@@ -164,7 +164,7 @@ a branch*.
 | Secret exfiltration from a fork PR | `pull_request` from a fork gets no secrets and a read-only token, exactly like GitHub. `pull_request_target` is **not implemented** — it is the single biggest footgun in the product and we would rather not ship it. |
 | Secret leaking into logs | Registered with the masker up front; masking happens in the executor before the line is written. `::add-mask::` extends it at runtime. |
 | Malicious action tarball | Actions run under the same backend as the job (not on the host that fetched them); cache is keyed on the resolved SHA so `@v4` cannot be re-pointed mid-run; an allowlist (`BUHTIG_ACTIONS_ALLOW=owner/*`) restricts what `uses:` may reach. |
-| Expression injection (`${{ github.event.issue.title }}` in a `run:`) | Untrusted context values are interpolated into the script through an environment variable rather than textual substitution when `BUHTIG_ACTIONS_SAFE_INTERP=1`; a lint warning otherwise, matching actionlint's check. |
+| Expression injection (`${{ github.event.issue.title }}` in a `run:`) | Expressions are substituted into script text. Pass untrusted context values through `env:` and quote their shell variables. There is no `BUHTIG_ACTIONS_SAFE_INTERP` implementation. |
 | Runner token theft | Runner registration tokens are one-shot and exchange for a per-runner token; job tokens are scoped to the one repo and expire with the job. |
 | Resource exhaustion | `timeout-minutes` (default 360) enforced by the executor, job log capped, concurrency groups honoured, per-runner job limit. |
 

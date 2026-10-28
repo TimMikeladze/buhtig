@@ -7,10 +7,11 @@
  * run and nothing is fetched twice. No credentials and no identifying headers are ever sent.
  */
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { git, gitOk } from "../git/exec.ts";
+import { git, gitOk, gitEnv } from "../git/exec.ts";
+import { collectProcess } from "./execution.ts";
 import { readConfinedText } from "./files.ts";
 
 export const DEFAULT_REGISTRY = "https://github.com";
@@ -59,6 +60,8 @@ export interface ResolveOptions {
   registry?: string;
   /** `owner/repo` globs an action must match to be fetched. Empty means everything is allowed. */
   allow?: string[];
+  /** Cancels git resolution and fetches with the owning job. */
+  signal?: AbortSignal;
 }
 
 export class ActionError extends Error {}
@@ -140,24 +143,31 @@ async function readActionYaml(dir: string, root: string): Promise<ActionDefiniti
  * Reusable workflows are fetched the same way, which is why this is exported.
  */
 export async function fetchRepoAtRef(owner: string, repo: string, ref: string, opts: ResolveOptions): Promise<string> {
+  opts.signal?.throwIfAborted();
   validateRemoteReference(owner, repo, ref);
   if (!allowed(owner, repo, opts.allow)) throw new ActionError(`action ${owner}/${repo} is not in BUHTIG_ACTIONS_ALLOW`);
   const url = `${(opts.registry ?? DEFAULT_REGISTRY).replace(/\/$/, "")}/${owner}/${repo}`;
-  const sha = SHA.test(ref) ? ref : await resolveRemoteRef(url, ref, `${owner}/${repo}`);
+  const sha = SHA.test(ref) ? ref : await resolveRemoteRef(url, ref, `${owner}/${repo}`, opts.signal);
   const dir = join(opts.cacheDir, owner, repo, sha);
   if (existsSync(join(dir, ".git"))) return dir;
 
-  await mkdir(dir, { recursive: true });
-  await gitOk(["init", "--quiet"], { cwd: dir });
-  await gitOk(["remote", "add", "origin", url], { cwd: dir });
-  const fetched = await git(["fetch", "--depth", "1", "--quiet", "origin", sha], { cwd: dir, network: true });
-  if (fetched.code !== 0) throw new ActionError(`fetching ${owner}/${repo}@${ref}: ${fetched.stderr.trim()}`);
-  await gitOk(["checkout", "--quiet", "FETCH_HEAD"], { cwd: dir });
-  return dir;
+  await mkdir(dirname(dir), { recursive: true });
+  const pending = await mkdtemp(join(dirname(dir), ".fetch-"));
+  try {
+    await actionGitOk(["init", "--quiet"], { cwd: pending, signal: opts.signal });
+    await actionGitOk(["remote", "add", "origin", url], { cwd: pending, signal: opts.signal });
+    const fetched = await actionGit(["fetch", "--depth", "1", "--quiet", "origin", sha], { cwd: pending, network: true, signal: opts.signal });
+    if (fetched.code !== 0) throw new ActionError(`fetching ${owner}/${repo}@${ref}: ${fetched.stderr.trim()}`);
+    await actionGitOk(["checkout", "--quiet", "FETCH_HEAD"], { cwd: pending, signal: opts.signal });
+    opts.signal?.throwIfAborted();
+    try { await rename(pending, dir); }
+    catch (error) { if (!existsSync(join(dir, ".git"))) throw error; }
+    return dir;
+  } finally { await rm(pending, { recursive: true, force: true }); }
 }
 
-async function resolveRemoteRef(url: string, ref: string, label: string): Promise<string> {
-  const result = await git(["ls-remote", "--", url, ref, `refs/tags/${ref}`, `refs/heads/${ref}`], { network: true });
+async function resolveRemoteRef(url: string, ref: string, label: string, signal?: AbortSignal): Promise<string> {
+  const result = await actionGit(["ls-remote", "--", url, ref, `refs/tags/${ref}`, `refs/heads/${ref}`], { network: true, signal });
   if (result.code !== 0) throw new ActionError(`resolving ${label}@${ref}: ${result.stderr.trim()}`);
   const first = result.stdout.split("\n").find((line) => line.trim().length > 0);
   const sha = first?.split("\t")[0]?.trim();
@@ -167,6 +177,7 @@ async function resolveRemoteRef(url: string, ref: string, label: string): Promis
 
 /** Resolves a `uses:` value to an action on disk, fetching it if needed. */
 export async function resolveAction(uses: string, opts: ResolveOptions): Promise<ActionDefinition> {
+  opts.signal?.throwIfAborted();
   // `uses: docker://image` has no action.yml: the image is the action, and `with:` carries its args.
   if (uses.startsWith("docker://")) {
     return { dir: opts.workspace, fileRoot: resolve(opts.workspace), relativeDir: "", inputs: {}, outputs: {}, runs: { using: "docker", image: uses } };
@@ -186,4 +197,14 @@ export async function resolveAction(uses: string, opts: ResolveOptions): Promise
 /** `node20` → the `node` binary to run it with. Anything else is left to the caller to reject. */
 export function nodeRuntime(using: string): string | null {
   return /^node\d+$/.test(using) ? "node" : null;
+}
+
+async function actionGit(args: string[], opts: { cwd?: string; network?: boolean; signal?: AbortSignal }) {
+  return collectProcess(["git", ...args], { cwd: opts.cwd, env: gitEnv({}, opts.network), signal: opts.signal });
+}
+
+async function actionGitOk(args: string[], opts: { cwd?: string; signal?: AbortSignal }): Promise<string> {
+  const result = await actionGit(args, opts);
+  if (result.code !== 0) throw new ActionError(`git ${args[0]} failed: ${result.stderr.trim()}`);
+  return result.stdout.trim();
 }

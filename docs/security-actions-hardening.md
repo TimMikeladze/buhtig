@@ -2,6 +2,28 @@
 
 `buhtig runner` uses Docker by default. Host execution still requires `--backend host --unsafe-host` and grants workflows the runner user's access to the machine.
 
+## Network and image policy
+
+Job and sibling action containers use `--network none` and `--pull=never` by default. Pre-pull approved images on the runner. `BUHTIG_RUNNER_ALLOW_PULLS=1` permits automatic pulls from the built-in public registry list; custom registries also require `BUHTIG_RUNNER_UNSAFE_NETWORK=1`.
+
+`BUHTIG_RUNNER_UNSAFE_NETWORK=1` enables the job bridge, services and service port publishing. This mode lets workflow code reach the runner host and private network. Network-dependent steps and artifact/cache clients require this mode, so use a dedicated runner whose workflows are trusted. The runner itself checks out the repository before container execution.
+
+Dockerfile actions require `BUHTIG_RUNNER_ALLOW_BUILDS=1`. Their build executes in the Docker daemon outside the job container's resource limits. Enabled builds use `--network=none` unless the unsafe-network switch is set. Prefer prebuilt images for untrusted jobs.
+
+## Execution and logs
+
+A job has one deadline across checkout, preparation, action resolution/builds, steps and post steps. The default is 360 minutes; matrix expressions in `timeout-minutes` use the selected leg. Step timeouts cannot extend the job deadline. Cancellation kills owned process groups and stops the Docker backend. Docker cleanup has one additional shared ten-second allowance across repeated stop calls; a failed or unresponsive daemon can still prevent resource removal.
+
+Output limits apply before workflow-command parsing, secret masking or upload: 8 KiB per complete line, 4 MiB of raw output, 10,000 lines and 4,096 workflow commands per job. Oversized lines emit no partial prefix, so splitting a secret cannot bypass masking. Output or mask-count exhaustion fails the job, including jobs using `continue-on-error` or post steps.
+
+Runner log transport serializes uploads and drains before completion revokes the job credential. Its queued/in-flight JSON is bounded to 4 MiB and 4,000 lines; batches stay below 512 KiB and 500 lines. Requests time out after ten seconds. Network errors, 429 and 5xx responses receive up to three attempts; other errors fail immediately and abort execution.
+
+## Runner credentials and public URLs
+
+Every runner job request requires both the registered runner's bearer credential and `X-Buhtig-Job-Token` for the current attempt. Reports recheck that attempt after body parsing. Missing credentials, expired leases and reports from an earlier attempt are rejected even if the same runner acquired the retry. The cancelled holder can drain logs and report cancellation while artifact/cache/git credentials remain revoked. Upgrade server and runners together.
+
+`BUHTIG_PUBLIC_URL` is a validated HTTP/HTTPS origin for remote clone, API, artifact/cache, planning and federation URLs. Paths, userinfo, queries and fragments are rejected. Request Host headers do not select these destinations; internal hooks continue using the listener's local address.
+
 ## Docker options
 
 Workflow `container.options` and service `options` accept resource and health flags only. Quoted values are preserved, including health commands with spaces. Unsupported flags fail before Docker starts a container.
@@ -59,7 +81,9 @@ Binary uploads stream to temporary files, count the received bytes and rename co
 
 The default maximum artifact/cache blob size is 10 GiB. `BUHTIG_MAX_BLOB_BYTES` can lower that limit to a positive integer number of bytes; values above 10 GiB do not raise it. The limit applies to whole bodies, total staged Azure blocks, assembled block lists including repeated blocks, and the final offset and declared total of ranged cache writes. Block lists are limited to 1 MiB and 50,000 entries. Oversized uploads return HTTP 413. Invalid range syntax or a body length different from its range returns HTTP 400.
 
-Writes and finalization of the same blob are serialized. Assembly and range replacement can temporarily require additional disk space for the complete new file. These per-blob limits do not impose a repository-wide storage quota.
+Writes, finalization and deletion of the same blob are serialized. The repository quota defaults to 1 GiB and the instance quota to 5 GiB, configured through `BUHTIG_ACTIONS_REPO_QUOTA_BYTES` and `BUHTIG_ACTIONS_TOTAL_QUOTA_BYTES`. A shared ledger reserves bytes before writes, including staged blocks, concurrent uploads and temporary range/assembly copies. Replacement can require space for the old and new file simultaneously. Exhausted quota returns HTTP 413 while preserving the previous accepted blob.
+
+Artifact protocol deletion uses the shared service to remove both metadata and bytes. Reconciliation removes recognized orphan files after 24 hours, skips active uploads and never follows symlinks. Scheduled scans retain progress across bounded passes; manual sweeps finish the traversal. Shutdown drains the active sweep and closes its directory iterators before closing the database.
 
 ## Verification
 

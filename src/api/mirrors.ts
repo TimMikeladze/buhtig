@@ -1,8 +1,9 @@
 import { Hono } from "hono";
+import { publicUrlOf } from "../config.ts";
 import { z } from "zod";
 import { requireAuth } from "../auth/middleware.ts";
 import type { AppEnv } from "../server.ts";
-import { listReposForUser, type Repo } from "../services/repos.ts";
+import { listReposForUser, permissionFor, type Repo } from "../services/repos.ts";
 import {
   createRemote,
   deleteMirror,
@@ -152,7 +153,7 @@ export function federationRepos(db: ReturnType<typeof ctxOf>["db"], baseUrl: str
         WHERE r.visibility = 'public' ORDER BY owner, r.name`,
     )
     .all();
-  return repos.map((repo) => ({
+  return repos.filter((repo) => permissionFor(db, null, repo) !== "none").map((repo) => ({
     full_name: `${repo.owner}/${repo.name}`,
     description: repo.description,
     default_branch: repo.default_branch,
@@ -163,5 +164,5 @@ export function federationRepos(db: ReturnType<typeof ctxOf>["db"], baseUrl: str
 
 mirrorsRouter.get("/federation/repos", (c) => {
   const ctx = ctxOf(c);
-  return c.json(federationRepos(ctx.db, ctx.url));
+  return c.json(federationRepos(ctx.db, publicUrlOf(ctx)));
 });

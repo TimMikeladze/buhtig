@@ -13,9 +13,9 @@
  */
 import { isMapping } from "@actions/workflow-parser";
 import { callSpec, expressionText, type InputSpec, type JobModel, type WorkflowModel } from "./model.ts";
-import { planWorkflow, type PlannedJob } from "./plan.ts";
+import { MAX_WORKFLOW_JOBS, planWorkflow, type PlannedJob } from "./plan.ts";
 import { evaluateEnv, evaluateExpression, evaluateString, evaluateToken, type Contexts, type Json } from "./expr.ts";
-import { parseWorkflowFile } from "./workflows.ts";
+import { MAX_WORKFLOW_METADATA_BYTES, parseWorkflowFile } from "./workflows.ts";
 
 /** GitHub allows four levels of nesting; the fifth is an error, not a silent stop. */
 export const MAX_CALL_DEPTH = 4;
@@ -174,6 +174,7 @@ function evaluateEnvRaw(token: JobModel["secrets"]): Record<string, string> | nu
 
 interface Frame {
   content: string;
+  contentBytes: number;
   path: string;
   model: WorkflowModel;
   contexts: Contexts;
@@ -209,14 +210,29 @@ export async function expandWorkflow(
 ): Promise<ExpansionResult> {
   const errors: string[] = [];
   const jobs: ExpandedJob[] = [];
+  let resolvedBytes = Buffer.byteLength(root.content);
+  let expandedBytes = resolvedBytes;
+  if (resolvedBytes > MAX_WORKFLOW_METADATA_BYTES) {
+    return { jobs: [], errors: [`resolved workflow metadata exceeds ${MAX_WORKFLOW_METADATA_BYTES} byte limit`] };
+  }
   const queue: Frame[] = [
-    { ...root, prefix: "", inheritedNeeds: [], inputs: (root.contexts.inputs as Record<string, Json>) ?? {}, secrets: null, depth: 0 },
+    { ...root, contentBytes: resolvedBytes, prefix: "", inheritedNeeds: [], inputs: (root.contexts.inputs as Record<string, Json>) ?? {}, secrets: null, depth: 0 },
   ];
 
   while (queue.length > 0) {
     const frame = queue.shift()!;
     const plan = planWorkflow(frame.model, frame.contexts);
     for (const error of plan.errors) errors.push(frame.prefix ? `${frame.path}: ${error}` : error);
+    // Each pending call needs at least one leaf job; reserve that slot before expanding a frame.
+    if (jobs.length + queue.length + plan.jobs.length > MAX_WORKFLOW_JOBS) {
+      return { jobs: [], errors: [...errors, `workflow exceeds ${MAX_WORKFLOW_JOBS} expanded jobs including reusable workflows`] };
+    }
+    // The root is stored once per run; called source is stored again for each leaf job.
+    const leafBytes = frame.prefix ? plan.jobs.reduce((bytes, planned) => bytes + (planned.job.uses ? 0 : frame.contentBytes), 0) : 0;
+    if (expandedBytes + leafBytes > MAX_WORKFLOW_METADATA_BYTES) {
+      return { jobs: [], errors: [...errors, `expanded workflow content exceeds ${MAX_WORKFLOW_METADATA_BYTES} byte limit`] };
+    }
+    expandedBytes += leafBytes;
 
     for (const planned of plan.jobs) {
       const needs = mapNeeds(planned, frame);
@@ -233,6 +249,11 @@ export async function expandWorkflow(
         return null;
       });
       if (!called) continue;
+      const contentBytes = Buffer.byteLength(called.content);
+      if (resolvedBytes + contentBytes > MAX_WORKFLOW_METADATA_BYTES) {
+        return { jobs: [], errors: [...errors, `job "${planned.id}": resolved workflow metadata exceeds ${MAX_WORKFLOW_METADATA_BYTES} byte limit`] };
+      }
+      resolvedBytes += contentBytes;
       const parsed = await parseWorkflowFile(called.path, called.content);
       if (!parsed.model) {
         errors.push(`job "${planned.id}": ${called.path} is not a valid workflow: ${parsed.errors.map((e) => e.message).join("; ")}`);
@@ -260,6 +281,7 @@ export async function expandWorkflow(
 
       queue.push({
         content: called.content,
+        contentBytes,
         path: called.path,
         model: parsed.model,
         contexts: { ...frame.contexts, inputs: inputs as Json, needs: {}, matrix: null },
