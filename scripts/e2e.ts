@@ -520,6 +520,15 @@ async function scenario(base: string, tokens: Record<string, string>, tmp: strin
     check(svgBody === "<svg><circle r='10'/></svg>\n", "raw .svg body should be unchanged");
     ok("raw endpoint serves .svg as text/plain");
 
+    const hashDir = join(tmp, "hash-workspace");
+    await mkdir(join(hashDir, ".github/workflows"), { recursive: true });
+    await writeFile(join(hashDir, "input.txt"), "compiled hashing fixture\n");
+    await writeFile(join(hashDir, ".github/workflows/hash.yml"), "on: push\njobs:\n  hash:\n    runs-on: linux\n    steps:\n      - if: hashFiles('input.txt') != '' && hashFiles('missing.txt') == ''\n        run: echo passed > hash-marker\n");
+    const hashed = await run([BINARY, "actions", "run", "--dir", hashDir, "--ref", "refs/heads/main"], { cwd: tmp, env });
+    check(hashed.code === 0, `compiled hash condition failed: ${hashed.stdout}${hashed.stderr}`);
+    check(await Bun.file(join(hashDir, "hash-marker")).text() === "passed\n", "compiled hash condition did not run its step");
+    ok("compiled Actions job evaluates workspace hashes");
+
     // buhtig demo starts and serves acme/hello
     const demoPort = await freePort();
     const demoBase = `http://127.0.0.1:${demoPort}`;

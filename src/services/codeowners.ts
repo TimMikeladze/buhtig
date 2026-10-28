@@ -109,8 +109,9 @@ export async function codeownersAt(_db: Database, dataDir: string, repo: Repo, r
 }
 
 /**
- * The code-owner gate for merging: every changed file is grouped by its resolved owner set, and each
- * group needs a standing approval from one of its owners. Returns a rejection message or null.
+ * The code-owner gate for merging: every changed path, including both sides of a rename, is grouped
+ * by its resolved owner set. Each group needs a standing approval from one of its owners.
+ * Returns a rejection message or null.
  */
 export async function codeownersGate(
   db: Database,
@@ -130,11 +131,14 @@ export async function codeownersGate(
 
   const groups = new Map<string, { sample: string; owners: Set<string> }>();
   for (const f of files) {
-    const owners = resolveOwners(db, fileOwners(rules, f.filename));
-    if (owners.size === 0) continue;
-    const key = [...owners].sort().join(",");
-    const group = groups.get(key) ?? { sample: f.filename, owners };
-    groups.set(key, group);
+    const paths = f.status === "renamed" && f.previous_filename ? [f.previous_filename, f.filename] : [f.filename];
+    for (const path of paths) {
+      const owners = resolveOwners(db, fileOwners(rules, path));
+      if (owners.size === 0) continue;
+      const key = [...owners].sort().join(",");
+      const group = groups.get(key) ?? { sample: path, owners };
+      groups.set(key, group);
+    }
   }
   const approvers = new Set([...standingApprovers].map((name) => name.toLowerCase()));
   for (const { sample, owners } of groups.values()) {

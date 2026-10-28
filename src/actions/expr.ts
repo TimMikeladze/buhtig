@@ -3,12 +3,11 @@
  * (`@actions/expressions`). We supply the contexts (github, env, matrix, needs, steps, …) and the
  * functions the expression library leaves to the runtime: the status checks and `hashFiles`.
  */
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { Evaluator, Lexer, Parser, data } from "@actions/expressions";
 import type { FunctionDefinition } from "@actions/expressions/funcs/info";
 import { isBasicExpression, isMapping, isSequence } from "@actions/workflow-parser";
 import type { TemplateToken } from "@actions/workflow-parser/templates/tokens/index";
+import { HashFilesContext } from "./hash-files.ts";
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 
@@ -24,6 +23,8 @@ export interface EvalOptions {
   status?: RunStatus;
   /** Root `hashFiles()` globs resolve against. Without it, `hashFiles()` throws. */
   workspace?: string;
+  /** Cancels asynchronous runtime expressions and their file operations. */
+  signal?: AbortSignal;
 }
 
 export class ExpressionError extends Error {}
@@ -57,23 +58,7 @@ export function fromData(value: data.ExpressionData): Json {
   }
 }
 
-/**
- * `hashFiles(...globs)` — SHA-256 over the SHA-256 of every matching file, in path order, which is
- * how the runner computes it. Files are read from `workspace`; a glob matching nothing contributes
- * nothing, and a call matching nothing at all returns "".
- */
-function hashFiles(workspace: string, patterns: string[]): string {
-  const seen = new Set<string>();
-  for (const pattern of patterns) {
-    for (const rel of new Bun.Glob(pattern).scanSync({ cwd: workspace, onlyFiles: true, dot: true })) seen.add(rel);
-  }
-  if (seen.size === 0) return "";
-  const outer = createHash("sha256");
-  for (const rel of [...seen].sort()) outer.update(createHash("sha256").update(readFileSync(`${workspace}/${rel}`)).digest());
-  return outer.digest("hex");
-}
-
-function runtimeFunctions(opts: EvalOptions): Map<string, FunctionDefinition> {
+function runtimeFunctions(opts: EvalOptions, hash?: (patterns: string[]) => string): Map<string, FunctionDefinition> {
   const status = opts.status ?? "success";
   const bool = (name: string, value: boolean): [string, FunctionDefinition] => [
     name,
@@ -92,7 +77,8 @@ function runtimeFunctions(opts: EvalOptions): Map<string, FunctionDefinition> {
         maxArgs: 255,
         call: (...args: data.ExpressionData[]) => {
           if (!opts.workspace) throw new ExpressionError("hashFiles() is not available here: no workspace");
-          return new data.StringData(hashFiles(opts.workspace, args.map((a) => a.coerceString())));
+          if (!hash) throw new ExpressionError("hashFiles() requires asynchronous expression evaluation");
+          return new data.StringData(hash(args.map((a) => a.coerceString())));
         },
       },
     ],
@@ -107,8 +93,7 @@ const STATUS_FUNCTIONS = [
   { name: "hashFiles", minArgs: 1, maxArgs: 255 },
 ];
 
-/** Evaluates one expression (the text inside `${{ }}`) and returns it as plain JSON. */
-export function evaluateExpression(expression: string, opts: EvalOptions): Json {
+function expressionInputs(expression: string, opts: EvalOptions) {
   const lexed = new Lexer(expression).lex();
   let parsed;
   try {
@@ -117,12 +102,47 @@ export function evaluateExpression(expression: string, opts: EvalOptions): Json 
     throw new ExpressionError(`${(err as Error).message} in: ${expression}`);
   }
   const context = new data.Dictionary(...Object.entries(opts.contexts).map(([key, value]) => ({ key, value: toData(value) })));
+  return { parsed, context };
+}
+
+/** Evaluates metadata without performing workspace I/O. */
+export function evaluateExpression(expression: string, opts: EvalOptions): Json {
+  const { parsed, context } = expressionInputs(expression, opts);
   try {
     return fromData(new Evaluator(parsed, context, runtimeFunctions(opts)).evaluate());
   } catch (err) {
     if (err instanceof ExpressionError) throw err;
     throw new ExpressionError(`${(err as Error).message} in: ${expression}`);
   }
+}
+
+/** Resolve reached hash calls asynchronously, replaying the pure evaluator to preserve laziness. */
+export async function evaluateExpressionAsync(expression: string, opts: EvalOptions): Promise<Json> {
+  opts.signal?.throwIfAborted();
+  const { parsed, context } = expressionInputs(expression, opts);
+  const hasher = opts.workspace ? new HashFilesContext(opts.workspace, undefined, opts.signal) : undefined;
+  const hashes: string[] = [];
+  try {
+    for (;;) {
+      opts.signal?.throwIfAborted();
+      let call = 0;
+      let pending: string[] | undefined;
+      const functions = runtimeFunctions(opts, patterns => {
+        const index = call++;
+        if (index < hashes.length) return hashes[index]!;
+        pending = patterns;
+        throw new Error("Pending asynchronous hashFiles call");
+      });
+      try {
+        return fromData(new Evaluator(parsed, context, functions).evaluate());
+      } catch (error) {
+        // The evaluator wraps errors used as index expressions, so retain the request separately.
+        if (pending && hasher) hashes.push(await hasher.hash(pending));
+        else if (error instanceof ExpressionError) throw error;
+        else throw new ExpressionError(`${(error as Error).message} in: ${expression}`);
+      }
+    }
+  } finally { hasher?.close(); }
 }
 
 /**
@@ -160,7 +180,15 @@ export function evaluateString(token: TemplateToken | undefined, opts: EvalOptio
 
 /** Evaluates an `if:` and applies GitHub's truthiness (non-empty string, non-zero number, true). */
 export function evaluateCondition(expression: string, opts: EvalOptions): boolean {
-  const value = evaluateExpression(expression, opts);
+  return conditionValue(evaluateExpression(expression, opts));
+}
+
+/** Runtime conditions may read bounded workspace inputs through `hashFiles()`. */
+export async function evaluateConditionAsync(expression: string, opts: EvalOptions): Promise<boolean> {
+  return conditionValue(await evaluateExpressionAsync(expression, opts));
+}
+
+function conditionValue(value: Json): boolean {
   if (typeof value === "boolean") return value;
   if (typeof value === "number") return value !== 0 && !Number.isNaN(value);
   if (typeof value === "string") return value.length > 0;

@@ -388,6 +388,10 @@ are matched iteratively without regular-expression backtracking.
 
 An approval counts only for the current PR head commit and while its reviewer is unbanned and still has write access. New head commits require fresh approval; removing a reviewer's access removes their approval from the count. This applies to the displayed count, required approvals and code-owner approval.
 
+Renaming a file requires code-owner approval for both its original path and its
+destination. If those paths have different owner groups, each group must approve.
+This also applies when renaming the CODEOWNERS file itself.
+
 | Method | Path |
 | --- | --- |
 | GET, POST | `/repos/:owner/:repo/branch-protections` |
@@ -605,6 +609,19 @@ requests; network errors, HTTP 429 and server errors get up to three attempts
 with a ten-second timeout per attempt. Other HTTP errors fail immediately.
 Upload batches stay below 512 KiB; queued and in-flight JSON stay below 4 MiB
 and 4,000 lines. An exhausted queue or upload failure aborts the job.
+
+The `set-env` and `add-path` stdout commands fail the job before changing its
+environment. Write to `$GITHUB_ENV` or `$GITHUB_PATH` instead. Other supported
+workflow commands, including masks and outputs, remain available.
+
+Runtime step conditions evaluate `hashFiles()` asynchronously within the
+workspace. Hashing never follows symlink directories and rejects matched
+symlinks, special files, absolute paths and parent traversal. Each condition
+is limited to 8 MiB per file, 32 MiB of input, 10,000 directory entries and file
+reads, depth 64, 64 hash calls and five seconds. Exceeding a limit fails the job;
+job cancellation also interrupts hashing.
+The entry and depth limits include unmatched paths. Each hash call accepts at
+most 255 patterns, 4,096 characters per pattern and 16 KiB of pattern text.
 
 `runs-on: ubuntu-latest` means whatever the operator's `--image` map says it
 means; there is no pool to rent.

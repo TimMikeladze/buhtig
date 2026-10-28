@@ -12,7 +12,7 @@ import { arch, platform, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { type ActionDefinition, type CompositeStep, ActionError, nodeRuntime, resolveAction } from "./actions.ts";
 import { type Backend, HostBackend, buildActionImage, spawnDockerAction } from "./backend.ts";
-import { type Contexts, type Json, type RunStatus, evaluateCondition, evaluateEnv, evaluateExpression, evaluateString, evaluateToken } from "./expr.ts";
+import { type Contexts, type Json, type RunStatus, evaluateCondition, evaluateConditionAsync, evaluateEnv, evaluateExpression, evaluateString, evaluateToken } from "./expr.ts";
 import type { StepModel } from "./model.ts";
 import type { PlannedJob } from "./plan.ts";
 import { readConfinedText } from "./files.ts";
@@ -263,10 +263,10 @@ function displayName(step: NormalStep): string {
  */
 const STATUS_CALL = /\b(success|failure|cancelled|always)\s*\(/;
 
-function stepShouldRun(step: NormalStep, failed: boolean, opts: { contexts: Contexts; status: RunStatus; workspace?: string }): boolean {
+async function stepShouldRun(step: NormalStep, failed: boolean, opts: { contexts: Contexts; status: RunStatus; workspace?: string; signal?: AbortSignal }): Promise<boolean> {
   if (!step.if) return !failed;
   if (failed && !STATUS_CALL.test(step.if)) return false;
-  return evaluateCondition(step.if, opts);
+  return evaluateConditionAsync(step.if, opts);
 }
 
 function truthy(token: StepModel["continueOnError"], opts: { contexts: Contexts; status: RunStatus }): boolean {
@@ -422,11 +422,9 @@ function handleCommand(rt: Runtime, command: { name: string; props: Record<strin
     case "echo":
       return true;
     case "add-path":
-      rt.path.unshift(command.message);
-      return true;
+      throw new ActionError("The add-path stdout command is disabled; use the GITHUB_PATH environment file instead");
     case "set-env":
-      if (command.props.name) rt.env[command.props.name] = command.message;
-      return true;
+      throw new ActionError("The set-env stdout command is disabled; use the GITHUB_ENV environment file instead");
     case "group":
       log(rt, `##[group]${command.message}`, "stdout");
       return true;
@@ -687,7 +685,7 @@ export async function runJob(planned: PlannedJob, opts: JobRunOptions): Promise<
 
       if (!step.shell) step.shell = defaults.shell;
       if (!step.workingDirectory) step.workingDirectory = defaults.workingDirectory;
-      const shouldRun = stepShouldRun(step, failed, { contexts, status: rt.status, workspace: opts.workspace });
+      const shouldRun = await stepShouldRun(step, failed, { contexts, status: rt.status, workspace: opts.workspace, signal: controller.signal });
       if (!shouldRun) {
         rt.steps[step.id] = { outputs: {}, outcome: "skipped", conclusion: "skipped" };
         results.push({ id: step.id, name: displayName(step), outcome: "skipped", conclusion: "skipped", outputs: {} });
